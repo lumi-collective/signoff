@@ -27,11 +27,12 @@ for _name in ("SIGNOFF_PORT", "SSH_CONNECTION", "SSH_TTY", "BROWSER"):
 
 import signoff  # noqa: E402
 import common  # noqa: E402  (signoff.py put its folder on sys.path)
+import hooks  # noqa: E402
 
 
 # Before the split every reader of a name read the one global in signoff.py, so one patch reached them all. The
 # modules import names one by one, so a patch goes to every module that binds the name.
-MODULES = (signoff, common)
+MODULES = (signoff, common, hooks)
 
 
 @contextlib.contextmanager
