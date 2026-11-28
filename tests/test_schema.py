@@ -1221,7 +1221,7 @@ class MarkdownEscape(unittest.TestCase):
 
 
 class SchemaFile(unittest.TestCase):
-    """schema.json documents the format; this keeps it in step with the checks in signoff.py."""
+    """schema.json documents the format; this keeps it in step with the checks in rounds.py."""
 
     def setUp(self):
         self.schema = json.loads((ROOT / "plugin" / "signoff" / "schema.json").read_text(encoding="utf-8"))

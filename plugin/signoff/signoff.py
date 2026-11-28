@@ -53,7 +53,7 @@ def main(argv=None):
             if hasattr(stream, "reconfigure"):
                 stream.reconfigure(encoding="utf-8")
     argv = sys.argv[1:] if argv is None else argv
-    if sys.version_info < (3, 9):  # the file still compiles on 3.7, so this line can speak (test_cli.OldPython)
+    if sys.version_info < (3, 9):  # what loads before it runs on 3.7, so this line can speak (test_cli.OldPython)
         if argv != ["inbox", "hook"]:  # a hook always exits 0 and prints nothing
             print("signoff: needs Python 3.9 or newer; this is Python %d.%d" % sys.version_info[:2], file=sys.stderr)
             return EXIT_ERROR

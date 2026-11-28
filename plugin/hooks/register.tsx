@@ -21,8 +21,8 @@ type Line = { id: string; line: string } // a request's line, as checkReply took
 const COMMAND = 'signoff:open' // commands/open.md: a mod cannot register a name with a colon
 const PANE = 'signoff'
 const TITLE = 'Signoff'
-const MAX_ROWS = 24 // MAX_ROWS in signoff.py: rounds and items in a rows reply
-const MAX_TEXT = 200 // MAX_PANEL_TEXT in signoff.py
+const MAX_ROWS = 24 // MAX_ROWS in inbox.py: rounds and items in a rows reply
+const MAX_TEXT = 200 // MAX_PANEL_TEXT in inbox.py
 const EVERY = 5_000
 // The inbox touches inbox.lock every STATE_EVERY (2 s) while it lives; a dead one changes no file.
 const LIVE_WITHIN = 15_000
@@ -32,15 +32,15 @@ const REQUEST_FILE = /^[0-9a-f]{16}\.json$/
 // A request written near the session's start may also come in the SessionStart hand-over: twice beats never.
 // shortcut: the margin is a guess, as the gap between that hook and the first look is not measured.
 const SINCE_MARGIN = 10_000
-const MAX_IDS = 10 // MAX_HANDOVER in signoff.py
+const MAX_IDS = 10 // MAX_HANDOVER in hooks.py
 const MAX_SENT = 1000
 const MAX_LINE = 4096 // a request_line() is at most about 2,800 characters
 const RETRY_AFTER = 60_000
 const MAX_RETRIES = 3 // in a row per load; then only at the folder's next change
 const NOT_ONE_LINE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u
-const MAX_PLAN = 256 * 1024 // MAX_ATTACHMENT in signoff.py, in bytes
+const MAX_PLAN = 256 * 1024 // MAX_ATTACHMENT in rounds.py, in bytes
 const MAX_ANSWERS = 4 * 1024 * 1024 // $.fs.read rejects more
-const SESSION_START = /^[A-Za-z0-9-]{1,8}$/ // PLAN_TOPIC's end in signoff.py: the session id's first 8 characters
+const SESSION_START = /^[A-Za-z0-9-]{1,8}$/ // PLAN_TOPIC's end in rounds.py: the session id's first 8 characters
 
 // The plan review's texts, all fixed: a deny holds no path, a message the answers path and nothing else of the
 // user's. The terminal shows a plugin's prompt as the user's own, so each message says whose it is.
@@ -486,7 +486,7 @@ function newTopic(now: number, session: string): string {
   return `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}-plan-${session}`
 }
 
-// project_root() in signoff.py, where signoff plan puts a relative folder: from the real folder up, the nearest that
+// project_root() in common.py, where signoff plan puts a relative folder: from the real folder up, the nearest that
 // has a .git or holds a .signoff folder that is no link, never the home folder or /.
 async function projectRoot($: Engine, from: string): Promise<string | undefined> {
   const home = await $.env.get('HOME')

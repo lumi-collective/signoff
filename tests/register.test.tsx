@@ -4090,8 +4090,8 @@ for (const [why, options] of [
   })
 }
 
-// The mod's projectRoot and project_root() in signoff.py, on one table: tests/test_hooks.py runs the same cases
-// against signoff.py, so a change on one side alone fails there or here (the top folder's row pins Python only: at
+// The mod's projectRoot and project_root() in common.py, on one table: tests/test_hooks.py runs the same cases
+// against common.py, so a change on one side alone fails there or here (the top folder's row pins Python only: at
 // / the mod would ask the kit for `//.git`). Keep the table strict JSON. A marker is a folder (dir), a file or a
 // link to a folder; the session folder is `from`, ROOT/src when absent; `root` null: none.
 type RootCase = { why: string; home?: string; from?: string; markers: Record<string, 'dir' | 'file' | 'link'>; root: string | null }
