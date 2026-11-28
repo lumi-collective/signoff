@@ -1,6 +1,6 @@
 # Customize it with Claude
 
-Signoff is three things that matter: `plugin/signoff/signoff.py`, the page (`plugin/signoff/page.html` and the
+Signoff is three things that matter: the code in `plugin/signoff/*.py`, the page (`plugin/signoff/page.html` and the
 parts it names, beside it) and the skill. Fork it, then:
 
 ```

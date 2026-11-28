@@ -57,12 +57,21 @@ Instructions for coding agents working on Signoff. The README says what it does 
   `answers.md`. It links each by a relative path (a test checks that every `.md` beside it is linked), and they
   hold no `${...}`, which only SKILL.md gets filled in. It reads one option of `plugin.json`, `folder` (the
   decisions folder); a test checks that the directory listing names each option as a setting.
-- `plugin/signoff/signoff.py`: the server and command line. Python 3.9+, standard library only. Importable:
-  `load_decisions`, `check_answers`, `make_server`, `main`. Also the inbox (`signoff inbox serve|open|stop`,
-  `InboxServer`), its `todo.md` reader (`parse_todos`, `markdown_blocks`), its control socket client
-  (`inbox_request`, which also takes an op's other fields; `signoff inbox rows`), and the request files (`read_request`, `request_line`; `signoff inbox requests|done`). Also
-  `signoff plan` (the plan-review rule) and its fixed round, `plan_round`. The
-  inbox needs Unix sockets, so it does not run on Windows yet.
+- `plugin/signoff/*.py`: the server and command line, six files. Python 3.9+, standard library only.
+  `signoff.py` is the command line (`main`) and the one file the launchers and hooks run; it puts its own folder
+  first on `sys.path` (`-I` leaves it off) and turns off bytecode writing before it imports the others.
+  `common.py` holds what they share (the Signoff home, locks, the atomic write, the project, request files, ports);
+  `rounds.py` a run (`load_decisions`, `check_answers`, `make_server`, the Markdown tree `markdown_blocks`, the
+  waiter, `signoff plan` (the plan-review rule) and its fixed round, `plan_round`); `history.py` the
+  past-decisions page; `inbox.py` the inbox (`signoff inbox serve|open|stop|rows`, `InboxServer`, its `todo.md`
+  reader `parse_todos`, its control socket client `inbox_request`, which also takes an op's other fields);
+  `hooks.py` the hooks and `signoff inbox requests|done` (the request files' reader, `read_request` and
+  `request_line`, is in `common.py`). Each file imports names one by one, and only from files below it:
+  `hooks.py` and `rounds.py` from `common.py`, `history.py` also from `rounds.py`, `inbox.py` also from
+  `history.py`, `signoff.py` from `common.py` and `hooks.py`. Nobody imports `signoff`. `main()` loads `rounds`,
+  `history` and `inbox` after the hooks' branches, in one place, so a hook loads only `common` and `hooks`.
+  Every importable name is still `signoff.<name>` (a module `__getattr__`). The inbox needs Unix sockets, so it
+  does not run on Windows yet.
 - `plugin/signoff/page.html`: the page's template: its markup, the theme part, and a line `__PART:<name>__` for
   each part, inside the template's own style and script elements. The parts are `page.css`, then the script in
   `page-common.js` (labels, helpers, Appearance, the shell), `page-inbox.js` (the inbox list), `page-items.js` (a
@@ -78,14 +87,18 @@ Instructions for coding agents working on Signoff. The README says what it does 
   output of `tests/theme_tokens.py`, pasted in by hand.
 - `THIRD_PARTY_NOTICES` and `plugin/THIRD_PARTY_NOTICES`: the same text, the credits and MIT text for the palettes'
   colours. The plugin copy is there because an install gets only `plugin/`; a test keeps the two equal.
-- `plugin/signoff/schema.json`: the decisions file's JSON Schema. A test keeps it in step with `signoff.py`.
+- `plugin/signoff/schema.json`: the decisions file's JSON Schema. A test keeps it in step with `rounds.py`.
 - `tests/theme_tokens.py`: the palettes' upstream colours mapped onto the page's tokens, with the contrast
   fixes; `python3 -I -B tests/theme_tokens.py` prints the page's theme part. Not needed at run time.
   `test_theme.py` fails while the page and its output differ, and measures its list of pairs on the page itself.
 - `tests/`: unittest suites, and the mod's test with its runner (`register.test.tsx`, `mod_test.py`: see the
   mod above; neither is a `test_*.py`, so discovery skips them). `support.py` makes a temporary topic folder (one file, or `round-NN.json`
   rounds) and runs a server on a thread. It points `SIGNOFF_INBOX_HOME` at a missing folder for every test and
-  child process, so a run is the plain run unless a test passes its own home. `line_rule.json` pins how a
+  child process, so a run is the plain run unless a test passes its own home. Its `patch_all` and `patch_many`
+  patch a name in every module that binds it, as one patch on the one file did before the split; no test patches
+  the `signoff` module itself, where a patch reaches no code. `test_modules.py` keeps the split's rules: the six
+  files, no file named as a standard module, the import graph, imports of a file beside it inside a function only
+  in `main()` and `__getattr__`, and no `__pycache__` from a start without `-B`. `line_rule.json` pins how a
   line note counts an attachment's lines (`attachment_lines`), read by the server's tests; the page's count must match it. `test_contract_http.py` checks
   the security and run contract against the command line as a separate process, over HTTP, its exit code and
   stdout only; `SIGNOFF_CONTRACT_CMD` (POSIX shell words: forward slashes in a Windows path) swaps in another
@@ -196,7 +209,7 @@ cd app && go vet ./... && go test -count=1 ./...
 
 `TestRealInbox` runs the plugin's own inbox in a temporary home through the app's steps, so a change to the
 control socket, `inbox.json` or `state.json` shows there too. `-count=1` because the plugin is outside the Go
-module: the test cache does not see a change to `signoff.py`. CI runs these on macOS, then builds the app as the
+module: the test cache does not see a change to the plugin's Python files. CI runs these on macOS, then builds the app as the
 cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `scripts/release.py` waits for.
 
 ## Invariants
@@ -994,9 +1007,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   effort, see the security rules), every round already done, a round
   locked by another run, the start link used twice, a waiter whose rounds the running inbox did not take in (see
   the one writer rule), or a Python older than 3.9: one stderr line, from the first
-  lines of `main()`; `inbox hook` then exits 0 silently; the
-  file must keep compiling on 3.7 for that, which a test checks), 2 idle timeout (never for a waiter), 130 Ctrl+C,
-  SIGTERM or SIGHUP (a run and a waiter, on macOS and Linux: they stop as on Ctrl+C; a signal ignored at start
+  lines of `main()`; `inbox hook` then exits 0 silently; for that, every file must keep compiling on 3.7, which a
+  test checks, and the top of `signoff.py`, `common.py` and `hooks.py`, which load before the check, must run
+  there), 2 idle timeout (never for a waiter), 130 Ctrl+C, SIGTERM or SIGHUP (a run and a waiter, on macOS and Linux: they stop as on Ctrl+C; a signal ignored at start
   stays ignored; on Windows a stopped process gets no signal it can catch; `--history` and the `inbox` commands
   keep the default for both). `signoff inbox home` exits 0, or 1 for a relative home; `signoff inbox hook` always
   exits 0. `signoff inbox
