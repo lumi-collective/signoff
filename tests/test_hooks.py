@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import ROOT, capitals, signoff
+from support import ROOT, capitals, patch_all, signoff
 
 SCRIPT = str(ROOT / "plugin" / "signoff" / "signoff.py")
 HOOK_SH = ROOT / "plugin" / "hooks" / "hook.sh"
@@ -367,7 +367,7 @@ class LiveWaiting(HookBase):
         self.home.joinpath("sessions").mkdir()
         flag = self.home / "waiting.flag"
         flag.write_bytes(b"1")
-        with mock.patch.object(signoff, "_any_waits", side_effect=[False, True]):
+        with patch_all("_any_waits", side_effect=[False, True]):
             signoff._flag_off(self.home)
         self.assertEqual(flag.read_bytes(), b"1")
 
@@ -841,7 +841,7 @@ class HookFastPath(unittest.TestCase):
         return seen.pop()
 
     def python_home(self, platform, env):
-        with mock.patch.object(signoff.sys, "platform", platform), mock.patch.dict(os.environ, env, clear=True):
+        with mock.patch.object(sys, "platform", platform), mock.patch.dict(os.environ, env, clear=True):
             return signoff.inbox_home()
 
     def test_the_shell_and_inbox_home_agree_on_the_default(self):
@@ -1052,7 +1052,7 @@ class ProjectRootInStep(unittest.TestCase):
                 def seen(self, *args, **kwargs):
                     return str(self) == "/.git" or exists(self, *args, **kwargs)
 
-                at_top = mock.patch.object(signoff.Path, "exists", seen) if top else contextlib.nullcontext()
+                at_top = mock.patch.object(Path, "exists", seen) if top else contextlib.nullcontext()
                 with mock.patch.dict(os.environ, HOME=str(at(c.get("home", "/home/test")))), at_top:
                     found = signoff.project_root(start)
                 self.assertEqual(found, at(c["root"]) if c["root"] else None)
@@ -1327,8 +1327,8 @@ class HooksFile(unittest.TestCase):
 
 class Home(unittest.TestCase):
     def home(self, platform, env, user="/u"):
-        with mock.patch.object(signoff.sys, "platform", platform), mock.patch.dict(os.environ, env, clear=True), \
-                mock.patch.object(signoff.Path, "home", return_value=Path(user)):
+        with mock.patch.object(sys, "platform", platform), mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(Path, "home", return_value=Path(user)):
             return signoff.inbox_home()
 
     def test_defaults_per_os(self):

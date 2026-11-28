@@ -19,8 +19,8 @@ import webbrowser
 from pathlib import Path
 from unittest import mock
 
-from support import (ROOT, Folder, Rounds, Running, capitals, done_record, free_port, png_bytes, sample_decisions,
-                     write_outside)
+from support import (ROOT, Folder, Rounds, Running, capitals, done_record, free_port, patch_all, png_bytes,
+                     sample_decisions, write_outside)
 from test_extras import BOARD, HistoryRoot, with_board
 
 import signoff
@@ -426,7 +426,7 @@ class TodoPathKey(unittest.TestCase):
         (self.root / "notes" / "a‮b.md").write_text("- [ ] odd\n", encoding="utf-8")
         self.assertEqual(self.get("notes/a‮b.md")[1], "notes/a b.md")
         surrogate = self.root / "notes" / "x\udcff.md"  # a lone surrogate, as Linux gives a name not UTF-8
-        with mock.patch.object(signoff, "_inside", lambda f, s, w: surrogate), \
+        with patch_all("_inside", lambda f, s, w: surrogate), \
                 mock.patch.object(Path, "stat", lambda p, *a, **k: os.stat(str(odd))):
             path, file, error = self.get("whatever.md")
         self.assertEqual((path, file, error), (surrogate, "notes/x .md", None))
@@ -553,7 +553,7 @@ class InboxPage(InboxTest):
 
     def test_an_unused_start_link_expires(self):
         self.start()
-        with mock.patch.object(signoff, "START_TTL", 0.0):
+        with patch_all("START_TTL", 0.0):
             link = self.server.new_pair()
             time.sleep(0.05)
             resp, _ = self.request("GET", link.split(self.host, 1)[1])
@@ -793,7 +793,7 @@ class InboxReview(InboxTest):
     def test_a_page_token_left_unused_expires(self):
         self.start()
         start, page = self.open()
-        with mock.patch.object(signoff, "PAGE_IDLE", 0.0):
+        with patch_all("PAGE_IDLE", 0.0):
             time.sleep(0.05)
             self.assertEqual(self.request("GET", page)[0].status, 404)
 
@@ -1090,7 +1090,7 @@ class InboxTodoKey(InboxTest):
         inside, stat_ = signoff._inside, Path.stat
         self.key("notes/odd.md")
         self.start()
-        with mock.patch.object(signoff, "_inside", lambda f, s, w: odd if w == "todo" else inside(f, s, w)), \
+        with patch_all("_inside", lambda f, s, w: odd if w == "todo" else inside(f, s, w)), \
                 mock.patch.object(Path, "stat", lambda p, *a, **k: stat_(real if p == odd else p, *a, **k)):
             data, _ = self.view(self.open()[1])
         self.assertEqual(data["projects"][0]["file"], "notes/x .md")
@@ -1452,7 +1452,7 @@ class InboxState(InboxTest):
 
     def test_the_count_is_the_rows_waiting_on_you(self):
         e = self.register()
-        with mock.patch.object(signoff, "STATE_EVERY", 0.05):
+        with patch_all("STATE_EVERY", 0.05):
             self.start()
             state = self.state()  # written at start, before any page load
             start, page = self.open()
@@ -1528,7 +1528,7 @@ class InboxState(InboxTest):
         self.assertEqual(run.request("GET", "/%s/state" % run.token)[0].status, 404)
 
     def test_a_stopped_inbox_writes_no_more(self):
-        with mock.patch.object(signoff, "STATE_EVERY", 0.02):
+        with patch_all("STATE_EVERY", 0.02):
             self.start()
             self.stop()
             before = (self.home / "state.json").stat().st_mtime_ns
@@ -1540,7 +1540,7 @@ class InboxState(InboxTest):
     def test_inbox_lock_is_touched_at_each_look_while_the_inbox_lives(self):
         # The plugin's mod cannot flock: an inbox.lock touched within LIVE_WITHIN seconds is its sign of a live inbox.
         lock = self.home / "inbox.lock"
-        with mock.patch.object(signoff, "STATE_EVERY", 0.02):
+        with patch_all("STATE_EVERY", 0.02):
             self.start()
             os.utime(str(lock), (0, 0))
             deadline = time.monotonic() + 5
@@ -1576,7 +1576,7 @@ class InboxState(InboxTest):
         (self.home / "state.json").mkdir()  # in the way of the write
         self.register()
         err = io.StringIO()
-        with mock.patch.object(signoff, "STATE_EVERY", 0.05), mock.patch.object(sys, "stderr", err):
+        with patch_all("STATE_EVERY", 0.05), mock.patch.object(sys, "stderr", err):
             self.start()
             start, page = self.open()
             resp, body = self.request("GET", page + "state")
@@ -1621,7 +1621,7 @@ class InboxLive(InboxTest):
 
     def test_a_waiting_session_waits_on_you_and_counts(self):
         w = self.waits(self.BG, bg=True)
-        with mock.patch.object(signoff, "STATE_EVERY", 0.05):
+        with patch_all("STATE_EVERY", 0.05):
             self.start()
             state = json.loads((self.home / "state.json").read_text(encoding="utf-8"))
             self.assertEqual(state["waiting"], 2)  # the todo item marked waiting, and the session
@@ -1649,7 +1649,7 @@ class InboxLive(InboxTest):
         i = self.session("idle-1", state="idle", at=stamp(signoff.IDLE_AFTER + 5), bg=True)
         self.session("fresh-1", state="idle", at=stamp(5))  # its turn ended a moment ago: not idle yet
         self.session("busy-1", state="working", at=stamp(600))  # working for ten minutes: not idle
-        with mock.patch.object(signoff, "STATE_EVERY", 0.05):
+        with patch_all("STATE_EVERY", 0.05):
             self.start()
             state = json.loads((self.home / "state.json").read_text(encoding="utf-8"))
             data, body = self.page()
@@ -2326,7 +2326,7 @@ class InboxOrphan(InboxTest):
     def test_a_round_file_of_another_user_is_no_orphan(self):
         server = self.start()  # the home is the user's; the round files then count as another's
         pid = dead_pid()
-        with mock.patch.object(signoff.os, "getuid", return_value=os.getuid() + 1):
+        with mock.patch.object(os, "getuid", return_value=os.getuid() + 1):
             self.register(pid=pid)
             server.view()
         self.assertEqual(server.groups, [])
@@ -2498,8 +2498,8 @@ class InboxOrphan(InboxTest):
         self.assertTrue(self.locked())
         err, waited = io.StringIO(), []
         with mock.patch.dict(os.environ, {"SIGNOFF_INBOX_HOME": str(self.home)}), \
-                mock.patch.object(signoff, "inbox_alive", side_effect=[False, True]), \
-                mock.patch.object(signoff, "_wait", side_effect=lambda rounds, home: waited.append(rounds) or "stopped"), \
+                patch_all("inbox_alive", side_effect=[False, True]), \
+                patch_all("_wait", side_effect=lambda rounds, home: waited.append(rounds) or "stopped"), \
                 mock.patch.object(sys, "stderr", err):
             code = signoff.main([str(self.topic), "--no-open"])
         self.assertEqual((code, len(waited)), (130, 1), err.getvalue())
@@ -2508,7 +2508,7 @@ class InboxOrphan(InboxTest):
         # With no inbox at the second look either, the refusal stays as it was.
         err = io.StringIO()
         with mock.patch.dict(os.environ, {"SIGNOFF_INBOX_HOME": str(self.home)}), \
-                mock.patch.object(signoff, "inbox_alive", side_effect=[False, False]), \
+                patch_all("inbox_alive", side_effect=[False, False]), \
                 mock.patch.object(sys, "stderr", err):
             code = signoff.main([str(self.topic), "--no-open"])
         self.assertEqual(code, 1, err.getvalue())
@@ -2563,7 +2563,7 @@ class InboxOrphan(InboxTest):
                 order.append(path.parent.parent.name if path.parent.name == self.pid else path.name)
             return write(path, data)
 
-        with mock.patch.object(signoff, "write_atomic", spy):
+        with patch_all("write_atomic", spy):
             self.assertEqual(self.save(page, dict(ANSWER, done=True), round_=1)[0].status, 200)
         self.assertEqual(order, ["round-02.answers.md", "requests", "round-02.answers.json"])
         (r,) = self.answers()
@@ -2849,7 +2849,7 @@ class InboxOrphan(InboxTest):
                 raise OSError(28, "No space left on device")
             return write(path, data)
 
-        with mock.patch.object(signoff, "write_atomic", no_json):
+        with patch_all("write_atomic", no_json):
             self.assertEqual(self.save(page, dict(ANSWER, done=True))[0].status, 500)
         self.assertEqual(len(self.answers()), 1)
         self.assertEqual(self.save(page, dict(ANSWER, done=True))[0].status, 200)
@@ -3010,7 +3010,7 @@ class InboxParked(InboxTest):
                     pass
             return write(path, data)
         codes = []
-        with mock.patch.object(signoff, "write_atomic", slow):
+        with patch_all("write_atomic", slow):
             posts = [threading.Thread(target=lambda n=n: codes.append(self.park(page, round_=n)[0].status))
                      for n in (0, 1)]
             for t in posts:
@@ -3051,7 +3051,7 @@ class InboxParked(InboxTest):
         self.start()
         start, page = self.open()
         self.view(page)
-        with mock.patch.object(signoff, "MAX_PARKED", 1):
+        with patch_all("MAX_PARKED", 1):
             self.assertEqual(self.park(page)[0].status, 200)
             resp, out = self.park(page, round_=1)
             self.assertEqual(resp.status, 409, out)
@@ -3064,7 +3064,7 @@ class InboxParked(InboxTest):
         self.start()
         start, page = self.open()
         self.view(page)
-        with mock.patch.object(signoff, "MAX_PARKED", 1):
+        with patch_all("MAX_PARKED", 1):
             resp, out = self.park(page, park=False)
             self.assertEqual(resp.status, 200, out)
         self.assertEqual([("back" in e, e["path"]) for e in json.loads(self.stored())["rounds"]],
@@ -3123,7 +3123,7 @@ class InboxParked(InboxTest):
         self.assertEqual(self.park(page, park=False)[0].status, 200)
         back = signoff._epoch(json.loads(self.stored())["rounds"][0]["back"])
         # Once back + RUNS_MAX_AGE is past, it drops out, as an orphan round does.
-        with mock.patch.object(signoff.time, "time", lambda: back + signoff.RUNS_MAX_AGE + 60):
+        with mock.patch.object(time, "time", lambda: back + signoff.RUNS_MAX_AGE + 60):
             with self.server.scan_lock:
                 late = self.server.view()
         self.assertEqual(([w for w in late["waiting"] if w["kind"] == "round"], late["parked"]), ([], []))
@@ -3446,8 +3446,8 @@ class InboxHistory(InboxTest):
             if Path(path).parent == big:
                 read.append(Path(path).name)
             return real(path, *a, **kw)
-        with mock.patch.object(signoff, "HISTORY_DATA_BUDGET", 64 * 1024), \
-                mock.patch.object(signoff, "load_decisions", counted):
+        with patch_all("HISTORY_DATA_BUDGET", 64 * 1024), \
+                patch_all("load_decisions", counted):
             entries = self.history(page)[0]["entries"]
         shown = [e["file"] for e in entries if e["topic"] == big.name and e["status"] != "error"]
         self.assertEqual(len(shown), 3)  # three of about 16 KiB each fit in 64 KiB
@@ -3464,7 +3464,7 @@ class InboxHistory(InboxTest):
         self.runs_on(main, ago=600)
         self.runs_on(demo)
         self.start()
-        with mock.patch.object(signoff, "MAX_HISTORY_RUNS", 1):
+        with patch_all("MAX_HISTORY_RUNS", 1):
             titles = [e["title"] for e in self.history(self.open()[1])[0]["entries"]]
         self.assertEqual(sorted(titles), ["Demo", "Round 1", "Round 2"])
 

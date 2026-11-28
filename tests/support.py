@@ -1,4 +1,5 @@
 """Shared fixtures for the tests: temporary decision folders with tiny PNGs, and a server running in a thread."""
+import contextlib
 import http.client
 import json
 import os
@@ -10,6 +11,7 @@ import threading
 import time
 import zlib
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "plugin" / "signoff"))
@@ -24,6 +26,32 @@ for _name in ("SIGNOFF_PORT", "SSH_CONNECTION", "SSH_TTY", "BROWSER"):
     os.environ.pop(_name, None)
 
 import signoff  # noqa: E402
+
+
+# Before the split every reader of a name read the one global in signoff.py, so one patch reached them all. The
+# modules import names one by one, so a patch goes to every module that binds the name.
+MODULES = (signoff,)
+
+
+@contextlib.contextmanager
+def patch_all(name, *new, **kwargs):
+    """mock.patch.object(signoff, name, ...) as it meant before the split: each module that binds name gets the one
+    patch, so each reader sees it."""
+    modules = [m for m in MODULES if name in vars(m)]
+    with contextlib.ExitStack() as stack:
+        first = stack.enter_context(mock.patch.object(modules[0], name, *new, **kwargs))
+        for m in modules[1:]:
+            stack.enter_context(mock.patch.object(m, name, first))
+        yield first
+
+
+@contextlib.contextmanager
+def patch_many(**values):
+    """mock.patch.multiple(signoff, **values), through patch_all."""
+    with contextlib.ExitStack() as stack:
+        for name, value in values.items():
+            stack.enter_context(patch_all(name, value))
+        yield
 
 
 def capitals(hex_id):

@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import Folder, Rounds, Running, png_bytes, sample_decisions, signoff
+from support import Folder, Rounds, Running, patch_all, patch_many, png_bytes, sample_decisions, signoff
 from test_extras import HistoryRoot, view_of, write
 
 TEXT = "# Cut list\n\nKeep <b>bold</b> as text.\n- `legacy/sync_v1.py`\n"
@@ -293,7 +293,7 @@ class AttachmentOnPage(unittest.TestCase):
         self.assertNotIn("wait", blocks[1]["items"][0])
 
     def test_the_tree_is_built_once_at_the_first_page(self):
-        with mock.patch.object(signoff, "markdown_blocks", wraps=signoff.markdown_blocks) as built:
+        with patch_all("markdown_blocks", wraps=signoff.markdown_blocks) as built:
             run = self.serve()
             self.assertEqual(built.call_count, 0)  # not at start: a run whose page is never opened pays nothing
             first = view_of(run)[0]
@@ -307,7 +307,7 @@ class AttachmentOnPage(unittest.TestCase):
         data = with_attachment()
         data["items"][1]["attachments"].append({"src": "notes/two.md"})
         self.folder.write(data)
-        with mock.patch.multiple(signoff, **limits):
+        with patch_many(**limits):
             view, body = view_of(self.serve())
         return view["rounds"][0]["decisions"]["items"][1]["attachments"], body
 
@@ -324,7 +324,7 @@ class AttachmentOnPage(unittest.TestCase):
         (rounds.path / "notes" / "cut.md").write_bytes(TEXT.encode("utf-8"))
         for n in (1, 2):
             rounds.write(n, with_attachment())
-        with mock.patch.object(signoff, "MAX_MD_INPUT", 2 * len(TEXT.encode("utf-8")) - 1):
+        with patch_all("MAX_MD_INPUT", 2 * len(TEXT.encode("utf-8")) - 1):
             server = signoff.make_server(rounds.path)
             self.addCleanup(server.server_close)
             view = server.view()
@@ -340,7 +340,7 @@ class AttachmentOnPage(unittest.TestCase):
             rounds.write(n, with_attachment())
         one = page_size(signoff.markdown_blocks(TEXT, marks=False), 8)
         for limit, has in ((2 * one, [True, True]), (2 * one - 1, [True, False])):
-            with mock.patch.object(signoff, "MAX_MD_TREES", limit):
+            with patch_all("MAX_MD_TREES", limit):
                 server = signoff.make_server(rounds.path)
                 view = server.view()
                 server.server_close()
@@ -356,14 +356,14 @@ class AttachmentOnPage(unittest.TestCase):
             data["items"][1]["attachments"].append({"src": "notes/cut.md" if first.endswith("deep.md")
                                                     else "notes/deep.md"})
             self.folder.write(data)
-            with mock.patch.object(signoff, "MAX_MD_TREES", 100 * one):
+            with patch_all("MAX_MD_TREES", 100 * one):
                 shown = view_of(self.serve())[0]["rounds"][0]["decisions"]["items"][1]["attachments"]
             self.assertEqual(["blocks" in a for a in shown], has, first)
 
     def test_a_tree_let_go_is_charged_too(self):
         # A parse that gives its tree up (None) still spends its text: the second file is not parsed.
         size = len(TEXT.encode("utf-8"))
-        with mock.patch.object(signoff, "markdown_blocks", return_value=None) as built:
+        with patch_all("markdown_blocks", return_value=None) as built:
             shown = self.two_trees(MAX_MD_INPUT=2 * size - 1)[0]
         self.assertEqual((built.call_count, ["blocks" in a for a in shown]), (1, [False, False]))
 
@@ -549,7 +549,7 @@ class AttachmentInHistory(unittest.TestCase):
         data = with_attachment("notes/cut.md")
         data["items"][1]["attachments"].append({"src": "notes/cut.md", "caption": "again"})
         write(self.topic / "round-01.json", data)
-        with mock.patch.object(signoff, "HISTORY_TEXT_BUDGET", page_size(TEXT) + 5):
+        with patch_all("HISTORY_TEXT_BUDGET", page_size(TEXT) + 5):
             e = self.entry(None)
         first, second = e["decisions"]["items"][1]["attachments"]
         self.assertEqual(first["text"], TEXT)
@@ -565,14 +565,14 @@ class AttachmentInHistory(unittest.TestCase):
     def test_the_tree_counts_in_the_text_budget(self):
         tree = page_size(signoff.markdown_blocks(TEXT, marks=False), 8)  # entries > ... > attachment
         for budget, shown in ((page_size(TEXT) + tree, True), (page_size(TEXT) + tree - 1, False)):
-            with mock.patch.object(signoff, "HISTORY_TEXT_BUDGET", budget):
+            with patch_all("HISTORY_TEXT_BUDGET", budget):
                 att = self.shown(self.entry("notes/cut.md"))
             self.assertEqual((att["text"], "blocks" in att), (TEXT, shown), budget)  # no tree: the text still shows
         # That is the tree's size as the page gets it.
         write(self.topic / "round-01.json", with_attachment("notes/cut.md"))
         sizes = []
         for limit in (signoff.MAX_MD_TREES, 0):
-            with mock.patch.object(signoff, "MAX_MD_TREES", limit):
+            with patch_all("MAX_MD_TREES", limit):
                 server = signoff.make_history_server(self.root.path)
                 sizes.append(len(signoff._script_json(server.view()).encode("utf-8")))
                 server.server_close()
@@ -591,30 +591,30 @@ class AttachmentInHistory(unittest.TestCase):
     def test_every_text_comes_before_any_tree(self):
         # As in 0.5.0, the texts take the budget first: a newer round's tree never pushes an older round's text out.
         tree = page_size(signoff.markdown_blocks(TEXT, marks=False), 8)
-        with mock.patch.object(signoff, "HISTORY_TEXT_BUDGET", 2 * page_size(TEXT) + tree - 1):
+        with patch_all("HISTORY_TEXT_BUDGET", 2 * page_size(TEXT) + tree - 1):
             newer, older = self.history(2)  # newest first: 03-11, then 03-10
         self.assertEqual((older["text"], newer["text"]), (TEXT, TEXT))
         self.assertNotIn("blocks", newer)
-        with mock.patch.object(signoff, "HISTORY_TEXT_BUDGET", 2 * page_size(TEXT) + tree):
+        with patch_all("HISTORY_TEXT_BUDGET", 2 * page_size(TEXT) + tree):
             shown = self.history(2)
         self.assertEqual(["blocks" in a for a in shown], [True, False])  # the room left goes to the newest
 
     def test_the_parse_budget_is_per_build(self):
-        with mock.patch.object(signoff, "MAX_MD_INPUT", 2 * len(TEXT.encode("utf-8"))), \
-                mock.patch.object(signoff, "markdown_blocks", wraps=signoff.markdown_blocks) as built:
+        with patch_all("MAX_MD_INPUT", 2 * len(TEXT.encode("utf-8"))), \
+                patch_all("markdown_blocks", wraps=signoff.markdown_blocks) as built:
             shown = self.history(3)
         self.assertEqual(["blocks" in a for a in shown], [True, True, False])  # the newest two
         self.assertEqual(built.call_count, 2)
 
     def test_the_round_budgets_hold_there_too(self):
         for limit in ({"MAX_MD_INPUT": len(TEXT) - 1}, {"MAX_MD_TREES": 10}):
-            with mock.patch.multiple(signoff, **limit):
+            with patch_many(**limit):
                 att = self.shown(self.entry("notes/cut.md"))
             self.assertEqual((att["text"], "blocks" in att), (TEXT, False), limit)
 
     def test_budget_counts_the_page_size(self):
         write(self.topic / "notes" / "lt.md", "<" * 1000)  # 1000 bytes on disk, 6000 in the page
-        with mock.patch.object(signoff, "HISTORY_TEXT_BUDGET", 3000):
+        with patch_all("HISTORY_TEXT_BUDGET", 3000):
             e = self.entry("notes/lt.md")
         self.assertIn("--since", self.shown(e)["missing"])
 

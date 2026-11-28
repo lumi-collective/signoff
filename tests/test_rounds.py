@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import support
-from support import Folder, Rounds, Running, png_bytes, sample_decisions, signoff, write_outside
+from support import Folder, Rounds, Running, patch_all, png_bytes, sample_decisions, signoff, write_outside
 
 
 def view_of(run):
@@ -324,7 +324,7 @@ class Tabs(unittest.TestCase):
                 os.chmod(str(path), 0)  # as if something held the new file for a moment
 
         try:
-            with mock.patch.object(signoff, "write_atomic", write_then_lock):
+            with patch_all("write_atomic", write_then_lock):
                 self.assertEqual(run.save(dict(EMPTY, done=True))[0].status, 200)
             os.chmod(str(folder.answers), 0o600)
             raw = folder.answers.read_bytes()
@@ -500,7 +500,7 @@ class Fifos(unittest.TestCase):
         checked = signoff.load_decisions(self.rounds.round(1))
         self.rounds.round(1).unlink()
         os.mkfifo(str(self.rounds.round(1)))
-        with mock.patch.object(signoff, "load_decisions", return_value=checked):  # the hash's own read
+        with patch_all("load_decisions", return_value=checked):  # the hash's own read
             with self.assertRaises(OSError):
                 within(5, lambda: signoff.Round(self.rounds.round(1)))
 
@@ -646,7 +646,7 @@ class Limits(unittest.TestCase):
         self.assertIn(self.run_.host.encode(), body)
 
     def test_write_error_is_reported(self):
-        with mock.patch.object(signoff, "write_atomic", side_effect=PermissionError(13, "locked")):
+        with patch_all("write_atomic", side_effect=PermissionError(13, "locked")):
             resp, body = self.run_.save(EMPTY)
         self.assertEqual(resp.status, 500)
         self.assertIn(b"could not write", body)
@@ -675,7 +675,7 @@ class PageAssembly(unittest.TestCase):
 
     def start(self):
         err = io.StringIO()
-        with mock.patch.object(signoff, "HERE", self.here), contextlib.redirect_stderr(err):
+        with patch_all("HERE", self.here), contextlib.redirect_stderr(err):
             code = signoff.main([str(self.folder.target), "--no-open", "--timeout", "0.002"])
         return code, err.getvalue()
 

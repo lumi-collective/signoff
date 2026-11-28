@@ -5,9 +5,10 @@ import os
 import re
 import threading
 import unittest
+from pathlib import Path
 from unittest import mock
 
-from support import Folder, Running, png_bytes, sample_decisions, signoff
+from support import Folder, Running, patch_all, png_bytes, sample_decisions, signoff
 
 BOARD = b"<!doctype html><meta charset=utf-8><style>body{margin:0}</style><p id=x>board</p><script>1</script>"
 
@@ -439,7 +440,7 @@ class History(unittest.TestCase):
         # A FIFO swapped in after the folder was listed and the round checked: the hash's own read must not block.
         checked = signoff.load_decisions(topic / "round-01.json", lenient=True)
         server, got = self.serve().server, []
-        with mock.patch.object(signoff, "load_decisions", return_value=checked):
+        with patch_all("load_decisions", return_value=checked):
             t = threading.Thread(target=lambda: got.append(
                 server._entry("2026-03-07-fifo", "2026-03-07", topic / "round-02.json")), daemon=True)
             t.start()
@@ -468,7 +469,7 @@ class History(unittest.TestCase):
 
     def test_text_budget_keeps_the_newest_rounds(self):
         newer, older = self.big_topic("2026-04-02"), self.big_topic("2026-04-01")
-        with mock.patch.object(signoff, "HISTORY_DATA_BUDGET", 9000):  # room for one of the two
+        with patch_all("HISTORY_DATA_BUDGET", 9000):  # room for one of the two
             e = self.entries()
         self.assertEqual(e[newer]["status"], "new")
         self.assertIn("<" * 1000, e[newer]["decisions"]["items"][0]["description"])
@@ -479,9 +480,9 @@ class History(unittest.TestCase):
 
     def test_text_budget_counts_the_page_size_and_not_the_attachments(self):
         key = self.big_topic("2026-04-02", attachment="<" * 5000)  # 30000 in the page, on its own budget
-        with mock.patch.object(signoff, "HISTORY_DATA_BUDGET", 9000):
+        with patch_all("HISTORY_DATA_BUDGET", 9000):
             self.assertEqual(self.entries()[key]["status"], "new")
-        with mock.patch.object(signoff, "HISTORY_DATA_BUDGET", 5000):  # under the 6000 the description takes
+        with patch_all("HISTORY_DATA_BUDGET", 5000):  # under the 6000 the description takes
             self.assertEqual(self.entries()[key]["status"], "error")
 
     def test_deeply_nested_files(self):
@@ -546,7 +547,7 @@ class ProjectName(unittest.TestCase):
     def test_a_dotfiles_repo_at_home_gives_no_name(self):
         from unittest import mock
         self.topic(".git")  # the base is the home folder, and a git repo
-        with mock.patch.object(signoff.Path, "home", return_value=self.base):
+        with mock.patch.object(Path, "home", return_value=self.base):
             self.assertEqual(signoff.project_name(self.topic("projects", "foo", ".signoff", "t")), "foo")
             self.assertIsNone(signoff.project_name(self.topic("projects", "bar", "docs", "t")))
             self.assertIsNone(signoff.project_name(self.topic(".signoff", "t")))  # home's own .signoff folder
@@ -583,7 +584,7 @@ class ProjectName(unittest.TestCase):
         self.topic(".signoff", "t")
         self.topic("sub")
         self.topic("projects", "foo", ".signoff")
-        with mock.patch.object(signoff.Path, "home", return_value=self.base):
+        with mock.patch.object(Path, "home", return_value=self.base):
             self.assertIsNone(signoff.project_root(self.base))
             self.assertIsNone(signoff.project_root(self.base / "sub"))
             self.assertEqual(signoff.project_root(self.base / "projects" / "foo"), self.base / "projects" / "foo")

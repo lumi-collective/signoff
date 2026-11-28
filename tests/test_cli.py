@@ -23,7 +23,7 @@ from unittest import mock
 import urllib.request
 from pathlib import Path
 
-from support import ROOT, Folder, Rounds, done_record, free_port, sample_decisions, signoff, write_outside
+from support import ROOT, Folder, Rounds, done_record, free_port, patch_all, sample_decisions, signoff, write_outside
 
 SCRIPT = str(ROOT / "plugin" / "signoff" / "signoff.py")
 
@@ -698,7 +698,7 @@ class CliInbox(unittest.TestCase):
 
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)  # not one an earlier test left behind
         with mock.patch.dict(os.environ, {"SIGNOFF_INBOX_HOME": str(self.home)}), \
-                mock.patch.object(signoff, "register_run", register), \
+                patch_all("register_run", register), \
                 mock.patch.object(sys, "stdout", io.StringIO()), mock.patch.object(sys, "stderr", io.StringIO()):
             code = signoff.main([str(self.rounds.target), "--no-open", "--timeout", "0.002"])
         self.assertEqual(code, signoff.EXIT_TIMEOUT)
@@ -712,7 +712,7 @@ class CliInbox(unittest.TestCase):
             raise RuntimeError("boom")
 
         with mock.patch.dict(os.environ, {"SIGNOFF_INBOX_HOME": str(self.home)}), \
-                mock.patch.object(signoff, "_serve", boom), \
+                patch_all("_serve", boom), \
                 mock.patch.object(sys, "stdout", io.StringIO()), mock.patch.object(sys, "stderr", io.StringIO()):
             with self.assertRaises(RuntimeError):
                 signoff.main([str(self.rounds.target), "--no-open"])
@@ -743,7 +743,7 @@ class CliInbox(unittest.TestCase):
 
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)  # not one an earlier test left behind
         with mock.patch.dict(os.environ, {"SIGNOFF_INBOX_HOME": str(self.home)}), \
-                mock.patch.object(signoff, "_open_browser", browser), \
+                patch_all("_open_browser", browser), \
                 mock.patch.object(sys, "stdout", io.StringIO()) as out, mock.patch.object(sys, "stderr", io.StringIO()):
             code = signoff.main([str(self.rounds.target)])
         self.assertEqual((code, out.getvalue()), (130, ""))
@@ -1176,7 +1176,7 @@ class CliPlan(unittest.TestCase):
             os.makedirs(str(path.parent), exist_ok=True)
             path.symlink_to(elsewhere, target_is_directory=True)
 
-        with mock.patch.object(Path, "mkdir", linked_in), mock.patch.object(signoff, "_run", return_value=0):
+        with mock.patch.object(Path, "mkdir", linked_in), patch_all("_run", return_value=0):
             code, err = self.in_process(self.argv(folder=str(self.project / ".signoff")))
         self.assertEqual((code, err.count("\n")), (1, 1), err)
         self.assertIn("cannot open", err)
@@ -1185,7 +1185,7 @@ class CliPlan(unittest.TestCase):
     def test_a_topic_folder_it_cannot_make_says_it_cannot_write(self):
         self.live()
         denied = PermissionError(errno.EACCES, "Permission denied")
-        with mock.patch.object(Path, "mkdir", side_effect=denied), mock.patch.object(signoff, "_run", return_value=0):
+        with mock.patch.object(Path, "mkdir", side_effect=denied), patch_all("_run", return_value=0):
             code, err = self.in_process(self.argv(folder=str(self.project / ".signoff")))
         self.assertEqual((code, err.count("\n")), (1, 1), err)
         self.assertIn("cannot write in", err)
@@ -1201,7 +1201,7 @@ class CliPlan(unittest.TestCase):
             (path / "plan-02.md").write_bytes(b"theirs")
             return opened(path)
 
-        with mock.patch.object(signoff, "_open_folder", planted), mock.patch.object(signoff, "_run", return_value=0):
+        with patch_all("_open_folder", planted), patch_all("_run", return_value=0):
             code, err = self.in_process(self.argv(folder=str(self.project / ".signoff")))
         self.assertEqual((code, err.count("\n")), (1, 1), err)
         self.assertIn("cannot write", err)
@@ -1231,7 +1231,7 @@ class CliPlan(unittest.TestCase):
         self.seed(1)  # inbox.lock there, held by nobody
         out, codes = io.StringIO(), []
         with mock.patch.dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home)), \
-                mock.patch.object(signoff, "make_server", side_effect=AssertionError("a page run")), \
+                patch_all("make_server", side_effect=AssertionError("a page run")), \
                 mock.patch.object(sys, "stdout", out):
             t = threading.Thread(target=lambda: codes.append(signoff._run(
                 argparse.Namespace(decisions=str(self.topic / "round-01.json")), waiter=True)))
@@ -1370,8 +1370,8 @@ class WaiterVerdict(unittest.TestCase):
             if polls[0] >= finish_at:
                 r.finished = True
 
-        with mock.patch.object(signoff, "_lock_time", lambda home: polls[0]), \
-                mock.patch.object(signoff, "_reread", reread), mock.patch.object(signoff.time, "sleep", sleep):
+        with patch_all("_lock_time", lambda home: polls[0]), \
+                patch_all("_reread", reread), mock.patch.object(time, "sleep", sleep):
             return signoff._wait(rounds, self.home)
 
     def test_two_looks_and_no_lock_held_refuse(self):
@@ -1486,9 +1486,9 @@ class WriteAtomic(unittest.TestCase):
             target = Path(tmp) / "x.answers.json"
             target.write_bytes(b"before")
             calls, real_fsync, real_replace = [], os.fsync, os.replace
-            with mock.patch.object(signoff.os, "fsync", side_effect=lambda fd: (calls.append("fsync"),
+            with mock.patch.object(os, "fsync", side_effect=lambda fd: (calls.append("fsync"),
                                                                                 real_fsync(fd))[1]), \
-                    mock.patch.object(signoff.os, "replace", side_effect=lambda a, b: (calls.append("replace"),
+                    mock.patch.object(os, "replace", side_effect=lambda a, b: (calls.append("replace"),
                                                                                        real_replace(a, b))[1]):
                 signoff.write_atomic(target, b"new")
             self.assertEqual((calls, target.read_bytes()), (["fsync", "replace"], b"new"))
@@ -1520,7 +1520,7 @@ class OldPython(unittest.TestCase):
         # unknown word does.
         out, err = io.StringIO(), io.StringIO()
         with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
-                mock.patch.object(signoff, "inbox_home", side_effect=AssertionError("looked at the home")):
+                patch_all("inbox_home", side_effect=AssertionError("looked at the home")):
             with self.assertRaises(SystemExit) as stop:
                 signoff.main(["inbox", "monitor"])
         self.assertEqual((stop.exception.code, out.getvalue()), (1, ""))
@@ -1536,7 +1536,7 @@ class OldPython(unittest.TestCase):
         for args in ([str(folder.decisions), "layout", "settled in chat"], [str(folder.decisions), "layout"]):
             out, err = io.StringIO(), io.StringIO()
             with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
-                    mock.patch.object(signoff, "inbox_home", side_effect=AssertionError("looked at the home")):
+                    patch_all("inbox_home", side_effect=AssertionError("looked at the home")):
                 with self.assertRaises(SystemExit) as stop:
                     signoff.main(["elsewhere"] + args)
             self.assertEqual((stop.exception.code, out.getvalue()), (1, ""), args)
@@ -1556,7 +1556,7 @@ class OldPython(unittest.TestCase):
         for args in (["--notes", str(vault)], ["--notes=" + str(vault)], ["--notes", "${user_config.notes}"]):
             out, err = io.StringIO(), io.StringIO()
             with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
-                    mock.patch.object(signoff, "inbox_home", side_effect=AssertionError("looked at the home")):
+                    patch_all("inbox_home", side_effect=AssertionError("looked at the home")):
                 with self.assertRaises(SystemExit) as stop:
                     signoff.main([str(folder.decisions)] + args)
             self.assertEqual((stop.exception.code, out.getvalue()), (1, ""), args)
@@ -1601,8 +1601,8 @@ class NoBrowser(unittest.TestCase):
         link = "http://127.0.0.1:1/b/%s/" % ("a" * 43)
         err = io.StringIO()
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"SIGNOFF_INBOX_HOME": tmp}), \
-                mock.patch.object(signoff, "inbox_alive", return_value=True), \
-                mock.patch.object(signoff, "inbox_request", return_value={"link": link}), \
+                patch_all("inbox_alive", return_value=True), \
+                patch_all("inbox_request", return_value={"link": link}), \
                 mock.patch.object(webbrowser, "open", return_value=False), mock.patch.object(sys, "stderr", err):
             self.assertEqual(signoff.main(["inbox", "open"]), 0)
         self.assertIn("no browser opened; open %s yourself (it works once)" % link, err.getvalue())
@@ -1642,8 +1642,8 @@ class NoBrowser(unittest.TestCase):
         link = "http://127.0.0.1:1/b/%s/" % ("a" * 43)
         err = io.StringIO()
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, dict(env, SIGNOFF_INBOX_HOME=tmp)), \
-                mock.patch.object(signoff, "inbox_alive", return_value=True), \
-                mock.patch.object(signoff, "inbox_request", return_value={"link": link}), \
+                patch_all("inbox_alive", return_value=True), \
+                patch_all("inbox_request", return_value={"link": link}), \
                 mock.patch.object(webbrowser, "open", return_value=True) as browser, \
                 mock.patch.object(sys, "stderr", err):
             self.assertEqual(signoff.main(["inbox", "open"]), 0)
@@ -1769,8 +1769,8 @@ class BrowserFds(unittest.TestCase):
         self.assertEqual(self.opened(self.pipe(), self.pipe(), run), (2, [[True, True]]))
         link = "http://127.0.0.1:1/b/%s/" % ("a" * 43)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"SIGNOFF_INBOX_HOME": tmp}), \
-                mock.patch.object(signoff, "inbox_alive", return_value=True), \
-                mock.patch.object(signoff, "inbox_request", return_value={"link": link}):
+                patch_all("inbox_alive", return_value=True), \
+                patch_all("inbox_request", return_value={"link": link}):
             self.assertEqual(self.opened(self.pipe(), self.pipe(), lambda: signoff.main(["inbox", "open"])),
                              (0, [[True, True]]))
             terminal, other = os.openpty()

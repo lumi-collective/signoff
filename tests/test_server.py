@@ -83,7 +83,7 @@ class Binding(ServerTest):
 
     def test_no_name_lookup_at_start(self):
         # http.server looks up the host's name when it binds; on a macOS CI machine that took 35 s a process.
-        with mock.patch.object(signoff.socket, "getfqdn", side_effect=AssertionError("a name lookup at start")):
+        with mock.patch.object(socket, "getfqdn", side_effect=AssertionError("a name lookup at start")):
             other = signoff.make_server(self.folder.decisions)
         other.server_close()
 
