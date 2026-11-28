@@ -739,9 +739,12 @@ class Page(unittest.TestCase):
     page = signoff.page_source()
     PARTS = ("page.css", "page-common.js", "page-inbox.js", "page-items.js", "page-rounds.js")
 
-    def test_each_file_of_the_page_stays_within_its_size_limit(self):
-        # 256 KiB: the plugin catalog holds a larger file for a reviewer. The assembled page is never a file.
-        for name in ("page.html",) + signoff.PAGE_PARTS:
+    def test_each_file_of_the_page_and_the_code_stays_within_its_size_limit(self):
+        # 256 KiB: the plugin catalog holds a larger file for a reviewer. The assembled page is never a file. Every
+        # file of the folder, so a new module is held to it too.
+        files = {p.name for p in signoff.HERE.iterdir() if p.is_file()}
+        self.assertIn("signoff.py", files)
+        for name in sorted(files | {"page.html"} | set(signoff.PAGE_PARTS)):
             size, limit = (signoff.HERE / name).stat().st_size, 262144
             if size > limit:
                 self.fail("%s is %d bytes, over its limit of %d" % (name, size, limit))

@@ -1566,10 +1566,14 @@ class OldPython(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in folder.path.iterdir()), before)
         self.assertEqual(list(vault.iterdir()), [])
 
-    def test_the_file_parses_as_python_3_7(self):
-        # The guard speaks only if the old Python compiles the file first; 3.8 was also run by hand (NOTES).
+    def test_the_files_parse_as_python_3_7(self):
+        # The guard speaks only if the old Python compiles what loads before it; 3.8 was also run by hand (NOTES).
+        # Every file of the plugin is held to it, so none can start to load early without it.
         import ast
-        ast.parse(Path(SCRIPT).read_text(encoding="utf-8"), feature_version=(3, 7))
+        files = sorted(Path(SCRIPT).parent.glob("*.py"))
+        self.assertIn(Path(SCRIPT), files)
+        for path in files:
+            ast.parse(path.read_text(encoding="utf-8"), filename=str(path), feature_version=(3, 7))
 
 
 class NoBrowser(unittest.TestCase):
