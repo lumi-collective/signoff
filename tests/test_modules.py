@@ -14,7 +14,8 @@ from support import ROOT, patch_all
 FOLDER = ROOT / "plugin" / "signoff"
 # Each file and the files it imports at its top. Nobody imports signoff: run as __main__, it would load a second
 # time, with classes of its own that an except clause of the first would not catch.
-GRAPH = {"signoff": {"common", "hooks", "rounds"}, "common": set(), "hooks": {"common"}, "rounds": {"common"}}
+GRAPH = {"signoff": {"common", "hooks", "rounds", "history"}, "common": set(), "hooks": {"common"},
+         "rounds": {"common"}, "history": {"common", "rounds"}}
 # The only imports of a file beside it inside a function, by function.
 LATE = {}
 
