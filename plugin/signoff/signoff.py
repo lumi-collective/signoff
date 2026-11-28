@@ -18,50 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True  # Signoff writes nothing in the plugin folder, so no __pycache__ either
 
-from common import (BAD_ENV_PORT, CONTROL_CHARS, DEFAULT_FOLDER, DENSITIES, EXIT_DONE, EXIT_ERROR, EXIT_TIMEOUT, HEX16,
-                    MAX_PREFS_FILE, MAX_REF, MAX_REQUEST_TEXT, PALETTES, PORT_HELP, REQUEST_KINDS, SAVED_PATTERN,
-                    SESSIONS_MAX_AGE, SORTS, THEMES, _alive, _entry_ok, _json_object, _mtime, _one_line, _read_file,
-                    _read_json, _recent, _same, env_port, inbox_alive, inbox_home, inbox_on, port_in_use, port_number,
-                    project_id, project_name, project_root, read_prefs, read_regular, read_request, request_ids,
-                    request_line, taken_port, try_lock, unlock, utc_now, write_atomic)
-from history import (DATE_PATTERN, HISTORY_BUDGET, HISTORY_DATA_BUDGET, HISTORY_TEXT_BUDGET, HistoryServer,
-                     OVER_TEXT_BUDGET, _History, _files_size, _history, make_history_server)
-from hooks import (HANDOVER_HEAD, HOOK_CLEARS, HOOK_STATES, MAX_HANDOVER, MAX_HANDOVER_TEXT, WAITING_FLAG, WAIT_NOTICE,
-                   _any_waits, _flag_off, _handover, _inbox_done, _inbox_requests, _may_wait, _say, _session_elsewhere,
-                   inbox_hook)
-from inbox import (ANSWER_TEXT, IDLE_AFTER, InboxServer, LATER_TEXT, MAX_CONTROL, MAX_HISTORY_RUNS, MAX_ITEM,
-                   MAX_NUMBER, MAX_PANEL_TEXT, MAX_PARKED, MAX_PARKED_FILE, MAX_ROUND_LINKS, MAX_ROWS, MAX_ROW_ITEMS,
-                   MAX_ROW_TEXT, MAX_SHOWN_REQUESTS, MAX_SOCKET_PATH, MAX_TODO, MAX_TODOS, PAGE_IDLE, RUN_ROUTE,
-                   SENT_MAX_AGE, START_TTL, STATE_EVERY, TARGET, TODO_DEPTH, TODO_FILES, TODO_KEY_ERROR, TODO_KEY_FILE,
-                   _Group, _ROUND_NAME, _RoundLocks, _TODO_ITEM, _control_socket, _decided, _epoch, _inbox_open,
-                   _inbox_open_args, _inbox_rows, _inbox_serve, _inbox_stop, _none_picked, _project_in, _roots, _steps,
-                   _task_items, _todo, _typed_line, _unpathed, _whole, inbox_request, parse_todos, project_todo,
-                   read_todo_file, todo_file, write_request)
-from rounds import (ANSWER_KEYS, ATTACHMENT_KEYS, ATTACHMENT_TYPES, BLANK_CHARS, BOARD_CSP, BOARD_ROUTE, BOARD_TYPES,
-                    COMMAND_KEYS, COMMAND_LANG, CRITERION_KEYS, DEFAULT_IGNORABLE, DONE_GRACE, DecisionsError,
-                    EMOJI_JOINERS, FACT_KEYS, FREE_TEXT_KEYS, HERE, HIDDEN_CATEGORIES, HISTORY_ROUTE, Handler,
-                    ID_PATTERN, IMAGE_KEYS, IMAGE_TYPES, IMG_ROUTE, ITEM_KEYS, ITEM_REQUIRED, LEADING_UNC,
-                    LINE_NOTE_KEYS, MAX_ATTACHMENT, MAX_ATTACHMENTS, MAX_BOARD, MAX_BODY, MAX_COLUMNS,
-                    MAX_COMMAND_LINES, MAX_COMMAND_TEXT, MAX_CONTEXT, MAX_DECISIONS, MAX_IMAGE, MAX_ITEM_ATTACHMENTS,
-                    MAX_ITEM_COMMANDS, MAX_ITEM_LINE, MAX_LINE_NOTES, MAX_MARKS, MAX_MD_INPUT, MAX_MD_TREES,
-                    MAX_PARK_BODY, MAX_PREFS_BODY, MAX_QUOTE, MAX_REQUEST_BODY, MAX_ROUND_ATTACHMENTS, MAX_ROUND_BODY,
-                    MAX_SCALE, MAX_STEPS, MAX_TEXT, MAX_UNIT, MAX_VALUE, MD_DEPTH, MD_LABELS, OPTION_KEYS, OTHER,
-                    OUTCOME_KEYS, PAGE_PARTS, PLAN_CAPTION, PLAN_CONTEXT, PLAN_DESCRIPTION, PLAN_LOG, PLAN_NOT_SHOWN,
-                    PLAN_NUMBERED, PLAN_OPTIONS, PLAN_QUESTION, PLAN_REPLACED, PLAN_TAB, PLAN_TITLE, PLAN_TOPIC,
-                    PLAN_TRIM, PLAN_USAGE, RANGE_KEYS, ROUND_FILE, RUNS_MAX_AGE, Round, SAVE_ROUTE, SELECT_VALUES,
-                    SHA256_PATTERN, SKIP, SOURCE_VALUES, STAKES_VALUES, STORED_KEYS, SignoffServer, THEME_QUERIES,
-                    TONE_VALUES, TOP_KEYS, TOP_REQUIRED, _ALERT, _AUTOLINK, _BULLET, _DELIM_CELL, _FENCE, _HEADING, _HR,
-                    _LINK, _MD_INLINE, _MD_LINE_START, _PUNCT, _QUOTE, _Rounds, _SAFE_HREF, _SPECIAL, _Server, _TASK,
-                    _TooLarge, _WAITING, _accepted_text, _attachment, _blocks, _box_ok, _cells, _check_lines,
-                    _check_marks, _close_round, _closes, _command, _create, _facts, _fence, _finite, _hidden, _image,
-                    _inbox_refused, _indent, _indent_bytes, _inline, _inside, _item, _keys, _leading_tabs, _line_ok,
-                    _lock_time, _marker, _md_trees, _media_view, _not_taken_in, _num_text, _number, _number_item,
-                    _on_grid, _open_browser, _open_folder, _page_size, _plan, _plan_reusable, _plan_round_bytes,
-                    _reread, _run, _run_of, _said_done, _script_json, _serve, _server_id, _snap, _stop_on_signals,
-                    _text, _wait, _waited_on, _who, _with_trees, answers_markdown, answers_path_for, attachment_lines,
-                    check_answers, ensure_gitignore, load_decisions, load_outcome, load_rounds, lock_rounds,
-                    make_server, markdown_blocks, md_labels, md_line, md_text, page_source, plan_round, read_board,
-                    read_image, register_run, round_files, ssh_without_browser)
+from common import BAD_ENV_PORT, DEFAULT_FOLDER, EXIT_DONE, EXIT_ERROR, PORT_HELP, env_port, inbox_home, port_number
+from hooks import _inbox_done, _inbox_requests, inbox_hook
 
 
 def _minutes(value):
@@ -109,12 +67,6 @@ def main(argv=None):
             return EXIT_ERROR
         print(home, flush=True)
         return EXIT_DONE
-    if argv == ["inbox", "serve"]:
-        return _inbox_serve()
-    if argv[:2] == ["inbox", "open"]:
-        return _inbox_open_args(argv[2:])
-    if argv == ["inbox", "stop"]:
-        return _inbox_stop()
     if argv == ["inbox", "hook"]:
         try:
             inbox_hook()
@@ -125,6 +77,17 @@ def main(argv=None):
         return _inbox_requests(argv[2:])
     if len(argv) == 3 and argv[:2] == ["inbox", "done"]:
         return _inbox_done(argv[2])
+    # Every other command loads the rest here, at its start: the hooks above never pay for it, and no module loads late
+    # in a long run.
+    from history import _history
+    from inbox import _inbox_open_args, _inbox_rows, _inbox_serve, _inbox_stop
+    from rounds import _plan, _run
+    if argv == ["inbox", "serve"]:
+        return _inbox_serve()
+    if argv[:2] == ["inbox", "open"]:
+        return _inbox_open_args(argv[2:])
+    if argv == ["inbox", "stop"]:
+        return _inbox_stop()
     if len(argv) == 3 and argv[:2] == ["inbox", "rows"]:
         return _inbox_rows(argv[2])
     # A run takes none of these (--folder only with --history, which takes no decisions folder), so a decisions folder
@@ -162,6 +125,16 @@ def main(argv=None):
     if args.history:
         return _history(args)
     return _run(args)
+
+
+def __getattr__(name):
+    """signoff.<name> for every name of the modules below (PEP 562), for the tests and tools that import signoff.
+    The command line never asks: main() imports what it runs."""
+    import common, history, hooks, inbox, rounds
+    for module in (common, hooks, rounds, history, inbox):
+        if name in vars(module):
+            return vars(module)[name]
+    raise AttributeError("module 'signoff' has no attribute %r" % name)
 
 
 if __name__ == "__main__":

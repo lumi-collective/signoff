@@ -14,10 +14,12 @@ from support import ROOT, patch_all
 FOLDER = ROOT / "plugin" / "signoff"
 # Each file and the files it imports at its top. Nobody imports signoff: run as __main__, it would load a second
 # time, with classes of its own that an except clause of the first would not catch.
-GRAPH = {"signoff": {"common", "hooks", "rounds", "history", "inbox"}, "common": set(), "hooks": {"common"},
-         "rounds": {"common"}, "history": {"common", "rounds"}, "inbox": {"common", "rounds", "history"}}
-# The only imports of a file beside it inside a function, by function.
-LATE = {}
+GRAPH = {"signoff": {"common", "hooks"}, "common": set(), "hooks": {"common"}, "rounds": {"common"},
+         "history": {"common", "rounds"}, "inbox": {"common", "rounds", "history"}}
+# The only imports of a file beside it inside a function, by function: main() loads the rest after the hooks'
+# branches, and __getattr__ gives signoff.<name> to the tests.
+LATE = {("signoff", "main"): {"history", "inbox", "rounds"},
+        ("signoff", "__getattr__"): {"common", "history", "hooks", "inbox", "rounds"}}
 
 
 def parse(name):
@@ -71,6 +73,19 @@ class Modules(unittest.TestCase):
                 if not isinstance(node, (ast.Import, ast.ImportFrom)) and siblings(node):
                     found[(name, getattr(node, "name", type(node).__name__))] = siblings(node)
         self.assertEqual(found, LATE)
+
+    def test_main_loads_the_rest_in_one_place_after_the_hooks_branches(self):
+        main = next(n for n in parse("signoff").body if isinstance(n, ast.FunctionDef) and n.name == "main")
+        at = [i for i, n in enumerate(main.body) if siblings(n)]
+        # One run of import statements in main's own body, not inside a branch.
+        self.assertEqual(at, list(range(at[0], at[0] + 3)))
+        self.assertTrue(all(isinstance(main.body[i], ast.ImportFrom) for i in at))
+        # Before them, only the hooks' family of commands returns: each branch's test names one of its words.
+        words = set()
+        for n in main.body[:at[0]]:
+            if isinstance(n, ast.If) and any(isinstance(s, ast.Return) for s in n.body):
+                words |= {c.value for c in ast.walk(n.test) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+        self.assertEqual(words - {"inbox"}, {"home", "hook", "requests", "done"})
 
     def test_a_start_without_dont_write_bytecode_flags_writes_no_pycache(self):
         # Signoff writes nothing in the plugin folder: signoff.py turns bytecode off before it imports the others.

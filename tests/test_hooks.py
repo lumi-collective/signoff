@@ -112,10 +112,11 @@ class Hook(HookBase):
         self.assertIsNone(s["pid"])  # only hook.sh knows Claude Code's pid
         self.assertEqual(sorted(p.name for p in self.written()), sorted([self.pid + ".json", s["session"] + ".json"]))
 
-    def test_the_hook_does_not_load_decimal_subprocess_or_webbrowser(self):
-        # Every event of every session pays for each import, so these three are loaded where they are used. Of the
-        # others a hook does not use, http.server and argparse stay at the top because classes there are built on
-        # them, and tempfile is the hook's own (write_atomic).
+    def test_the_hook_loads_only_common_and_hooks_of_the_plugin(self):
+        # Every event of every session pays for each import. signoff.py loads common and hooks at its top, the
+        # rest in main() after the hooks' branches, so no page server, inbox or past-decisions page here; decimal,
+        # subprocess and webbrowser load where they are used. argparse stays at the top for signoff.py's parser, and
+        # tempfile is the hook's own (write_atomic).
         p = subprocess.run([sys.executable, "-I", "-B", "-X", "importtime", SCRIPT, "inbox", "hook"],
                            input=json.dumps(self.event("UserPromptSubmit")).encode(), capture_output=True,
                            env=self.env, timeout=30)
@@ -123,7 +124,9 @@ class Hook(HookBase):
         self.assertEqual(self.session()["state"], "working")  # the hook did its whole job
         loaded = set(re.findall(r"^import time:.*\|\s*(\S+)$", p.stderr.decode(), re.M))
         self.assertIn("json", loaded)  # the output is what this test reads
-        self.assertEqual(loaded & {"decimal", "_decimal", "subprocess", "webbrowser"}, set())
+        self.assertTrue({"common", "hooks"} <= loaded, loaded)
+        self.assertEqual(loaded & {"decimal", "_decimal", "subprocess", "webbrowser", "rounds", "inbox", "history",
+                                   "http.server", "socketserver"}, set())
 
     def test_a_bad_signoff_port_is_not_the_hooks_business(self):
         # Exported in a shell profile, it reaches every session's hooks: only the commands that bind read it.
