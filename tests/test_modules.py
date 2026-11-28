@@ -14,8 +14,8 @@ from support import ROOT, patch_all
 FOLDER = ROOT / "plugin" / "signoff"
 # Each file and the files it imports at its top. Nobody imports signoff: run as __main__, it would load a second
 # time, with classes of its own that an except clause of the first would not catch.
-GRAPH = {"signoff": {"common", "hooks", "rounds", "history"}, "common": set(), "hooks": {"common"},
-         "rounds": {"common"}, "history": {"common", "rounds"}}
+GRAPH = {"signoff": {"common", "hooks", "rounds", "history", "inbox"}, "common": set(), "hooks": {"common"},
+         "rounds": {"common"}, "history": {"common", "rounds"}, "inbox": {"common", "rounds", "history"}}
 # The only imports of a file beside it inside a function, by function.
 LATE = {}
 
@@ -119,6 +119,11 @@ class Modules(unittest.TestCase):
                 self.assertIs(vars(m)["write_atomic"], new, m.__name__)
         for m in holders:
             self.assertIsNot(vars(m)["write_atomic"], new, m.__name__)
+
+    def test_patch_all_refuses_a_name_only_signoff_binds(self):
+        with self.assertRaises(AssertionError):
+            with patch_all("main"):
+                pass
 
 
 if __name__ == "__main__":

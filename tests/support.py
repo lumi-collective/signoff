@@ -30,11 +30,12 @@ import common  # noqa: E402  (signoff.py put its folder on sys.path)
 import hooks  # noqa: E402
 import rounds  # noqa: E402
 import history  # noqa: E402
+import inbox  # noqa: E402
 
 
 # Before the split every reader of a name read the one global in signoff.py, so one patch reached them all. The
 # modules import names one by one, so a patch goes to every module that binds the name.
-MODULES = (signoff, common, hooks, rounds, history)
+MODULES = (signoff, common, hooks, rounds, history, inbox)
 
 
 @contextlib.contextmanager
@@ -42,6 +43,8 @@ def patch_all(name, *new, **kwargs):
     """mock.patch.object(signoff, name, ...) as it meant before the split: each module that binds name gets the one
     patch, so each reader sees it."""
     modules = [m for m in MODULES if name in vars(m)]
+    if all(m is signoff for m in modules):  # a patch there would reach main() alone, never the code under test
+        raise AssertionError("no module below signoff binds %s" % name)
     with contextlib.ExitStack() as stack:
         first = stack.enter_context(mock.patch.object(modules[0], name, *new, **kwargs))
         for m in modules[1:]:
