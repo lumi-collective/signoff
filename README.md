@@ -92,7 +92,7 @@ Use Claude Code from the stable channel or newer.
 | Linux | The test suite runs in CI, with Python 3.9 and 3.13. A browser check runs there too: the server and the page in headless Chrome, with real mouse clicks, from the start link to Done (see [Development and tests](docs/development.md#development-and-tests)). Not tried in a real Claude Code session yet. |
 | Desktop app, VS Code extension | The mod tried on macOS on 2026-11-15, in the desktop app's Code tab and the VS Code extension's own panel: the line above the prompt, the panel beside the chat, the notice and the status line all showed, and the mod ran Signoff's command (`signoff inbox home`). A round run from there not tried yet. |
 | Plan review, terminal | Tried by hand on macOS. On 2026-11-22, on Claude Code 2.1.323: the plan held back and put on a round, the agent woken by the answer, Ask for changes, an Esc during the review, `/clear`, and quitting with a review open. On 2026-11-23, on 2.1.323 and 2.1.330: an approved plan went through with no second dialog, back in the mode from before plan mode (default and auto on both, accept edits on 2.1.323). Those approvals were written by a script, not on the page. |
-| Plan review, desktop app and VS Code | Only the mechanism, with a probe mod, on 2026-11-15: the plan reached the mod, the refusal kept plan mode, and the mod's message started a turn. In the desktop app, the answer the plan review now gives let the plan through with no dialog, back in auto mode. The plan review as built: not tried there yet. |
+| Plan review, desktop app and VS Code | Tried by hand on macOS on 2026-11-24. In the desktop app's Code tab (Claude Code 2.1.330) and in the VS Code extension's panel (2.1.331), one approval went through with no dialog. It was written to the answers file. The mode from before plan mode came back: Auto in the app, Manual in VS Code. Ask for changes did not run there. |
 | claude.ai (web, mobile) and Cowork | Not supported: the plugin does not install there. |
 | Chrome | Tested, headless, driven over the DevTools protocol. |
 | Firefox, Safari | Tested on macOS on 2026-11-14: the inbox page, a synthetic round, and the answers file written with `done: true`. Not tried on other systems. |
@@ -213,7 +213,7 @@ the app can find it. Other ways to build it, and the details: [docs/inbox.md](do
 - **Written to disk:** the answers files, their Markdown copies and, when the folder has none, a `.gitignore`;
   for a plan review, the plan and its round (and an outcome file for each round of the topic it closes);
   once the inbox has run, also locks, run notes, the hooks' notes of projects and sessions (no prompt or message)
-  and the inbox's own files, all in the Signoff home. Nothing is deleted, with two narrow exceptions.
+  and the inbox's own files, all in the Signoff home. Nothing is deleted, with one narrow exception.
 
 The full list: [docs/security.md](docs/security.md#what-runs-and-what-leaves-your-machine).
 

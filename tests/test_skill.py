@@ -25,8 +25,8 @@ class SkillTest(unittest.TestCase):
     def test_short_questions_follow_a_fixed_rule(self):
         # No setting for it: at most 4 short text-only questions go to chat, a bigger batch goes whole on the page.
         skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
-        self.assertIn("a batch of at most 4 short questions, each text only and not `sensitive` (no picture, board, "
-                      "attachment or marks) with 2 to 4 options. A bigger batch, or one with a picture, goes whole on "
+        self.assertIn("a batch of at most 4 short questions, each text only (no picture, board, attachment or marks) "
+                      "and not `sensitive`, with 2 to 4 options. A bigger batch, or one with a picture, goes whole on "
                       "the page.", skill)
         self.assertIn("The user's own instructions win", skill)
 

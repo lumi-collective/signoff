@@ -14,8 +14,8 @@ prints the answers files' absolute paths. You run it in the background, so the e
 - **Signoff:** every other open decision, and every task that waits on the user (a command to run, a click in a
   GUI), goes on one round: collect them, one page per batch. Put a picture on each option where you can.
 - **AskUserQuestion:** a gate that blocks your next step (go or skip on a commit, a push, a publish); a remote or
-  mobile session where no browser page can open; and a batch of at most 4 short questions, each text only and
-  not `sensitive` (no picture, board, attachment or marks) with 2 to 4 options. A bigger batch, or one with a
+  mobile session where no browser page can open; and a batch of at most 4 short questions, each text only (no
+  picture, board, attachment or marks) and not `sensitive`, with 2 to 4 options. A bigger batch, or one with a
   picture, goes whole on the page.
 - Nothing at all when the answer is obvious: do the obvious step and say so.
 - The user's own instructions win: if they would rather answer in chat, or set another threshold, follow that.
@@ -98,8 +98,9 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/signoff/signoff.py" "<folder>"
 ```
 
 On Windows write `py -3` for `python3`. Signoff opens the browser
-itself, with a link that works once. Add `--no-open` when there is no browser on this machine (an SSH
-session); the link is on stderr then, and the user forwards the same port number.
+itself, with a link that works once. In an SSH session with no `BROWSER` set, it opens no browser and prints the
+link on stderr. The port is random unless the user set `SIGNOFF_PORT`, so tell the user which port to forward. Add
+`--no-open` on any other machine with no browser.
 
 A subagent's background command dies with it: a subagent may write the round files; the main session runs Signoff.
 
