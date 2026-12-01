@@ -177,10 +177,12 @@ func (s *appShell) newWindow(url string) *application.WebviewWindow {
 
 // windowOptions are the window's options, kept apart so a test can read them.
 func windowOptions(url string) application.WebviewWindowOptions {
-	return application.WebviewWindowOptions{
+	o := application.WebviewWindowOptions{
 		Title: "Signoff", Width: 1100, Height: 800, URL: url, Hidden: true,
 		MinWidth: 800, MinHeight: 500, // the page turns into its phone layout at 760 px and below
 	}
+	o.Mac.WebviewPreferences.TabFocusesLinks.Set(true) // Tab reaches links and buttons, as in a browser
+	return o
 }
 
 // badge shows the count of state.json on the Dock and beside the menu bar item while an inbox holds its lock, and

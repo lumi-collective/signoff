@@ -21,6 +21,15 @@ func TestWindowKeepsTheDesktopLayout(t *testing.T) {
 	}
 }
 
+// Tab stops on the page's links (a round's row) and buttons (Park, Back), as in a browser: WKWebView skips them
+// unless told.
+func TestTabReachesLinks(t *testing.T) {
+	o := windowOptions("x")
+	if p := &o.Mac.WebviewPreferences.TabFocusesLinks; !p.IsSet() || !p.Get() {
+		t.Error("the window's webview does not set TabFocusesLinks")
+	}
+}
+
 func TestWindowStaysOnlyOnItsOwnLiveInbox(t *testing.T) {
 	cases := []struct {
 		name                         string
