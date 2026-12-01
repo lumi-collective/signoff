@@ -716,8 +716,10 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
 - **Done is final.** Once a round's save with `done: true` is stored, later saves to it get 409, and a later
   run shows it read only. The run ends when every round that was open is done, by Done on the page or by an
   answers file another program wrote with `done: true`.
-- **The file formats only grow.** Add optional keys; never rename or remove one. Update `schema.json`, the
-  table in `docs/decisions-file.md` and the skill in the same change.
+- **The file formats only grow.** Add optional keys; never rename or remove one. A new key goes into `schema.json`
+  (its constraint or its `description`) and the table in `docs/decisions-file.md` in one change. It goes into
+  `plugin/skills/signoff/fields.md` only when an agent must know when to use it; the exact limits stay in the
+  schema.
 
 ## Style
 
