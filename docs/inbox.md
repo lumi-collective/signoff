@@ -216,7 +216,9 @@ for that setup, build the app with the fixed launcher. A plugin update moves the
 moves the link; restart the app to follow it. Before that first session, the app says to start a Claude Code
 session with the plugin installed from its marketplace once. It starts the inbox when none runs, asks it for a start
 link and opens that in its window; the inbox's links to other sites open in your browser, and a board's open
-nothing. Close the window and the app stays,
+nothing. The window is at least 800 by 500 points, so the page keeps its desktop layout (it turns into the phone
+layout at 760 pixels and below); View > Zoom In can still bring that layout back, as in a browser. Close the window
+and the app stays,
 with its badge; click its Dock icon or its menu bar icon to bring the window back with a fresh link. A right click
 on the menu bar icon offers Open Signoff and Quit Signoff. With many menu bar icons,
 macOS may tuck it away with the others it hides. Quitting the app leaves the inbox running (`signoff inbox

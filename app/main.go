@@ -169,12 +169,18 @@ func (s *appShell) origin() string {
 // newWindow makes a window and shows it. Hidden at first: else Wails shows a window again whenever a load in it
 // finishes, the blank page a closed one gets included.
 func (s *appShell) newWindow(url string) *application.WebviewWindow {
-	win := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title: "Signoff", Width: 1100, Height: 800, URL: url, Hidden: true,
-	})
+	win := s.app.Window.NewWithOptions(windowOptions(url))
 	win.Show()
 	win.Focus() // a window opened from a notification comes to the front with the app
 	return win
+}
+
+// windowOptions are the window's options, kept apart so a test can read them.
+func windowOptions(url string) application.WebviewWindowOptions {
+	return application.WebviewWindowOptions{
+		Title: "Signoff", Width: 1100, Height: 800, URL: url, Hidden: true,
+		MinWidth: 800, MinHeight: 500, // the page turns into its phone layout at 760 px and below
+	}
 }
 
 // badge shows the count of state.json on the Dock and beside the menu bar item while an inbox holds its lock, and

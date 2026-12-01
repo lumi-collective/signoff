@@ -1,6 +1,25 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// The page turns into its phone layout at 760 CSS px and below: the window never gets that narrow.
+func TestWindowKeepsTheDesktopLayout(t *testing.T) {
+	o := windowOptions("x")
+	if o.MinWidth <= 760 || o.MinHeight < 500 {
+		t.Errorf("window minimum is %dx%d, want wider than 760 and at least 500 high", o.MinWidth, o.MinHeight)
+	}
+	css, err := os.ReadFile("../plugin/signoff/page.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(css), "@media (max-width:760px)") {
+		t.Error("page.css has no @media (max-width:760px): the window's minimum follows that breakpoint")
+	}
+}
 
 func TestWindowStaysOnlyOnItsOwnLiveInbox(t *testing.T) {
 	cases := []struct {
