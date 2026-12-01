@@ -1369,9 +1369,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not used:
             srv.touch()
             return self._send(303, b"", headers=[("Location", "/%s/" % srv.token)])
-        self._send(410, b"This start link was already used, so Signoff has stopped to be safe. Your saved answers are "
-                        b"kept: ask your agent to open Signoff again for a new link.\n")
-        srv.finish(now=True)
+        try:
+            self._send(410, b"This start link was already used, so Signoff has stopped to be safe. Your saved answers "
+                            b"are kept: ask your agent to open Signoff again for a new link.\n")
+        finally:  # a reply the browser did not take must still stop the run
+            srv.finish(now=True)
 
     def do_GET(self):
         if self._host() and self.path.startswith("/b/"):
@@ -1471,9 +1473,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                     % (e.strerror or e)).encode("utf-8", "replace"))
         if isinstance(result, tuple):
             return self._send(result[0], (result[1] + "\n").encode("utf-8", "replace"))
-        self._send(200, json.dumps({"ok": True, "rev": result}).encode("utf-8"), "application/json")
-        if state["done"] and target.finished.is_set():
-            target.finish()
+        try:
+            self._send(200, json.dumps({"ok": True, "rev": result}).encode("utf-8"), "application/json")
+        finally:  # the Done is stored: a reply the browser did not take must not keep the run waiting for ever
+            if state["done"] and target.finished.is_set():
+                target.finish()
 
 
 class Round:
@@ -1648,6 +1652,10 @@ class _Server(http.server.ThreadingHTTPServer):
         # took 35 s in every new process.
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
+
+    def handle_error(self, request, client_address):
+        # The default prints a traceback on the agent's stderr for every connection the browser dropped.
+        print("signoff: a request failed (%s)" % sys.exc_info()[0].__name__, file=sys.stderr, flush=True)
 
     def _listen(self, port=0):
         """Bind 127.0.0.1 on port (0: a random one, the default)."""

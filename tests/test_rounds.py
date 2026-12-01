@@ -584,6 +584,39 @@ class StartLink(unittest.TestCase):
         self.run_.thread.join(2)
         self.assertFalse(self.run_.thread.is_alive())
 
+    def send_fails(self, code):
+        """The handler's reply with this status raises, as when the browser drops the connection meanwhile."""
+        real = support.rounds.Handler._send
+
+        def send(handler, status, *args, **kwargs):
+            if status == code:
+                raise BrokenPipeError(32, "Broken pipe")
+            return real(handler, status, *args, **kwargs)
+        return mock.patch.object(support.rounds.Handler, "_send", send)
+
+    def test_a_done_whose_reply_fails_still_ends_the_run(self):
+        err = io.StringIO()
+        with self.send_fails(200), contextlib.redirect_stderr(err):
+            with self.assertRaises(OSError):  # the client sees the connection closed, with no reply
+                self.run_.save(dict(EMPTY, done=True))
+            self.run_.thread.join(signoff.DONE_GRACE + 2)
+        self.assertFalse(self.run_.thread.is_alive())
+        self.assertTrue(self.run_.server.finished.is_set())
+        self.assertTrue(json.loads(self.folder.answers.read_text(encoding="utf-8"))["done"])
+        self.assertNotIn("Traceback", err.getvalue())
+        self.assertIn("signoff: a request failed (BrokenPipeError)", err.getvalue())
+
+    def test_a_second_use_whose_reply_fails_still_stops_the_run(self):
+        self.assertEqual(self.run_.request("GET", self.link)[0].status, 303)
+        err = io.StringIO()
+        with self.send_fails(410), contextlib.redirect_stderr(err):
+            with self.assertRaises(OSError):
+                self.run_.request("GET", self.link)
+            self.run_.thread.join(5)
+        self.assertFalse(self.run_.thread.is_alive())
+        self.assertTrue(self.run_.server.start_reused)
+        self.assertNotIn("Traceback", err.getvalue())
+
     def test_nothing_is_stored_after_the_link_was_used_twice(self):
         self.run_.server.shutdown = lambda: None  # keep serving, as if a save raced the stop
         try:
