@@ -941,6 +941,7 @@ class InboxServer(_Server):
         file's name (not an answers or outcome file), inside a known project's root, each as (at, back, project id);
         back is None while it is parked. Whether the file is there, the user's own and still open is the orphan
         look's (_open_round)."""
+        # Read at each look: measured under 0.1 ms for one entry, about 2 ms of an 8 ms look for MAX_PARKED.
         data = self._parked_file() or {}
         roots = None
         found = {}

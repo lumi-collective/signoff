@@ -82,5 +82,47 @@ class SkillTest(unittest.TestCase):
             self.assertIn(words, answers)
 
 
+AGENTS = ROOT / "AGENTS.md"
+# AGENTS.md is read whole by every session that works on Signoff. A rule it keeps in a sentence names the test that holds
+# it; the rest belongs in docs/. The ceiling is the size after the 0.6.0 diet and about 1 KB of room.
+MAX_AGENTS = 74500
+
+
+class AgentsMdTest(unittest.TestCase):
+    def text(self):
+        return AGENTS.read_text(encoding="utf-8")
+
+    def test_every_test_it_names_exists(self):
+        # `test_inbox.py::InboxHeld+InboxOrphan` names classes of one file, `e2e_browser.py::run_inbox` a function,
+        # `nobind_test.go::TestX` a Go test. Read as source: nothing is imported.
+        import ast
+        found = re.findall(r"`(\w+)\.(py|go)::(\w+(?:\+\w+)*)`", self.text())
+        self.assertGreaterEqual(len(found), 25)  # a broken pattern must not pass on nothing
+        for stem, ext, names in found:
+            if ext == "py":
+                tree = ast.parse((ROOT / "tests" / (stem + ".py")).read_text(encoding="utf-8"))
+                have = {n.name for n in tree.body if isinstance(n, (ast.ClassDef, ast.FunctionDef))}
+            else:
+                src = (ROOT / "app" / (stem + ".go")).read_text(encoding="utf-8")
+                have = set(re.findall(r"^func (\w+)\(", src, re.M))
+            for name in names.split("+"):
+                self.assertIn(name, have, "%s.%s::%s" % (stem, ext, name))
+
+    def test_every_mod_test_section_it_quotes_is_in_the_mod_test(self):
+        # `register.test.tsx` "text" quotes a heading or a test title of the mod's test, whole or its start.
+        kit = (ROOT / "tests" / "register.test.tsx").read_text(encoding="utf-8")
+        quoted = re.findall(r'`register\.test\.tsx` "([^"]+)"', self.text())
+        self.assertGreaterEqual(len(quoted), 3)
+        for text in quoted:
+            self.assertIn(" ".join(text.split()), kit)  # a quote may break across lines in AGENTS.md
+
+    def test_agents_md_stays_small(self):
+        # Text, not raw bytes, as for SKILL.md.
+        size = len(self.text().encode("utf-8"))
+        self.assertLess(size, MAX_AGENTS, "AGENTS.md is %d bytes, over %d. A rule that a test holds goes in as one "
+                        "sentence and the test's name. Put a long reason, a measurement or a known limit in docs/ "
+                        "(docs/limits.md for a limit), a short why in a comment next to the code." % (size, MAX_AGENTS))
+
+
 if __name__ == "__main__":
     unittest.main()

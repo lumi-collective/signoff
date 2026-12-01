@@ -246,7 +246,9 @@ async function show($: Engine, live: number | undefined) {
 
 // The one way this mod puts text before the model, one submit out at a time: deliver waits while a wake is out and
 // sendWake while a hand-over runs. Two prompts of one plugin queued behind a turn become one turn, and the first
-// submit's promise never settles (measured on 2.1.323 and 2.1.330). Alone it is a turn of its own, which Claude Code
+// submit's promise never settles (measured on 2.1.323 and 2.1.330; another plugin's prompt, the user's own and the
+// notifications of a background command and of a subagent did not merge with them, measured headless; peers and
+// schedules were not measured). Alone it is a turn of its own, which Claude Code
 // starts once the session is idle (after a running turn; a draft in the prompt box stays), and its promise settles
 // then. False when it did not enter. The log never gets the
 // text, nor a drop's reason, which may quote it.
@@ -834,7 +836,8 @@ async function endApproval($: Engine) {
 // The approved plan's one allow. The permission request carries no tool_use_id (measured on 2.1.323 and 2.1.330), so
 // it is bound by time: the first main-loop request for ExitPlanMode while the passing call's next(e) runs, with the
 // approved text and only the known keys (plan, and planFilePath as that call carried it). Two same-text calls whose
-// windows overlap cannot be told apart: either gets that plan once. Anything else is Claude Code's own dialog.
+// windows overlap cannot be told apart (measured once in three runs on 2.1.323): either gets that plan once.
+// Anything else is Claude Code's own dialog.
 async function onPermission($: Engine, e: Args<'classic.PermissionRequest'>, next: Next<'classic.PermissionRequest'>) {
   const window = look.window
   if (!window || window.isUsed || e.tool_name !== 'ExitPlanMode' || e.agent_id !== undefined) return next(e)
@@ -846,7 +849,8 @@ async function onPermission($: Engine, e: Args<'classic.PermissionRequest'>, nex
   if (!Object.keys(input).every(key => key === 'plan' || key === 'planFilePath')) return next(e)
   if (typeof input.plan !== 'string' || input.plan.trimEnd() !== window.text || input.planFilePath !== window.file) return next(e)
   // The hooks beneath (mods below, the user's settings hooks) go first: a decision or a block of theirs goes back
-  // unchanged, and the allow keeps whatever else they said (a continue: false).
+  // unchanged, and the allow keeps whatever else they said (a continue: false: Claude Code did not stop on it there,
+  // measured headless on 2.1.323 and 2.1.330).
   const below = await next(e)
   if (below.decision !== undefined || below.block !== undefined) return below
   return { ...below, decision: { behavior: 'allow' as const, updatedInput: input } } // no mode: Claude Code picks it

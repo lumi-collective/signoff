@@ -36,4 +36,63 @@ Plan review (how it works, and every case that gets Claude Code's own dialog: [P
   agent twice: as a message from the inbox and as the review's own message.
 - A session that ends during a review leaves its round in the inbox. Your answer to it then reaches the project's
   sessions as a message from the inbox, and approves nothing.
-- A `/rewind` does not end an approval that waits.
+- A `/rewind` does not end an approval that waits. Leaving plan mode with no prompt before the next plan does not
+  end it either, because no event says so.
+- A message the engine already holds cannot be taken back. So a message can follow a plan that went through, a
+  `/clear` or a new review.
+- A call has 10 seconds in the hook, and that includes its wait for another call's decision. Past that, Claude Code's
+  own dialog takes the call.
+- An interrupt after the approval was used up loses the approval. It is never restored.
+- A second call at the same time as a pass opens a round. The pass leaves that round in the inbox.
+- Two calls of the same plan text whose windows overlap cannot be told apart (seen once in three runs on 2.1.323).
+  Either one gets the approved plan once.
+- Claude Code's exit ends the review's child before `session.end`. The review then counts as did not run, and its
+  message and toast reach no session.
+- If the mod cannot list the topic folder at a take-over, or finds no project root, it keeps no `after`. After a
+  reload the resumed answer is then refused, and a new round opens.
+- A session root or folder that is a link to a path with a control, format or separator character is taken over,
+  and its answer is lost, because the command prints the resolved path.
+- A message that never settles holds the hand-over and the wake until a reload. If an answer that is no approval
+  waits, every plan gets its deny until a reload, a `/clear` or a `/resume`.
+- A reload forgets that an answer waited. Another text then drops it.
+- With the auto mode classifier off in plan mode (`useAutoModeDuringPlan`), a Bash command that a rule of yours
+  allows can still write there (measured on 2.1.323 and 2.1.330). Write and Edit did not write, but that run
+  answered no prompt, so an ask was not told from a deny.
+
+The band and the messages from the inbox:
+
+- The toast fires once a session, after a count of 0 and two counts above it. The mod reads no `backs`, so your own
+  Back after a count of 0 can set it off.
+- A session whose mod does not look (`claude -p`, the SDK, managed mods only) still counts as live. New sessions of
+  the project get no hand-over while it runs.
+- A project that the session root moves into gets its older requests at a later session start with no other live
+  session of the project.
+- A root move while `inbox requests` runs, which no look saw, still has that reply sent for the old root.
+- The hooks note a session by each event's `cwd`. After a shell `cd` into another project, the inbox can count the
+  session there while its mod hands over the requests of the root's project.
+
+Sessions and the hooks:
+
+- No hook comes between an approval and the end of the tool. A long tool you allowed stays a wait until it finishes.
+- The Notification names no tool. Any tool result of the session ends its wait, and with parallel subagents it can
+  be another agent's.
+- A session's hooks do not lock its file. A result within the Notification hook's own run can leave the wait
+  standing until the next tool result or Stop, and a Stop within it until the next prompt.
+- A live pid counts as the session's. A session killed while it waited, with its pid reused, stays a counted wait
+  until its file is `SESSIONS_MAX_AGE` old.
+- While the inbox is not live, the events write nothing. A session file can be stale when an inbox starts, until the
+  session's next event. A session that ended meanwhile is never marked `ended`, so only its pid tells.
+
+Parking, past decisions and the app:
+
+- An entry in `parked.json` for a round that is done stays in the file. A later round written at the same path with
+  no answers file is parked at once.
+- Text heavy in `<`, `>` or `&`, or long lists of small numbers, can take 6 times its size on the past-decisions
+  page. Such a round passes the size estimate, is read, and is then dropped by the exact check.
+- The past-decisions page does not find a folder that only runs older than the newest `MAX_HISTORY_RUNS` run files
+  used, or that only runs before the inbox first ran used, or that only the plugin's folder setting names.
+- One hostile 256 KiB `.md` attachment can take about 37 MiB while it is parsed (measured on Python 3.9). Empty
+  table cells and inline nodes inside another are stopped only by the 1 MiB parse limit. A whole 1 MiB of empty
+  table cells took 0.35 s on Python 3.13 and 0.51 s on 3.9.
+- The app's `backs` count counts the rise of a Back, not the fall of a Park. A new round that lands in the same read
+  as a Park and its Back sends no notification. The badge still shows the count.
