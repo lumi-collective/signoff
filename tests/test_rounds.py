@@ -814,7 +814,8 @@ class Page(unittest.TestCase):
 
     def test_every_label_of_a_round_page_has_hungarian(self):
         # A round with lang "hu" uses LABELS.hu; a key only in English would show as "undefined". The inbox's own
-        # labels (its Markdown and inboxPage) are English only: the inbox has no round language.
+        # labels (inboxPage and what follows it) are English only: the inbox has no round language. Its Markdown
+        # is shared with a round's .md attachment, so it sits above that part and is checked here.
         labels = self.page[self.page.index("var LABELS = {"):self.page.index("var data = JSON.parse")]
         en = set(re.findall(r"\b(\w+): '", labels[:labels.index("hu: {")]))
         hu = set(re.findall(r"\b(\w+): '", labels[labels.index("hu: {"):]))
@@ -870,6 +871,24 @@ class Page(unittest.TestCase):
         for part in ("blocking: 'Erre vár az ágens'", "blockingShort: 'erre vár'", "show_blocking: 'Erre vár az ágens'"):
             self.assertIn(part, hu)
         self.assertIn("['all', 'comment', 'differs', 'blocking']", self.page)
+
+    def test_the_markdown_renderer_is_shared_and_its_alerts_have_both_languages(self):
+        # A round's .md attachment uses the inbox's Markdown, so it sits above the inbox's part, where the
+        # Hungarian test above sees its labels. The alert titles are read as L['alert_' + kind], which it does not.
+        script = self.page[self.page.index("var data = JSON.parse"):]
+        shared = script[:script.index("// ---- The inbox.")]
+        for name in ("var ALERTS = ", "function inlines(", "function blocks("):
+            self.assertTrue(name in shared, name)
+            self.assertEqual(script.count(name), 1, name)
+        labels = self.page[self.page.index("var LABELS = {"):self.page.index("var data = JSON.parse")]
+        en, hu = labels[:labels.index("hu: {")], labels[labels.index("hu: {"):]
+        kinds = re.search(r"var ALERTS = \[([^\]]*)\]", script).group(1)
+        for kind in re.findall(r"'(\w+)'", kinds):
+            self.assertRegex(en, r"\balert_%s: '" % kind)
+            self.assertRegex(hu, r"\balert_%s: '" % kind)
+        for part in ("alert_note: 'Megjegyzés'", "alert_tip: 'Tipp'", "alert_important: 'Fontos'",
+                     "alert_warning: 'Figyelem'", "alert_caution: 'Vigyázat'"):
+            self.assertIn(part, hu)
 
     def test_stakes_irreversible_and_settled_have_both_languages(self):
         # The stakes words are read as L['stakes_' + item.stakes], which the Hungarian test above does not see.

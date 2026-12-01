@@ -74,9 +74,9 @@ Instructions for coding agents working on Signoff. The README says what it does 
   does not run on Windows yet.
 - `plugin/signoff/page.html`: the page's template: its markup, the theme part, and a line `__PART:<name>__` for
   each part, inside the template's own style and script elements. The parts are `page.css`, then the script in
-  `page-common.js` (labels, helpers, Appearance, the shell), `page-inbox.js` (the inbox list), `page-items.js` (a
-  round's page and the pieces of an item) and `page-rounds.js` (an item, the rounds, Focus, Done, past decisions,
-  keys). They are cut where braces balance but do not parse alone: together they are one script. The server
+  `page-common.js` (labels, helpers, Appearance, the shell, the Markdown renderer both pages use),
+  `page-inbox.js` (the inbox list), `page-items.js` (a round's page and the pieces of an item) and
+  `page-rounds.js` (an item, the rounds, Focus, Done, past decisions, keys). They are cut where braces balance but do not parse alone: together they are one script. The server
   puts the page together once at start (`page_source()`; the list and its order fixed in `PAGE_PARTS`), each
   placeholder line replaced by its file's text. The template must hold exactly those lines, once each and in that
   order, each a line of its own, and no part a placeholder, `__NONCE__` or `__DATA__`: else, or with a part missing
