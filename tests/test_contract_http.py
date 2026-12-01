@@ -1380,7 +1380,8 @@ class InboxPastAndParked(unittest.TestCase):
 
 @unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")
 class InboxPort(unittest.TestCase):
-    """`inbox serve` with SIGNOFF_PORT: it listens there and says so in inbox.json; a taken port stops it."""
+    """`inbox serve` with SIGNOFF_PORT: it listens there and says so in inbox.json; a taken port stops it, and so
+    does a home that is a link."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -1437,6 +1438,23 @@ class InboxPort(unittest.TestCase):
             self.assertEqual(len(err.strip().splitlines()), 1, err)
             # No inbox ran: the switch that puts runs and hooks in the inbox's mode stays off.
             self.assertFalse(os.path.exists(os.path.join(self.home, "inbox.lock")), address)
+
+    def test_a_home_that_is_a_link_stops_it_in_one_line(self):
+        real = os.path.join(os.path.dirname(self.home), "real")
+        os.mkdir(real, 0o700)
+        os.symlink(real, self.home)
+        proc = self.serve(0)
+        try:
+            out, err = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            self.fail("inbox serve kept running in a home that is a link")
+        self.assertEqual((proc.returncode, out), (1, ""), err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        # Nothing in the link's target: no inbox.lock (runs and hooks stay off), no socket, no inbox.json.
+        self.assertFalse(os.path.exists(os.path.join(real, "inbox.lock")))
+        self.assertEqual(os.listdir(real), [])
 
 
 @unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")

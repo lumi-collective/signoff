@@ -2153,6 +2153,22 @@ class InboxLife(InboxTest):
         with self.assertRaises(signoff.DecisionsError):
             signoff.InboxServer(self.home)
 
+    def test_a_home_that_is_a_link_is_refused(self):
+        real, linked = self.home.parent / "real", self.home.parent / "linked"
+        real.mkdir(mode=0o755)
+        real.chmod(0o755)  # the umask may have taken bits off
+        linked.symlink_to(real)
+        try:
+            server = signoff.InboxServer(linked)
+        except signoff.DecisionsError as e:
+            self.assertIn("is a link", str(e))
+        else:
+            server.close()  # so a broken check leaves no lock or socket behind
+            self.fail("an inbox started in a home that is a link")
+        self.assertEqual(os.listdir(str(real)), [])  # no inbox.lock, inbox.sock or inbox.json in the target
+        self.assertEqual(stat.S_IMODE(real.stat().st_mode), 0o755)  # no chmod through the link
+        self.assertTrue(linked.is_symlink())
+
     def test_a_runs_brief_probe_does_not_stop_the_inbox(self):
         self.write(self.home / "inbox.lock", {})
         fd = signoff.try_lock(self.home / "inbox.lock")
