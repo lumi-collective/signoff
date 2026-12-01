@@ -405,8 +405,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   start a line or change the id. Never a path, a token or another project's request.
 - **The mod hands each request to its session once.** It runs in every interactive session (see the mod
   rule), so a request costs no process until there is one to hand over: at each look it reads the time of
-  `requests/<project>/` in the home through `$.fs` and lists the folder only when that time changed, within 2
-  seconds of its last listing, for a retry, while a cut batch waits, or at a turn's resend. A request is
+  `requests/<project>/` in the home through `$.fs` and lists the folder only when that time changed, when its
+  last listing was less than 2 seconds after that time (a coarse clock gives a write right after it the same
+  time), for a retry, while a cut batch waits, or at a turn's resend. A request is
   new when its `<id>.json` (16 hex digits, a regular file, not a link) has a time at or after the session's mark
   (`SINCE_MARGIN`, 10 s before its first live look), has no `<id>.done` beside it, and is not among the ids it
   handed over (past 1000 the oldest is dropped, which can bring a duplicate, never a loss). Only with a new request
