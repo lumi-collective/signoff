@@ -1000,10 +1000,26 @@ def run_history(work):
         browser.call("Emulation.setDeviceMetricsOverride", width=844, height=390, deviceScaleFactor=1, mobile=False)
         browser.click("#appearance-open")
         x, y = browser.center("#ap-title")  # a real wheel over the popover's head, outside the palette list
-        browser.call("Input.dispatchMouseEvent", type="mouseWheel", x=x, y=y, deltaX=0, deltaY=1000)
+        list_top = browser.js("document.getElementById('ap-palettes').scrollTop")
+        # Headless Chrome on Linux now and then drops a lone DevTools wheel (CI): the page still draws, and the
+        # same wheel again scrolls at once. A wheel that scrolls nothing is sent again, up to 3.
+        for _ in range(3):
+            browser.call("Input.dispatchMouseEvent", type="mouseWheel", x=x, y=y, deltaX=0, deltaY=1000)
+            try:
+                wait_for("the picker to scroll",
+                         lambda: browser.js("document.getElementById('appearance').scrollTop > 0"), timeout=1)
+                break
+            except E2EError as e:
+                if not str(e).startswith("timed out"):
+                    raise
+        else:
+            check(False, "in an 844x390 window a wheel over the picker's head should scroll the picker "
+                         "(3 wheels, none scrolled)")
+        # Keep reached, and by the popover's own scroll: the palette list under the wheel stayed where it was.
         reach = ("(function () { var d = document.getElementById('appearance'); "
                  "var k = document.getElementById('ap-keep').getBoundingClientRect(); "
-                 "return k.bottom <= Math.min(innerHeight, d.getBoundingClientRect().bottom) && k.top >= 0; })()")
+                 "return k.bottom <= Math.min(innerHeight, d.getBoundingClientRect().bottom) && k.top >= 0 "
+                 "&& document.getElementById('ap-palettes').scrollTop === %s; })()" % json.dumps(list_top))
         try:  # the scroll can take longer than a fixed wait on a slow runner (CI, 11-26)
             wait_for("Keep in view", lambda: browser.js(reach), timeout=5)
         except E2EError as e:
