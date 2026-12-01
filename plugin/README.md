@@ -119,8 +119,8 @@ or restarting Claude Code ends it too. The mod keeps the plan's text in Claude C
 is over and an approved plan went to that dialog. It sends one message at a time, so a message from the inbox waits
 while the plan review's message does. Only the main conversation's plan is reviewed, and a subagent's goes to Claude
 Code's own dialog. The plan review was tried by hand on macOS in the terminal, in the desktop app's Code tab and in
-the VS Code extension. In the app and in VS Code, one approval went through with no dialog, and Ask for changes did
-not run there. The repository's README has the details.
+the VS Code extension. In the app and in VS Code, one approval went through with no dialog, and Ask for changes was
+not tried there. The repository's README has the details.
 
 Open and the /signoff:open command open a panel beside the chat. They run the signoff command's inbox rows once,
 which asks the running inbox for this project's open rounds and their open questions (numbers and one-line titles;

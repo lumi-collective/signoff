@@ -50,6 +50,8 @@ Plan review (how it works, and every case that gets Claude Code's own dialog: [P
   message and toast reach no session.
 - If the mod cannot list the topic folder at a take-over, or finds no project root, it keeps no `after`. After a
   reload the resumed answer is then refused, and a new round opens.
+- If `project_root()` finds the topic folder somewhere else than the mod does, `after` is 0. Then only the clock
+  checks stop an old answer. No ordinary case of this is known.
 - A session root or folder that is a link to a path with a control, format or separator character is taken over,
   and its answer is lost, because the command prints the resolved path.
 - A message that never settles holds the hand-over and the wake until a reload. If an answer that is no approval
@@ -61,7 +63,7 @@ Plan review (how it works, and every case that gets Claude Code's own dialog: [P
 
 The band and the messages from the inbox:
 
-- The toast fires once a session, after a count of 0 and two counts above it. The mod reads no `backs`, so your own
+- The toast fires once a session, after a count of 0 and two counts above it in a row. The mod reads no `backs`, so your own
   Back after a count of 0 can set it off.
 - A session whose mod does not look (`claude -p`, the SDK, managed mods only) still counts as live. New sessions of
   the project get no hand-over while it runs.
@@ -89,8 +91,9 @@ Parking, past decisions and the app:
   no answers file is parked at once.
 - Text heavy in `<`, `>` or `&`, or long lists of small numbers, can take 6 times its size on the past-decisions
   page. Such a round passes the size estimate, is read, and is then dropped by the exact check.
-- The past-decisions page does not find a folder that only runs older than the newest `MAX_HISTORY_RUNS` run files
-  used, or that only runs before the inbox first ran used, or that only the plugin's folder setting names.
+- The past-decisions page finds a folder only through a run file. It misses a folder that only older runs used (past
+  the newest `MAX_HISTORY_RUNS` run files), one that only runs before the inbox first ran used, and one that only the
+  plugin's folder setting names.
 - One hostile 256 KiB `.md` attachment can take about 37 MiB while it is parsed (measured on Python 3.9). Empty
   table cells and inline nodes inside another are stopped only by the 1 MiB parse limit. A whole 1 MiB of empty
   table cells took 0.35 s on Python 3.13 and 0.51 s on 3.9.

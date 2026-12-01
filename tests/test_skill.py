@@ -97,7 +97,7 @@ class AgentsMdTest(unittest.TestCase):
         # `nobind_test.go::TestX` a Go test. Read as source: nothing is imported.
         import ast
         found = re.findall(r"`(\w+)\.(py|go)::(\w+(?:\+\w+)*)`", self.text())
-        self.assertGreaterEqual(len(found), 25)  # a broken pattern must not pass on nothing
+        self.assertGreaterEqual(len(found), 50)  # a broken pattern must not pass on nothing
         for stem, ext, names in found:
             if ext == "py":
                 tree = ast.parse((ROOT / "tests" / (stem + ".py")).read_text(encoding="utf-8"))
@@ -112,9 +112,9 @@ class AgentsMdTest(unittest.TestCase):
         # `register.test.tsx` "text" quotes a heading or a test title of the mod's test, whole or its start.
         kit = (ROOT / "tests" / "register.test.tsx").read_text(encoding="utf-8")
         quoted = re.findall(r'`register\.test\.tsx` "([^"]+)"', self.text())
-        self.assertGreaterEqual(len(quoted), 3)
-        for text in quoted:
-            self.assertIn(" ".join(text.split()), kit)  # a quote may break across lines in AGENTS.md
+        self.assertGreaterEqual(len(quoted), 6)
+        for text in quoted:  # a quote may break across lines in AGENTS.md
+            self.assertIn(" ".join(text.split()), kit, "register.test.tsx has no %r" % text)
 
     def test_agents_md_stays_small(self):
         # Text, not raw bytes, as for SKILL.md.

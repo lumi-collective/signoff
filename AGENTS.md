@@ -257,7 +257,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   home. A Park of a round inside no known project's
   root is 409 too (a look would drop it). Each look reads the file again and takes an entry only when its path
   passes the checks of a round (absolute, real, no control character, a `.json` name that is no answers or outcome
-  file, inside a known project's root, and, for a round no live run lists, `_open_round`); anything else counts as
+  file, inside a known project's root, and, for a round no live run lists, `_open_round`: a regular file of the
+  user's own); anything else counts as
   nothing parked. A parked round no recent run lists is read in as an orphan round of its own, so it still opens,
   saves and takes Done. The list shows it in Parked, never in Waiting on you, `state.json`, `rows` or the tab
   title, until Back, which always puts it back. Nothing prunes the file. A Park or a Back writes `state.json` at
@@ -339,7 +340,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   of each live run in `runs/`, each file once however many runs wait on it; when another process holds one, that
   run's rounds are shown read only and saves get 409 until a look takes the lock, never for good (a file system
   that cannot lock: one stderr line, best effort, as for a run; no test). It lets go at its
-  next look after the run ended or died, unless the open rounds are orphan rounds, which stay (an orphan row has
+  next look after the run ended or died, unless the open rounds are orphan rounds (open rounds in a regular file of
+  the user's own, with no outcome file), which stay (an orphan row has
   `orphan: true`, its page says the run that asked has ended and the answer goes to the project's sessions, and
   once every round of the group is done the inbox writes its answer request: see the request rule). Saves go
   through `check_answers` and the run's own writer, so a waiter wakes on the answers file. One inbox per home: it
@@ -382,9 +384,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   `kind` of `vuln` or `vulns` too. The route takes no `kind:
   "answer"` (400): the inbox alone writes one, once every round of an orphan group is done (by Done, `accept`, or
   an answers file another program wrote that it takes in), one per group; and at a look that lets go of a group
-  that has every round done and handed over none yet, when the newest gone `runs/` entry listing exactly its rounds
-  stopped (a dead pid without `ended`, or `ended` with `exit` 2 or 130, never 1, 0, another value or none) and no
-  entry on them `ended` with `exit` 0 at or after it. `ref` `<topic folder> / <round>, <round>` (cut to `MAX_REF`),
+  that has every round done and handed over none yet, when the newest (by `started`) gone `runs/` entry listing
+  exactly its rounds stopped (a dead pid without `ended`, or `ended` with `exit` 2 or 130, never 1, 0, another value
+  or none) and no entry on them `ended` with `exit` 0 at or after that entry's `started`. `ref` `<topic folder> / <round>, <round>` (cut to `MAX_REF`),
   the text the server's own `ANSWER_TEXT` (tell the user first; no answer, path, link or token), the file
   ASCII-escaped. It writes it after the round's Markdown copy and before its answers JSON, so a request that cannot
   be written fails the save (500, `failed`). A live run's Done writes none (its run hands over). A Done save to a
@@ -403,7 +405,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   start a line or change the id. Never a path, a token or another project's request.
 - **The mod hands each request to its session once.** It runs in every interactive session (see the mod
   rule), so a request costs no process until there is one to hand over: at each look it reads the time of
-  `requests/<project>/` in the home through `$.fs` and lists the folder only when that time changed. A request is
+  `requests/<project>/` in the home through `$.fs` and lists the folder only when that time changed, within 2
+  seconds of its last listing, for a retry, while a cut batch waits, or at a turn's resend. A request is
   new when its `<id>.json` (16 hex digits, a regular file, not a link) has a time at or after the session's mark
   (`SINCE_MARGIN`, 10 s before its first live look), has no `<id>.done` beside it, and is not among the ids it
   handed over (past 1000 the oldest is dropped, which can bring a duplicate, never a loss). Only with a new request
@@ -443,7 +446,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   serves it on a server of its own; the inbox serves it under a live page token as `history/<project id>/` (a
   project in `projects/`, else 404; every POST under it 405), built anew on each load from `_History`, the listing
   `--history` uses. It keeps only folders strictly inside the project's root (a `.signoff` linked out of it is not
-  listed) and reads no round past `HISTORY_DATA_BUDGET` (listed by name, its text not read). Pictures and boards are
+  listed) and reads no round past `HISTORY_DATA_BUDGET` (listed by name, its text not read). One listing is built at a
+  time, however many tabs load it (no test). Pictures and boards are
   read on request with the same checks, its boards under that project's own board token. A folder it cannot read,
   or a link loop in its place, gives 404 and one stderr line. The page data gets `inbox: true`, `prefs` with `keep`
   false, and `mono`, nothing more than `--history` sends. Tests: `test_contract_http.py::History+InboxPastAndParked`,
@@ -719,7 +723,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
 - **The file formats only grow.** Add optional keys; never rename or remove one. A new key goes into `schema.json`
   (its constraint or its `description`) and the table in `docs/decisions-file.md` in one change. It goes into
   `plugin/skills/signoff/fields.md` only when an agent must know when to use it; the exact limits stay in the
-  schema.
+  schema. A new key of the answers file goes into `plugin/skills/signoff/answers.md` and `docs/` in the same change.
 
 ## Style
 
