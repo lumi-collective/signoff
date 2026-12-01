@@ -16,7 +16,7 @@ func (s *appShell) appMenu() *application.Menu {
 	m.FindByRole(application.ResetZoom).RemoveAccelerator()
 	w := m.FindByRole(application.WindowMenu).GetSubmenu()
 	w.AddSeparator()
-	// Clicks come on the main thread, and a show may wait on the inbox.
+	// Wails runs each menu click in a goroutine of its own; the go only keeps the tray's pattern.
 	w.Add("Signoff").SetAccelerator("CmdOrCtrl+0").OnClick(func(*application.Context) { go s.show() })
 	return m
 }

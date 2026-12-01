@@ -218,11 +218,13 @@ session with the plugin installed from its marketplace once. It starts the inbox
 link and opens that in its window; the inbox's links to other sites open in your browser, and a board's open
 nothing. The window is at least 800 by 500 points, so the page keeps its desktop layout (it turns into the phone
 layout at 760 pixels and below); View > Zoom In can still bring that layout back, as in a browser. Tab stops on the
-page's links and buttons too (a round's row, Park, Back), as in a browser. Close the window
+page's links and buttons too (a round's row, Park, Back), as in Chrome. Close the window
 and the app stays,
 with its badge; click its Dock icon or its menu bar icon, or choose Window > Signoff (Cmd+0), to bring the window
-back with a fresh link. The app's menu has Signoff (About Signoff with the version, Hide, Quit), File (Close
-Window), Edit, View (Reload, zoom, full screen; Actual Size has no shortcut, as Cmd+0 is Window > Signoff's) and
+back with a fresh link. Cmd+0 is the shortcut the menu shows on a US layout. On another layout the shortcut is
+the key in the US "0" position, and the menu shows that key: on a Hungarian layout it is Cmd+Ö, and the Hungarian
+"0" key does nothing. The app's menu has Signoff (About Signoff with the version, Hide, Quit), File (Close,
+Cmd+W), Edit, View (Reload, zoom, full screen; Actual Size has no shortcut, as Cmd+0 is Window > Signoff's) and
 Window; there is no Help menu. A right click
 on the menu bar icon offers Open Signoff and Quit Signoff. With many menu bar icons,
 macOS may tuck it away with the others it hides. Quitting the app leaves the inbox running (`signoff inbox

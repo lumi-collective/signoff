@@ -12,17 +12,27 @@ func TestWindowKeepsTheDesktopLayout(t *testing.T) {
 	if o.MinWidth <= 760 || o.MinHeight < 500 {
 		t.Errorf("window minimum is %dx%d, want wider than 760 and at least 500 high", o.MinWidth, o.MinHeight)
 	}
-	css, err := os.ReadFile("../plugin/signoff/page.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(css), "@media (max-width:760px)") {
-		t.Error("page.css has no @media (max-width:760px): the window's minimum follows that breakpoint")
+	// Every place the page switches to the phone layout: one moved above the window's minimum fails here.
+	for _, c := range []struct {
+		file, rule string
+		n          int
+	}{
+		{"page.css", "@media (max-width:760px)", 2},
+		{"page-inbox.js", "matchMedia('(max-width: 760px)')", 1},  // the open row as a bottom sheet
+		{"page-rounds.js", "matchMedia('(max-width: 760px)')", 1}, // a round's page opens in Focus
+	} {
+		src, err := os.ReadFile("../plugin/signoff/" + c.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Count(string(src), c.rule); got != c.n {
+			t.Errorf("%s has %s %d times, want %d: the window's minimum follows that breakpoint", c.file, c.rule, got, c.n)
+		}
 	}
 }
 
-// Tab stops on the page's links (a round's row) and buttons (Park, Back), as in a browser: WKWebView skips them
-// unless told.
+// Tab stops on the page's links (a round's row) and buttons (Park, Back), as in Chrome: WKWebView, like Safari,
+// skips them unless told.
 func TestTabReachesLinks(t *testing.T) {
 	o := windowOptions("x")
 	if p := &o.Mac.WebviewPreferences.TabFocusesLinks; !p.IsSet() || !p.Get() {
