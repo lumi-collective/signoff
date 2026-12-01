@@ -3,6 +3,11 @@ name: test
 on:
   push:
   pull_request:
+  # Daily, so a new Claude Code on the latest channel that breaks the mod shows up without a push: only the plugin
+  # job runs then. scripts/release.py reads only the release branch's runs, so these never count for a release.
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -10,7 +15,9 @@ permissions:
 jobs:
   server:
     name: server (${{ matrix.os }}, Python ${{ matrix.python }})
+    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15 # the slowest leg took 6 minutes (macOS, Python 3.9)
     strategy:
       fail-fast: false
       matrix:
@@ -34,6 +41,7 @@ jobs:
 
   browser:
     name: browser end to end (${{ matrix.os }})
+    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -52,6 +60,7 @@ jobs:
   plugin:
     name: plugin (claude plugin validate + test, claude-code ${{ matrix.channel }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10 # it took under 2 minutes
     strategy:
       fail-fast: false
       matrix:
@@ -73,6 +82,7 @@ jobs:
 
   app:
     name: app (go vet + test, build.sh, macOS)
+    if: github.event_name != 'schedule'
     runs-on: macos-latest
     timeout-minutes: 15
     defaults:
