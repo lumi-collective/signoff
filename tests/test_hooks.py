@@ -112,6 +112,21 @@ class Hook(HookBase):
         self.assertIsNone(s["pid"])  # only hook.sh knows Claude Code's pid
         self.assertEqual(sorted(p.name for p in self.written()), sorted([self.pid + ".json", s["session"] + ".json"]))
 
+    @unittest.skipIf(sys.platform == "win32", "the sh launcher is tested on POSIX")
+    def test_a_forked_session_writes_its_session_file(self):
+        # Claude Code picks the SessionStart group by its matcher; a fork must reach the hook, as a resume does.
+        groups = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))[
+            "hooks"]["SessionStart"]
+        matched = [g for g in groups if re.fullmatch(g["matcher"], "fork")]
+        self.assertEqual(len(matched), 1, "no SessionStart group runs for a fork")
+        env = dict(self.env, CLAUDE_PLUGIN_ROOT=str(ROOT / "plugin"), PYTHONDONTWRITEBYTECODE="1")
+        env.pop("OS", None)
+        p = subprocess.run(["/bin/sh", "-c", matched[0]["hooks"][0]["command"]], capture_output=True, env=env,
+                           input=json.dumps(self.event("SessionStart", source="fork")).encode("utf-8"), timeout=30)
+        self.assertEqual((p.returncode, p.stdout), (0, b""), p.stderr)
+        s = self.session()
+        self.assertEqual((s["project"], s["state"]), (self.pid, "idle"))
+
     def test_the_hook_loads_only_common_and_hooks_of_the_plugin(self):
         # Every event of every session pays for each import. signoff.py loads common and hooks at its top, the
         # rest in main() after the hooks' branches, so no page server, inbox or past-decisions page here; decimal,
@@ -1216,8 +1231,8 @@ class LauncherLink(unittest.TestCase):
         groups = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))[
             "hooks"]["SessionStart"]
         commands = {g["matcher"]: g["hooks"][0]["command"] for g in groups}
-        # A resumed, cleared or compacted session may run an older plugin: it never moves the link.
-        self.run_hook(command=commands["resume|clear|compact"], CLAUDE_PLUGIN_ROOT=str(self.plugin))
+        # A resumed, cleared, compacted or forked session may run an older plugin: it never moves the link.
+        self.run_hook(command=commands["resume|clear|compact|fork"], CLAUDE_PLUGIN_ROOT=str(self.plugin))
         self.assertFalse(self.home.exists())
         self.run_hook(command=commands["startup"], CLAUDE_PLUGIN_ROOT=str(self.plugin))
         self.assertEqual(self.link(), self.target)
@@ -1308,14 +1323,14 @@ class HooksFile(unittest.TestCase):
         # SessionStart source runs the hook, and only a new session (startup) keeps the app's launcher link: a
         # resumed one may run an older plugin. The others run hook.sh with session: SessionStart runs Python while
         # inbox.lock is there, the other events only while the inbox lives.
-        matchers = {"Notification": ["permission_prompt"], "SessionStart": ["startup", "resume|clear|compact"]}
+        matchers = {"Notification": ["permission_prompt"], "SessionStart": ["startup", "resume|clear|compact|fork"]}
         for event, groups in hooks.items():
             self.assertEqual([g.get("matcher") for g in groups], matchers.get(event, [None]), event)
             for group in groups:
                 command = group["hooks"][0]["command"]
                 self.assertEqual(command.endswith(" clear #>"), event in ("PostToolUse", "PostToolUseFailure"), event)
                 self.assertEqual(command.endswith(" start #>"), group.get("matcher") == "startup", event)
-                self.assertEqual(command.endswith(" session #>"), group.get("matcher") == "resume|clear|compact",
+                self.assertEqual(command.endswith(" session #>"), group.get("matcher") == "resume|clear|compact|fork",
                                  event)
                 self.assertEqual(command.replace(" start #>", " #>").replace(" session #>", " #>"),
                                  hooks["Stop"][0]["hooks"][0]["command"]
@@ -1326,6 +1341,17 @@ class HooksFile(unittest.TestCase):
                     self.assertIn('"${CLAUDE_PLUGIN_ROOT}"/hooks/hook.sh', h["command"], event)
                     self.assertLessEqual(h["timeout"], 10, event)
                     self.assertNotIn("async", h)  # in order: a Stop must not land before its prompt
+
+    def test_every_session_start_source_runs_exactly_one_group(self):
+        # The sources Claude Code 2.1.333 sends (read in its binary, 2026-12-01). A matcher is a regular expression;
+        # only a new session keeps the launcher link, every other source runs hook.sh session.
+        groups = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))[
+            "hooks"]["SessionStart"]
+        for source, arg in (("startup", " start #>"), ("resume", " session #>"), ("clear", " session #>"),
+                            ("compact", " session #>"), ("fork", " session #>")):
+            matched = [g for g in groups if re.fullmatch(g["matcher"], source)]
+            self.assertEqual(len(matched), 1, source)
+            self.assertTrue(matched[0]["hooks"][0]["command"].endswith(arg), source)
 
 
 class Home(unittest.TestCase):

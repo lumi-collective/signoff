@@ -29,8 +29,8 @@ Instructions for coding agents working on Signoff. The README says what it does 
   PostToolUse and PostToolUseFailure run `hook.sh clear`: there it also exits before Python when that home's
   `waiting.flag` is empty or absent, tested first. SessionStart has two groups: `startup` runs `hook.sh start` (on macOS with
   `/Applications/Signoff.app` or `~/Applications/Signoff.app` there, it first keeps the home's `launcher` link, see
-  the hooks rule, in `sh`); `resume|clear|compact` runs `hook.sh session`. The plugin declares no monitor (Claude
-  Code's `/restart` refuses while one runs).
+  the hooks rule, in `sh`); `resume|clear|compact|fork` runs `hook.sh session`. The plugin declares no monitor
+  (Claude Code's `/restart` refuses while one runs).
 - `plugin/hooks/register.tsx`: the plugin's mod, the hooks module `hooks.json` names under `modules` (its test runs in
   CI on Claude Code's stable and latest channels). The band (`Signoff: N waiting`, Open, Hide),
   the toast, the status line entry, the hand-over of the inbox's requests (`$.prompt.submit`), the plan review
