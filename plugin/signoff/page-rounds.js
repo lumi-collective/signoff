@@ -1167,7 +1167,7 @@
     }, Promise.resolve(true));
   }
   function finish() {
-    if (finished) return;
+    if (finished || !editable.length) return;  // a page with nothing to answer (a held round) has no Done to claim
     if (wizard && missingRounds().length) {  // Done is not ready: say why and go there
       status.textContent = byId('done-reason').textContent;
       byId('done-reason').focus();

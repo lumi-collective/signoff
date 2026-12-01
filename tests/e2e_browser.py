@@ -3909,6 +3909,65 @@ def run_focus_link(work):
         end_inbox(inbox, script, env, home)
 
 
+def run_held(work):
+    """A round another run holds, opened from the inbox: shown read only with its banner and no Done, and Ctrl+Enter
+    there claims no Done either: the banner stays, and no answers file is written."""
+    sg = _signoff()
+    home, root = work / "held-home", work / "held-project"
+    topic = root / ".signoff" / "2026-01-14-held"
+    topic.mkdir(parents=True)
+    (root / ".git").mkdir()
+    shutil.copyfile(str(DEMO / "round-04.json"), str(topic / "round-01.json"))
+    pid = sg.project_id(root.resolve())
+    for sub in ("projects", "runs"):
+        (home / sub).mkdir(parents=True, mode=0o700)
+    (home / "projects" / (pid + ".json")).write_text(json.dumps(
+        {"schema": 1, "id": pid, "root": str(root.resolve()), "name": "held-project"}), encoding="utf-8")
+    # A waiter on the round (this test's own pid), and the round's lock held before the inbox's first look, as by a
+    # page run that started before the inbox: the inbox shows the round read only.
+    (home / "runs" / "0123456789abcdef.json").write_text(json.dumps(
+        {"schema": 1, "run": "0123456789abcdef", "project": pid, "folder": str(topic.resolve()),
+         "rounds": ["round-01.json"], "mode": "waiter", "pid": os.getpid(), "started": sg.utc_now()}), encoding="utf-8")
+    held = sg.try_lock(topic / "round-01.json.lock")
+    check(held is not None, "the test should hold the round's lock")
+    env = dict(os.environ, SIGNOFF_INBOX_HOME=str(home))
+    script = [sys.executable, "-I", "-B", str(ROOT / "plugin" / "signoff" / "signoff.py")]
+    inbox_err = []
+    inbox = spawn(script + ["inbox", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                  universal_newlines=True, encoding="utf-8", errors="replace")
+    threading.Thread(target=pump, args=(inbox.stderr, inbox_err), daemon=True).start()
+    browser = Browser(str(work / "profile-held"))
+    try:
+        start = wait_for("a start link from the inbox", lambda: inbox_link(inbox, inbox_err, script, env, home))
+        browser.call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
+        browser.call("Page.enable")
+        browser.call("Page.navigate", url=start)
+        page = wait_for("the held round's row", lambda: browser.js(
+            "(function () { var a = document.querySelector('a.ib-main[href*=\"run/\"]'); return a && a.href; })()"))
+        browser.call("Page.navigate", url=page)
+        banner = ("(function () { var b = document.getElementById('banner'); return !!document.querySelector("
+                  "'.item[data-item]') && [b.textContent, b.classList.contains('on'), document.getElementById('done')"
+                  ".hidden, document.getElementById('status').textContent]; })()")
+        before = wait_for("the held round's page", lambda: browser.js(banner))
+        check(before[:3] == [LABELS_HELD, True, True], "a held round should say so and offer no Done: %r" % before)
+        browser.js("document.activeElement && document.activeElement.blur && document.activeElement.blur()")
+        press(browser, "Enter", "Enter", 13, modifiers=2)  # Ctrl+Enter: Done on a page of one round
+        time.sleep(1.5)  # a Done would have saved and shown its banner well within this
+        after = browser.js(banner)
+        check(after == before, "Ctrl+Enter on a held round should change nothing: %r, was %r" % (after, before))
+        check(not list(topic.glob("*.answers.json")), "Ctrl+Enter on a held round should write no answers file")
+    except E2EError:
+        sys.stderr.write("--- inbox stderr ---\n" + "".join(inbox_err))
+        raise
+    finally:
+        kill(browser.proc)
+        end_inbox(inbox, script, env, home)
+        sg.unlock(held)
+
+
+LABELS_HELD = 'This round is open in another Signoff run, so it is shown read only here. Answer it there.'
+
+
 PLAN_ANSWER = """(function () {
   var c = document.querySelector('.item[data-item=plan]'), a = c && c.querySelector('details.attach');
   return !!c && [Array.prototype.map.call(c.querySelectorAll('input[type=radio]'), function (i) {
@@ -4129,6 +4188,7 @@ def run():
         run_parked(work)
         run_parked_typed(work)
         run_focus_link(work)
+        run_held(work)
         run_plan(work)
         run_round_age(work)
     topic = work / "2026-01-05-settings"
@@ -4322,6 +4382,8 @@ def main():
              "click, its project's filter and a search, out of Focus while closed, kept open by the page's own "
              "reload, a project's Past decisions read only from the sidebar, nothing past the edge at 390 px; "
              "a panel row's start link opens its item in Focus (a hash naming nothing is ignored); "
+             "a round another run holds, opened from the inbox, says so with no Done, and Ctrl+Enter there claims "
+             "none and writes nothing; "
              "a plan round from signoff plan: two options, none preselected, the plan open, Approve and Done, exit 0, "
              "the answers the mod takes as an approval; "
              "a round asked 3 days ago: the 2-day pill on its row (from the file's time, the clock on the run's "
