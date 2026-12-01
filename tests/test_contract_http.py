@@ -1441,7 +1441,8 @@ class InboxPort(unittest.TestCase):
 
     def test_a_home_that_is_a_link_stops_it_in_one_line(self):
         real = os.path.join(os.path.dirname(self.home), "real")
-        os.mkdir(real, 0o700)
+        os.mkdir(real)
+        os.chmod(real, 0o755)  # not the home's 0700, so a chmod through the link would show
         os.symlink(real, self.home)
         proc = self.serve(0)
         try:
@@ -1455,6 +1456,7 @@ class InboxPort(unittest.TestCase):
         # Nothing in the link's target: no inbox.lock (runs and hooks stay off), no socket, no inbox.json.
         self.assertFalse(os.path.exists(os.path.join(real, "inbox.lock")))
         self.assertEqual(os.listdir(real), [])
+        self.assertEqual(os.stat(real).st_mode & 0o777, 0o755)
 
 
 @unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")
