@@ -54,10 +54,13 @@ const ANSWERED_DENY =
   "Signoff plan review: the user's answer in Signoff is not an approval. The Signoff plugin's message names the answers file: stay in plan mode and end your turn now."
 const DID_NOT_RUN = `${FRAME}the Signoff review did not run, so the plan is not approved. Call ExitPlanMode again.`
 // Each takes the path as a JSON string, so a folder's name cannot end its quotes.
+// The pass binds to the exact approved text, so notes are followed while building and the plan stays as it is.
 const APPROVED = (file: string) =>
-  `${FRAME}the user approved the plan in Signoff. Call ExitPlanMode again with the same plan. The answers file is ${file}.`
+  `${FRAME}the user approved the plan in Signoff, with no comment, line notes or other text. Call ExitPlanMode again with the same plan; the answers file ${file} holds nothing more.`
+const APPROVED_NOTES = (file: string) =>
+  `${FRAME}the user approved the plan in Signoff, with notes. Call ExitPlanMode again with the same plan, unchanged; then read the comment, the line notes and the other text in the answers file ${file} and follow them while you build.`
 const NOT_APPROVED = (file: string) =>
-  `${FRAME}the user did not approve the plan in Signoff. Read the comment and the line notes in the answers file ${file}, revise the plan and call ExitPlanMode again.`
+  `${FRAME}the user did not approve the plan in Signoff. Read the comment, the line notes and the other text in the answers file ${file}, revise the plan and call ExitPlanMode again. If a note is unclear, do not ask in the terminal: put the question into the revised plan as an open question, and the user answers it in Signoff.`
 const TOO_LARGE = (file: string) =>
   `${FRAME}the plugin could not read an answer that large, so it is not taken as the user's approval. Read the answers file ${file} and call ExitPlanMode again.`
 const UNREAD = (file: string) =>
@@ -581,8 +584,15 @@ async function sawPlan($: Engine, path: string, text: string): Promise<boolean> 
   }
 }
 
-// Only done, saved and the plan item's choice and source count; none of the file's text goes further. An approval
-// also needs its round's plan file to hold the kept text.
+// The plan item's comment and line notes, and the round's other text (Anything else), are there unless they read as
+// empty: absent, white space, an empty list. Any other shape counts as notes, as a wrong guess that way costs a read
+// and the other way loses the user's note.
+const isBlank = (text: unknown) => text === undefined || (typeof text === 'string' && !text.trim())
+const hasNotes = (plan: { comment?: unknown; lines?: unknown }, other: unknown) =>
+  !isBlank(plan.comment) || !isBlank(other) || !(plan.lines === undefined || (Array.isArray(plan.lines) && !plan.lines.length))
+
+// Only done, saved, the plan item's choice and source, and whether there are notes count; none of the file's text goes
+// further. An approval also needs its round's plan file to hold the kept text.
 // With notBefore, an older file or an older saved is no answer of this review: undefined.
 async function readAnswer($: Engine, path: string, text: string, notBefore?: number): Promise<{ phase: PlanReview['phase']; text: string } | undefined> {
   const file = JSON.stringify(path)
@@ -591,7 +601,7 @@ async function readAnswer($: Engine, path: string, text: string, notBefore?: num
     if (stat.kind === 'file' && notBefore !== undefined && stat.mtimeMs < notBefore) return undefined
     if (stat.kind === 'file' && stat.size > MAX_ANSWERS) return { phase: 'answered', text: TOO_LARGE(file) }
     if (stat.kind === 'file') {
-      type Saved = { done?: unknown; saved?: unknown; answers?: { plan?: { choice?: unknown; source?: unknown } } }
+      type Saved = { done?: unknown; saved?: unknown; free_text?: unknown; answers?: { plan?: { choice?: unknown; source?: unknown; comment?: unknown; lines?: unknown } } }
       const got = JSON.parse(await $.fs.read(path)) as Saved | null
       if (got?.done === true) {
         // saved is the inbox's own clock, to the second: a touch or a file server's clock does not move it.
@@ -599,7 +609,7 @@ async function readAnswer($: Engine, path: string, text: string, notBefore?: num
         if (notBefore !== undefined && !(saved + 1000 > notBefore)) return undefined
         const plan = got.answers?.plan
         if (plan?.source === 'user' && plan.choice === 'approve') {
-          if (await sawPlan($, path, text)) return { phase: 'approved', text: APPROVED(file) }
+          if (await sawPlan($, path, text)) return { phase: 'approved', text: (hasNotes(plan, got.free_text) ? APPROVED_NOTES : APPROVED)(file) }
           return { phase: 'answered', text: UNREAD(file) }
         }
         return { phase: plan?.source === 'user' && plan.choice === 'revise' ? 'revise' : 'answered', text: NOT_APPROVED(file) }

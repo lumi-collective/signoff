@@ -60,7 +60,8 @@ quit or restart Claude Code. A root or folder setting with a control, format or 
 review.
 
 The mod takes one line from the process: the answers path, checked to be one line in that topic folder. From that
-file it reads only `done`, `saved` and the plan item's `choice` and `source`. It reads at most 4 MiB, and a larger
+file it reads only `done`, `saved`, the plan item's `choice` and `source`, and whether its `comment` or `lines`,
+or the round's `free_text` (Anything else), hold anything, never their text. It reads at most 4 MiB, and a larger
 or unreadable file is no approval. Only `done: true` with `choice` `approve` and `source` `user` is an approval,
 which is what the page saves when you press Done. It also needs that round's `plan-NN.md` to hold exactly the plan
 the mod kept, which is what you saw. To the session the mod sends fixed text and that path, never your words.
@@ -82,11 +83,12 @@ Code's dialog asks after the approval. This was not measured. With `allowManaged
 mod you installed, nothing is taken over, and plans get Claude Code's own dialog. This was not measured either.
 
 Whoever can write the answers or plan file, or get a start link of the inbox, can approve, and that approval ends
-plan mode with no dialog. In plan mode Claude Code by default leaves a Bash write to the auto mode classifier
-(`useAutoModeDuringPlan`). With that off, a Bash command you allowed by a rule can still write. This was measured on
-Claude Code 2.1.323 and 2.1.330, with rules for `python3`, `cp` and `tee`, for a write the prompt said you asked
-for. Write and Edit did not write there, in a run that answered no prompt, so an ask was not told from a deny.
-Claude Code's own plan file is written in plan mode with no ask. Other plugins' mods you installed are trusted.
+plan mode with no dialog. Such a writer can also put a comment or notes into that approval: the agent is told to
+follow them while it builds, as yours. In plan mode Claude Code by default leaves a Bash write to the auto mode
+classifier (`useAutoModeDuringPlan`). With that off, a Bash command you allowed by a rule can still write. This was
+measured on Claude Code 2.1.323 and 2.1.330, with rules for `python3`, `cp` and `tee`, for a write the prompt said
+you asked for. Write and Edit did not write there, in a run that answered no prompt, so an ask was not told from a
+deny. Claude Code's own plan file is written in plan mode with no ask. Other plugins' mods you installed are trusted.
 They can write the mod's session state and rewrite a tool's input.
 
 Its Open button and `/signoff:open` open a panel. They run `signoff inbox rows <session root>` once. That asks

@@ -308,8 +308,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   message, and the review starts once more without `--resume`.
   On exit 0 its stdout must be one line, an absolute path ending `/<topic>/round-NN.answers.json` with no control,
   format or separator character, at most 4096 characters; stderr is never kept. Of that file (at most 4 MiB, what
-  `$.fs.read` takes) it uses only `done`, `saved` and the `plan` item's `choice` and
-  `source`: `done`, `approve` and `user` are an approval when that round's `plan-NN.md` holds exactly the kept
+  `$.fs.read` takes) it uses only `done`, `saved`, the `plan` item's `choice` and `source`, and whether its
+  `comment` or `lines`, or the round's `free_text`, hold anything (never their text): `done`, `approve` and `user`
+  are an approval when that round's `plan-NN.md` holds exactly the kept
   text, what the user saw (else the unread message), and anything else is none (revise, another source, a file
   too large, not done or unreadable), which is no failure either. An `answer` request never moves the phase.
   It sends `$.prompt.submit` (never `asUser`) with fixed text that names Signoff as its sender and the user in the
@@ -333,7 +334,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   ends the review, and takes no plan over for the rest of the load or until `inbox.json`'s `server_id` changes.
   It writes no file and shows no link. Other installed mods are trusted, as they can write `$.state` and rewrite the
   tool's input; whoever can write the answers or plan file, or get a start link of the inbox, can approve, and that
-  approval ends plan mode with no dialog. Tests: `register.test.tsx` "Plan review: an ExitPlanMode waits for the user in Signoff."
+  approval ends plan mode with no dialog and has its notes followed while building. Tests: `register.test.tsx` "Plan review: an ExitPlanMode waits for the user in Signoff."
   (about 130 cases: every state, respawn, wake, window and expiry rule), `register.test.tsx` "The review's root:
   a move of the session's root", `test_cli.py::CliPlan`, `test_contract_http.py::Plan`, `test_inbox.py::InboxPlan`.
   The measured limits of the review are in `docs/limits.md`.

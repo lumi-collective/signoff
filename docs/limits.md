@@ -28,8 +28,8 @@ Plan review (how it works, and every case that gets Claude Code's own dialog: [P
   subagent's does, and so does a teammate's that runs inside the lead's session. A teammate in a split pane is a
   `claude` process of its own, so its plan can be taken over as that session's own. That was not tried.
 - Whoever can write your answers or plan file, or get a start link of the inbox, can approve, and that approval
-  ends plan mode with no dialog. In plan mode Claude Code by default leaves a Bash write to its auto mode
-  classifier. See [the security model](security.md#what-runs-and-what-leaves-your-machine).
+  ends plan mode with no dialog; the agent is told to follow its notes while it builds, as yours. In plan mode
+  Claude Code by default leaves a Bash write to its auto mode classifier. See [the security model](security.md#what-runs-and-what-leaves-your-machine).
 - Under an organization's managed guard that runs no `classic` hooks of a mod, Claude Code's dialog asks once more
   after an approval. How plan review behaves there was not measured.
 - A Done that lands while the mod reloads (its waiting command gone, the next one not started yet) can reach the

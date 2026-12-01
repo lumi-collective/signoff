@@ -92,10 +92,11 @@ command writes the plan and a Plan review round into your decisions folder and w
 After a reload of the mod, the mod starts it again on that round, or on a new one when the round was not written yet.
 An answer from before the review began, by its round's number or its time, is not taken. For the number, when a
 review begins, the mod looks from the session's folder up for the project's .git or .signoff folder and lists the
-review's topic folder there. Of your answers file the mod reads only whether it is done, when it was saved and
-whether you approved. For an approval it also checks that the round's plan file holds the plan it kept. It sends the
-session one message from the plugin, with fixed text and that file's path, and none of your words. The agent reads
-your comment and line notes from the file.
+review's topic folder there. Of your answers file the mod reads only whether it is done, when it was saved, whether
+you approved and whether you wrote a comment, line notes or text under Anything else, never their text. For an
+approval it also checks that the round's plan file holds the plan it kept. It sends the session one message from the
+plugin, with fixed text and that file's path, and none of your words. The agent reads your notes from the file. After an approval
+with notes, the message asks it to keep the approved plan as it is and follow them while it builds.
 
 After an approval the same plan goes on once. The mod answers Claude Code's permission request for it, so no dialog
 asks, and Claude Code picks the mode. In the terminal and the desktop app that is the mode from before plan mode,

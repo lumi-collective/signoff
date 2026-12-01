@@ -1995,9 +1995,11 @@ const day = new Date(NOW)
 const TOPIC = `${day.getFullYear()}-${`${day.getMonth() + 1}`.padStart(2, '0')}-${`${day.getDate()}`.padStart(2, '0')}-plan-0a1b2c3d`
 const OLD_TOPIC = '2026-01-31-plan-0a1b2c3d'
 const ANSWERS = `${ROOT}/.signoff/${TOPIC}/round-01.answers.json`
+// answered() writes a comment, so its approval is the one with notes.
 const approvedText = (path = ANSWERS) =>
-  `${FRAME}the user approved the plan in Signoff. Call ExitPlanMode again with the same plan. The answers file is ${JSON.stringify(path)}.`
-const notApprovedText = `${FRAME}the user did not approve the plan in Signoff. Read the comment and the line notes in the answers file ${JSON.stringify(ANSWERS)}, revise the plan and call ExitPlanMode again.`
+  `${FRAME}the user approved the plan in Signoff, with notes. Call ExitPlanMode again with the same plan, unchanged; then read the comment, the line notes and the other text in the answers file ${JSON.stringify(path)} and follow them while you build.`
+const plainApprovedText = `${FRAME}the user approved the plan in Signoff, with no comment, line notes or other text. Call ExitPlanMode again with the same plan; the answers file ${JSON.stringify(ANSWERS)} holds nothing more.`
+const notApprovedText = `${FRAME}the user did not approve the plan in Signoff. Read the comment, the line notes and the other text in the answers file ${JSON.stringify(ANSWERS)}, revise the plan and call ExitPlanMode again. If a note is unclear, do not ask in the terminal: put the question into the revised plan as an open question, and the user answers it in Signoff.`
 const tooLargeText = `${FRAME}the plugin could not read an answer that large, so it is not taken as the user's approval. Read the answers file ${JSON.stringify(ANSWERS)} and call ExitPlanMode again.`
 const unreadText = `${FRAME}the plugin found no finished answer it could read, so it is not taken as the user's approval. Read the answers file ${JSON.stringify(ANSWERS)} and call ExitPlanMode again.`
 
@@ -2206,6 +2208,48 @@ test('an approval: phase and wake are kept before the submit, whose text is fixe
   expect(w.submits[0]?.text.startsWith(FRAME)).toBe(true)
   expect([...w.submits.map(s => s.text), ...w.toasts, ...w.logs].join('\n')).not.toMatch(/rename it|hello\.txt|127\.0\.0\.1/)
 })
+
+// Of the comment, the line notes and the round's other text (Anything else) the mod reads only whether there are any.
+// What it cannot read as empty counts as notes: a wrong guess costs a read, the other way loses the user's note.
+const NOTE = 'the json count, please'
+// Spelled as code points, so no editor turns them into plain spaces.
+const BLANKS = ` \n\t${String.fromCodePoint(0xa0, 0x2028, 0x3000)}`
+const approvedWith = (plan: Record<string, unknown>, round: Record<string, unknown> = {}) =>
+  JSON.stringify({ version: 1, done: true, saved: '2026-11-10T09:00:00Z', answers: { plan: { choice: 'approve', source: 'user', ...plan } }, ...round })
+const EMPTY = { comment: '', lines: [] }
+const NOTES: [string, Record<string, unknown>, boolean, Record<string, unknown>?][] = [
+  ['no comment or lines key', {}, false],
+  ['an empty comment and lines', EMPTY, false],
+  ['an empty comment, lines and other text', EMPTY, false, { free_text: '' }],
+  ['a comment and other text of other blanks (no-break, line separator, ideographic)', { comment: BLANKS, lines: [] }, false, { free_text: BLANKS }],
+  ['only other text', EMPTY, true, { free_text: NOTE }],
+  ['other text of white space', EMPTY, false, { free_text: ' \n' }],
+  ['other text that is null', EMPTY, true, { free_text: null }],
+  ['other text that is a number', EMPTY, true, { free_text: 0 }],
+  ['other text that is an object', EMPTY, true, { free_text: {} }],
+  ['a comment of white space', { comment: ' \n\t ', lines: [] }, false],
+  ['an empty lines and no comment key', { lines: [] }, false],
+  ['a comment', { comment: NOTE }, true],
+  ['a word in white space', { comment: `  ${NOTE}\n`, lines: [] }, true],
+  ['a line note', { comment: '', lines: [{ att: 0, line: 3, quote: '1. Make hello.txt', comment: NOTE }] }, true],
+  ['a lines entry of another shape', { comment: '', lines: [null] }, true],
+  ['a comment that is null', { comment: null, lines: [] }, true],
+  ['a comment that is a number', { comment: 7 }, true],
+  ['a comment that is a list', { comment: [] }, true],
+  ['lines that are null', { comment: '', lines: null }, true],
+  ['lines that are an object', { comment: '', lines: {} }, true],
+  ['lines that are text', { comment: '', lines: '' }, true],
+]
+for (const [name, plan, isNoted, round] of NOTES) {
+  test(`an approval says whether it has notes, never their text: ${name}`, { options: { plan: 'inbox' } }, async ($, on) => {
+    const { w, after } = world(on)
+    await reviewing($, w, after)
+    await answerPlan(w, after, approvedWith(plan, round))
+    expect(w.submits.map(s => s.text)).toEqual([isNoted ? approvedText() : plainApprovedText])
+    expect(w.plan).toEqual(held('approved'))
+    expect([...w.submits.map(s => s.text), ...w.toasts, ...w.logs].join('\n')).not.toMatch(/json count|hello\.txt/)
+  })
+}
 
 type Other = { name: string; text: string | undefined; said: string; phase: 'revise' | 'answered'; size?: number; isUnreadable?: true }
 const OTHERS: Other[] = [
