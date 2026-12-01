@@ -115,7 +115,8 @@ Instructions for coding agents working on Signoff. The README says what it does 
   (`SIGNOFF_LAUNCHER`, default this checkout's `plugin/bin/signoff`), or with `link` what the home's `launcher` link
   points to. It starts `signoff inbox serve` when no inbox holds `inbox.lock`, takes a start link from the control
   socket, and shows the count of `state.json` as a Dock badge, a menu bar item (`tray.go`) and a notification when it
-  rises. Closing the window hides it; a Dock click loads a fresh start link. macOS only; notifications work only when
+  rises. Closing the window hides it; a Dock click, or Window > Signoff in the app's menu (`menu.go`), loads a fresh
+  start link. macOS only; notifications work only when
   the app runs from an Applications folder, the badge from anywhere. The icon is `app/icon/Signoff.icns`, made from
   `icon/icon.svg` by `icon/build-icon.sh icns`, and `icon/menubar.png` from `icon/menubar.svg` by
   `icon/build-icon.sh menubar`; run the one whose SVG changed, by hand. The page's header and sidebar mark is a CSS

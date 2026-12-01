@@ -22,7 +22,7 @@ app="bin/Signoff.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 # As Wails' own macOS build does; production leaves out the web inspector.
 CGO_CFLAGS=-mmacosx-version-min=12.0 CGO_LDFLAGS=-mmacosx-version-min=12.0 MACOSX_DEPLOYMENT_TARGET=12.0 \
-  go build -tags production -trimpath -ldflags "-s -w -X 'main.launcher=$launcher'" \
+  go build -tags production -trimpath -ldflags "-s -w -X 'main.launcher=$launcher' -X 'main.version=$version'" \
   -o "$app/Contents/MacOS/signoff-inbox" .
 cp Info.plist "$app/Contents/Info.plist"
 cp icon/Signoff.icns "$app/Contents/Resources/Signoff.icns"

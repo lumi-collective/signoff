@@ -45,6 +45,10 @@ type appShell struct {
 
 var shell = &appShell{}
 
+// version is the plugin's version, set at build time (build.sh: -ldflags "-X main.version=..."); a bare go build
+// has none.
+var version = ""
+
 func main() {
 	shell.navOK = installNav() // before any window: WebKit looks at the delegate's methods when a webview gets it
 	shell.notes = notifications.New()
@@ -53,11 +57,13 @@ func main() {
 	shell.dock = dock.New()
 	// Neither is registered as a service: that would expose their methods to the webview (AD-2).
 	shell.app = application.New(application.Options{
-		Name:   "Signoff",
-		Logger: slog.New(slog.DiscardHandler), // Wails' own log may name a URL; a start link must not reach a log
-		Assets: application.AssetOptions{Handler: http.NotFoundHandler(), DisableLogging: true},
+		Name:        "Signoff",
+		Description: about(version),
+		Logger:      slog.New(slog.DiscardHandler), // Wails' own log may name a URL; a start link must not reach a log
+		Assets:      application.AssetOptions{Handler: http.NotFoundHandler(), DisableLogging: true},
 	})
 	shell.newTray()
+	shell.app.Menu.Set(shell.appMenu())
 	shell.app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		go shell.show()
 		go shell.askNotifications()
