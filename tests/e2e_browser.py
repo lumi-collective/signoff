@@ -1783,7 +1783,9 @@ def run_line_notes(work):
                 (1, 3, "three", "three note")] + [(2, n, rule["quotes"][n - 1], "rule %d" % n) for n in (1, 2, 3, 5, 6)]
         want = [dict(zip(("att", "line", "quote", "comment"), w)) for w in want]
         want.insert(3, planted)  # after (1, 3): the list goes out in attachment and line order
-        got = wait_for("the notes saved", lambda: (lambda a: a.get("review", {}).get("lines") == want and a)(saved()))
+        # Wait for the Private save too: on a slow runner the notes' own save can land first, without it.
+        got = wait_for("the notes saved", lambda: (lambda a: a.get("review", {}).get("lines") == want
+                                                    and a["review"].get("private") is True and a)(saved()))
         check(got["review"].get("private") is True and len(got["many"]["lines"]) == 50
               and got["many"]["lines"][-1]["comment"] == "fiftieth", "Private and the 50th note saved: %r" % got["many"]["lines"][-1])
 
