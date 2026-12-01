@@ -158,6 +158,14 @@ send requests to `127.0.0.1`. The rules, in short:
   second visit gets 410 and stops the run with exit code 1. A Done in the first 5 seconds after the link's
   first use ends the run only when those 5 seconds are up. A program that used the link first therefore cannot
   finish the run before your browser's visit is noticed, as long as your browser opens the link within that time.
+- **The page URL in the macOS app:** every link to the inbox's own pages (a round's row, Open round, a picture,
+  Past decisions) carries the page token in its URL. The app's window has no address bar, but WebKit's own menu on a
+  link offers Open Link and Open Link in New Window (both stay in the app), Download Linked File (it wrote no
+  file), Copy Link and Share. Copy Link, Share and dragging a link out hand out that URL with the token, as a
+  browser's address bar and link menu do: dragging a row to the Desktop makes a `.webloc` with it. The token opens
+  the inbox only on this Mac's `127.0.0.1`. Closing the window only hides it, and its page keeps asking for the
+  count, so the token stays open while the app runs. The link preview (a Force Click on a link) is off: it showed
+  the live page and could open its URL in the default browser.
 - **No cross-site writes:** a save needs `Content-Type: application/json`, the page's own `Origin`, and, when the
   browser sends it, `Sec-Fetch-Site: same-origin`; its body is size-limited and checked against the round's file.
 - **No stale writes:** each save carries the round's save count, and the server checks the answers file is the

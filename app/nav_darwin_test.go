@@ -1,6 +1,26 @@
 package main
 
-import "testing"
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// WebKit's link preview (a Force Click on a link) shows the live page in a webview of its own, and a click on it
+// opens the URL, page token included, in the default browser: past the navigation policy. The policy turns it off
+// on the webview before any page loads in it. A Go test makes no WKWebView, so it reads the source; the app's run
+// shows the effect.
+func TestPolicyTurnsLinkPreviewOff(t *testing.T) {
+	src, err := os.ReadFile("nav_darwin.m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, ok := strings.Cut(string(src), "static void decidePolicy(")
+	body, _, _ = strings.Cut(body, "\n}\n")
+	if !ok || !strings.Contains(body, "webView.allowsLinkPreview = NO;") {
+		t.Error("decidePolicy does not set allowsLinkPreview to NO")
+	}
+}
 
 // TestNavigationPolicyInstalls fails when Wails renames its webview delegate, grows its own navigation policy or
 // new-window handler (either variant), or drops its wails:// handler: the app's policy would not run, or its

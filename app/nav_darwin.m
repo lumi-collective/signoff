@@ -16,6 +16,9 @@ static int ask(WKNavigationAction *action, int newWindow) {
 
 static void decidePolicy(id self, SEL cmd, WKWebView *webView, WKNavigationAction *action,
                          void (^decisionHandler)(WKNavigationActionPolicy)) {
+	// Every page reaches a webview through here, so its links never had a preview: a Force Click showed the live
+	// page, and a click in it opened the URL, page token included, in the default browser, past this policy.
+	webView.allowsLinkPreview = NO;
 	int what = ask(action, action.targetFrame == nil);
 	decisionHandler(what == NAV_ALLOW ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }

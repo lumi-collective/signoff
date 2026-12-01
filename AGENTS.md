@@ -638,7 +638,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   user's own files). It trusts the home only as a folder of
   the user's own, not a link, closed to others; `inbox.json` only with `schema` 1; and a start link only as
   `http://127.0.0.1:<that port>/b/<token>/`. Every window it opens comes from one call site, `newWindow`, and every
-  one has the navigation policy and the shut scheme. The link goes to its webview and nowhere else: no log, file,
+  one has the navigation policy, the shut scheme and no link preview (Force Click). The link goes to its webview and nowhere else: no log, file,
   stdout, window title or process argument, and no error message holds it. The webview stays
   on the inbox's origin. Only the inbox page itself (not a board) opens anything outside: an http(s) link for a
   new window, clicked, goes to the default browser; a `127.0.0.1` URL never does (it may hold a page token), and
