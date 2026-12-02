@@ -8,8 +8,9 @@ Run it on the release branch's tip, once the branch is pushed and its `test` run
 The marketplace serves main's tip, so pushing main is the release. Before that the script checks the commit (not
 main, the same as origin/<branch>, a `## X.Y.Z` section in its CHANGELOG.md, the tag `vX.Y.Z` absent or signed on
 this commit), then asks gh for the `test` runs of this branch on this commit. Only when every one succeeded, and
-origin holds no `vX.Y.Z` on another commit (that is a version not bumped), does it sign the tag when it is missing and push main and the tag together, fast-forward only. Anything else sends nothing. Then it makes
-the GitHub Release when there is none; a rerun after a failed Release pushes nothing new and makes it.
+origin holds no `vX.Y.Z` on another commit (that is a version not bumped), does it sign the tag when it is missing
+and push main and the tag together, fast-forward only. Anything else sends nothing. Then it makes the GitHub Release
+when there is none; a rerun after a failed Release pushes nothing new and makes it.
 """
 import argparse
 import json

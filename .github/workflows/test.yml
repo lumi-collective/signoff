@@ -105,8 +105,9 @@ jobs:
           go-version: stable
           cache: false
       - run: go vet ./...
+        timeout-minutes: 15 # it fetches the modules: about a minute; the whole job took under 3
       - run: go test -count=1 ./...
-        timeout-minutes: 15 # the whole job took under 3 minutes
+        timeout-minutes: 15
       # As the cask runs it: vet and test build without -tags production.
       - run: SIGNOFF_LAUNCHER=link sh build.sh
         timeout-minutes: 15

@@ -183,7 +183,7 @@ class Release(unittest.TestCase):
         for kind in (("-a", "-m", "released"), ()):
             with self.subTest(kind=kind or "lightweight"):
                 for args in (["tag", "-d", "v9.9.9"], ["push", "-q", "origin", ":refs/tags/v9.9.9"]):
-                    subprocess.run(["git", *args], cwd=self.work, capture_output=True)  # a failed case's leftovers
+                    subprocess.run(["git", *args], cwd=self.work, capture_output=True)  # the case before left its tag
                 self.git("tag", *kind, "v9.9.9", self.base)
                 self.git("push", "-q", "origin", "v9.9.9")
                 self.git("tag", "-d", "v9.9.9")
