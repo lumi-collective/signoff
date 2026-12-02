@@ -212,12 +212,13 @@
           last = r;
         });
       }
-      var doc, toLines;  // the rendered view, and the line that says where the notes are
+      var doc, toLines, zoom;  // the rendered view, the line that says where the notes are, and Zoom
       function draw() {  // the view picked, each drawn when first shown; rows again after a hidden panel dropped them
         // Lines' view is looked up, never held: a dropped box of rows must be free to go.
         var asLines = !md || attState[ri][ak], rows = box.querySelector(':scope > .att-lines, :scope > pre');
         if (!asLines && !doc) doc = view(blocks(att.blocks, el('div', 'md att-md'), 3));  // an item's title is an h3
         if (doc) doc.hidden = asLines;
+        if (zoom) zoom.hidden = asLines;  // Lines keeps the line notes; the reader is for reading
         if (asLines && !rows) {
           view(diff || item.lines ? lineBox(lines, diff && diffRows(lines), item.lines && pin) : el('pre', '', att.text));
         } else if (!asLines && rows) rows.remove();
@@ -245,7 +246,12 @@
           });
           seg.append(b);
         });
-        bar.append(seg);
+        zoom = el('button', 'zoom', L.reader);
+        zoom.type = 'button';
+        zoom.setAttribute('aria-haspopup', 'dialog');
+        zoom.hidden = attState[ri][ak];
+        zoom.addEventListener('click', function () { openReader(att, zoom); });
+        bar.append(seg, zoom);
         if (item.lines) {
           var go = el('button', 'link', L.lnToLines);
           go.type = 'button';
@@ -1209,6 +1215,55 @@
   function openHelp() { if (!help.open) help.showModal(); }
   sh.keysButton.addEventListener('click', openHelp);
   byId('help-close').addEventListener('click', function () { help.close(); });
+
+  // The reader: a rendered attachment at its full length, wider and in larger type. A view, never saved: each
+  // opening starts Wide at 17 px. Its own copy of the tree, emptied on close so a large file is not held twice.
+  var reader = byId('reader'), rdBody = byId('reader-body'), rdOpener = null;
+  var RD_SIZES = [14, 15, 17, 19, 22, 26], rdSize = 2;
+  var rdWidths = byId('reader-widths'), rdSmaller = byId('reader-smaller'), rdLarger = byId('reader-larger');
+  rdWidths.setAttribute('aria-label', L.rdWidth);
+  [L.rdNarrow, L.rdWide, L.rdFull].forEach(function (t, i) { rdWidths.children[i].textContent = t; });
+  rdSmaller.setAttribute('aria-label', L.rdSmaller);
+  rdLarger.setAttribute('aria-label', L.rdLarger);
+  byId('reader-close').textContent = L.close;
+  function rdWidth(w) {
+    reader.dataset.width = w;
+    Array.prototype.forEach.call(rdWidths.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.width === w)); });
+  }
+  function rdFont(i) {
+    rdSize = i;
+    reader.style.fontSize = RD_SIZES[i] + 'px';  // a size, never a colour
+    rdSmaller.disabled = i === 0;
+    rdLarger.disabled = i === RD_SIZES.length - 1;
+  }
+  function openReader(att, from) {
+    if (reader.open || help.open || picker.open) return;
+    rdOpener = from;
+    byId('reader-title').textContent = att.caption || att.src;
+    rdBody.append(blocks(att.blocks, el('div', 'md reader-md'), 3));
+    rdWidth('wide');
+    rdFont(2);
+    reader.showModal();
+    reader.scrollTop = 0;
+  }
+  rdWidths.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (b) rdWidth(b.dataset.width);
+  });
+  rdSmaller.addEventListener('click', function () { if (rdSize > 0) rdFont(rdSize - 1); });
+  rdLarger.addEventListener('click', function () { if (rdSize < RD_SIZES.length - 1) rdFont(rdSize + 1); });
+  byId('reader-close').addEventListener('click', function () { reader.close(); });
+  reader.addEventListener('click', function (e) {  // a click outside the reader lands on its backdrop
+    var r = reader.getBoundingClientRect();
+    if (e.target === reader && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) {
+      reader.close();
+    }
+  });
+  reader.addEventListener('close', function () {
+    rdBody.replaceChildren();
+    if (rdOpener && rdOpener.isConnected) rdOpener.focus();
+    rdOpener = null;
+  });
   function typing(t) {
     return !!t && (t.isContentEditable || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'
       || (t.tagName === 'INPUT' && t.type !== 'radio' && t.type !== 'checkbox' && t.type !== 'range'));
@@ -1223,14 +1278,14 @@
   }
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !historyMode && !typing(e.target) && !help.open
-        && !picker.open && !sh.has('side-open')) {
+        && !picker.open && !reader.open && !sh.has('side-open')) {
       e.preventDefault();
       if (!wizard) finish();
       else if (active !== SUMMARY) acceptRound(active);
       else finish();
       return;
     }
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || help.open || picker.open) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || help.open || picker.open || reader.open) return;
     if (e.key === 'Escape') {  // also from a text box: leaving Focus keeps what was typed
       if (sh.has('side-open')) sh.closeSide(true);
       else if (sh.has('focusing')) setFocus(false);

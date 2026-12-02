@@ -509,11 +509,11 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   whatever their `lang`, and `_command()` refuses the known invisible and blank characters, white space at a text's
   ends and a text over `MAX_COMMAND_TEXT` or `MAX_COMMAND_LINES`. This catches the known tricks, not every one: the
   user reads a command before running it. A `.md` attachment shows rendered or as lines; line notes are made in
-  Lines only, and the choice is kept in page memory (`attState`), never in `prefs.json`. A round's `context` is its
+  Lines only, and the choice is kept in page memory (`attState`), never in `prefs.json`; Zoom opens it in a reader dialog that saves nothing. A round's `context` is its
   panel's first line (as text). The page data gets `mono` (`mono`, `color`: the inbox's monogram for the project's
   name) on a run and the past-decisions page, never more. Every label a round's page uses has English and Hungarian
   (a test reads the page for each `L.name`; a key built at run time, such as `L['st_' + s]`, it does not see). Tests:
-  `e2e_browser.py::run_first_screen+run_single+run_open_rounds+run_blocking+run_phone+run_number+run_settled+run_settled_views+run_commands+run_commands_elsewhere+run_markdown+run_attachment+run_line_notes+run_focus_link+run_round_age+run_header`,
+  `e2e_browser.py::run_first_screen+run_single+run_open_rounds+run_blocking+run_phone+run_number+run_settled+run_settled_views+run_commands+run_commands_elsewhere+run_markdown+run_reader+run_attachment+run_line_notes+run_focus_link+run_round_age+run_header`,
   `test_schema.py::NumberItem+NumberAnswers`, `test_rounds.py::Page`.
 - **Nothing is deleted.** Signoff writes the answers file and its Markdown copy (both atomically) and, only
   when absent, a `.gitignore`. `signoff plan` writes `plan-NN.md`, `round-NN.json` and, for a

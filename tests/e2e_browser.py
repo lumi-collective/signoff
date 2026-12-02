@@ -1540,6 +1540,96 @@ def run_markdown(work):
         kill(browser.proc)
 
 
+READER_MD = "# Field notes on a garden shed\n\n" + "".join(
+    "## Part %d\n\nParagraph %d: the roof, the door and the path to the shed.\n\n" % (i, i) for i in range(1, 21))
+
+READER = """(function () {
+  var r = document.getElementById('reader'), md = r.querySelector('.reader-md'), p = md && md.querySelector('p:not(.md-h)');
+  var w = document.getElementById('reader-widths'), b = r.getBoundingClientRect();
+  return {open: r.open, width: r.dataset.width, w: b.width, h: b.height, children: document.getElementById('reader-body').children.length,
+    title: document.getElementById('reader-title').textContent, heads: md ? md.querySelectorAll('[role=heading]').length : 0,
+    text: md ? md.textContent : '', size: p ? getComputedStyle(p).fontSize : null, widths: w.checkVisibility(),
+    larger: document.getElementById('reader-larger').disabled, smaller: document.getElementById('reader-smaller').disabled,
+    focusing: document.body.classList.contains('focusing'),
+    zoomFocused: document.activeElement === document.querySelector('details.attach .att-bar button.zoom')};
+})()"""
+
+
+def run_reader(work):
+    """Zoom on a rendered .md attachment opens its full length in a reader dialog: Wide at 17 px each time, Full is
+    wider, A+ grows the text up to its last step, f does nothing while it is open, Esc closes it with the focus back on
+    Zoom and the body emptied; Zoom hides in Lines; at 390 px the reader fills the screen with no width switch. The
+    reader saves nothing: Done gives the same answers as without it."""
+    topic = work / "2026-01-11-reader"
+    (topic / "notes").mkdir(parents=True)
+    (topic / "notes" / "long.md").write_bytes(READER_MD.encode("utf-8"))
+    data = {"version": 1, "title": "Read the notes", "items": [
+        {"id": "doc", "title": "Keep the shed?", "select": "one", "recommended": "ok", "comment": False,
+         "options": [{"id": "ok", "label": "Keep"}, {"id": "no", "label": "Not yet"}],
+         "attachments": [{"src": "notes/long.md", "caption": "Field notes", "open": True}]}]}
+    target = topic / "round-01.json"
+    target.write_text(json.dumps(data), encoding="utf-8")
+    zoom = "details.attach .att-bar button.zoom"
+    check(READER_MD.count("\n") >= 80, "the reader's file should be long")
+
+    def shown(sel):
+        return browser.js("(function () { var e = document.querySelector(%s); return !!e && e.checkVisibility(); })()"
+                          % json.dumps(sel))
+
+    server, out, err, browser = serve(target, str(work / "profile-reader"))
+    try:
+        wait_for("Zoom in the Rendered view", lambda: shown(zoom))
+        browser.click("details.attach .seg button[data-view=lines]")
+        check(not shown(zoom), "Zoom should hide in Lines")
+        browser.click("details.attach .seg button[data-view=doc]")
+        check(shown(zoom), "Zoom should show again in Rendered")
+        browser.click(zoom)
+        r = browser.js(READER)
+        check(r["open"] and r["width"] == "wide" and r["title"] == "Field notes" and r["heads"] == 21
+              and "Paragraph 20:" in r["text"] and r["size"] == "17px" and r["widths"] and not r["larger"]
+              and not r["smaller"], "Zoom should open the whole file, Wide at 17 px: %r" % r)
+        wide = r["w"]
+        browser.click("#reader-widths button[data-width=full]")
+        r = browser.js(READER)
+        check(r["width"] == "full" and r["w"] > wide, "Full should be wider than Wide: %r, Wide %r" % (r, wide))
+        browser.click("#reader-larger")
+        check(browser.js(READER)["size"] == "19px", "A+ should make the text larger")
+        browser.click("#reader-larger")
+        browser.click("#reader-larger")
+        r = browser.js(READER)
+        check(r["size"] == "26px" and r["larger"] and not r["smaller"], "A+ should stop at its last step: %r" % r)
+        press(browser, "f", "KeyF", 70, text="f")
+        check(not browser.js(READER)["focusing"], "f should not start Focus while the reader is open")
+        press(browser, "Escape", "Escape", 27)
+        # The close event, which empties the body, comes a task after the dialog shuts.
+        r = wait_for("the reader closed", lambda: (lambda s: not s["open"] and not s["children"] and s)(browser.js(READER)))
+        check(r["zoomFocused"], "Esc should close the reader, focus on Zoom, body empty: %r" % r)
+        browser.click(zoom)
+        r = browser.js(READER)
+        check(r["open"] and r["width"] == "wide" and r["size"] == "17px", "each opening starts Wide at 17 px: %r" % r)
+        browser.click("#reader-close")
+        check(not browser.js(READER)["open"], "Close should close the reader")
+        browser.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=False)
+        time.sleep(0.5)
+        browser.click(zoom)
+        r = browser.js(READER)
+        check(r["open"] and abs(r["w"] - 390) < 1 and abs(r["h"] - 844) < 1 and not r["widths"],
+              "at 390 px the reader should fill the screen with no width switch: %r" % r)
+        press(browser, "Escape", "Escape", 27)
+        wait_for("the reader closed", lambda: not browser.js(READER)["open"])
+        browser.call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
+        browser.click("#done")
+        got = finished(server, out, err, [topic / "round-01.answers.json"])[0]
+        check(got["done"] and got["answers"] == {"doc": {"choice": "ok", "comment": "", "source": "recommended"}},
+              "the reader saves nothing: %r" % got["answers"])
+    except E2EError:
+        sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(server)
+        kill(browser.proc)
+
+
 def run_open_rounds(work):
     """Two open boxes of line feeds only, the most rows a file can make, in the second round: the page answers at load
     without drawing them, and they draw when their round is shown, the page answering while they do. A third such
@@ -4189,6 +4279,7 @@ def run():
     run_table(work)
     run_attachment(work)
     run_markdown(work)
+    run_reader(work)
     run_open_rounds(work)
     run_line_notes(work)
     run_commands(work)
@@ -4346,7 +4437,9 @@ def main():
           "an attachment starts closed, opens, a .md one rendered (headings under the item's, its HTML as text, inline "
           "code with no button, a code block with Copy) with Lines reached by Tab, the file's text exactly, its line "
           "notes in Lines only and a noted file opening there, after a reload too, on the past-decisions page "
-          "rendered too; a diff as numbered marked rows at its "
+          "rendered too; Zoom opens a rendered file in a reader: Wide at 17 px, Full wider, A+ to its last step, f "
+          "inert, Esc back to Zoom with the body emptied, full screen at 390 px, nothing saved; "
+          "a diff as numbered marked rows at its "
           "first opening, a non-diff and noted lines numbered by the server's line rule, an open one open (on the "
           "past-decisions page too), 131k rows drawn while the page answers, a hunk that does not add up as plain "
           "text, git format-patch output as a diff, blank rows a line high, no box a stand-in's height, exit 0; "

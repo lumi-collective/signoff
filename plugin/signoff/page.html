@@ -114,6 +114,13 @@ __PART:page.css__
   <div class="ap-foot"><span id="ap-keys"></span>
     <span class="ap-btns"><button type="button" id="ap-cancel">Cancel</button><button type="button" class="primary" id="ap-keep">Keep</button></span></div>
 </dialog>
+<dialog id="reader" aria-labelledby="reader-title">
+  <div class="rd-head"><h2 id="reader-title"></h2>
+    <div class="seg" id="reader-widths" role="group"><button type="button" data-width="narrow"></button><button type="button" data-width="wide"></button><button type="button" data-width="full"></button></div>
+    <div class="seg"><button type="button" id="reader-smaller">A−</button><button type="button" id="reader-larger">A+</button></div>
+    <button type="button" id="reader-close">Close</button></div>
+  <div id="reader-body"></div>
+</dialog>
 <script type="application/json" id="signoff-data">__DATA__</script>
 <script nonce="__NONCE__">
 __PART:page-common.js__

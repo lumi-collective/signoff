@@ -44,6 +44,8 @@
       apFailed: 'Not kept: {m}', apOffline: 'Not kept: the inbox is not answering.', ownTheme: 'Signoff\'s own colours',
       attachMissing: 'Attachment not shown: {r}', lines: '{n} lines', line: '1 line', attachText: 'Attachment: {r}',
       attView: 'View of {r}', attDoc: 'Rendered', attLines: 'Lines', lnInLines: 'Line notes: in the Lines view ({n})',
+      reader: 'Zoom', rdWidth: 'Width', rdNarrow: 'Narrow', rdWide: 'Wide', rdFull: 'Full', rdSmaller: 'Smaller text',
+      rdLarger: 'Larger text',
       lnToLines: 'Show lines', mdTooBig: 'Past what this page renders, so it shows as lines.',
       missing: 'Picture not shown: {r}', full: 'Open full size', larger: 'Larger', smaller: 'Smaller',
       picture: 'picture {n}',
@@ -163,6 +165,8 @@
       apFailed: 'Nincs megtartva: {m}', apOffline: 'Nincs megtartva: az inbox nem válaszol.', ownTheme: 'a Signoff saját színei',
       attachMissing: 'A melléklet nem látható: {r}', lines: '{n} sor', line: '1 sor', attachText: 'Melléklet: {r}',
       attView: '{r} nézete', attDoc: 'Renderelt', attLines: 'Sorok', lnInLines: 'Sor-megjegyzés: a Sorok nézetben ({n})',
+      reader: 'Nagyítás', rdWidth: 'Szélesség', rdNarrow: 'Keskeny', rdWide: 'Széles', rdFull: 'Teljes',
+      rdSmaller: 'Kisebb betű', rdLarger: 'Nagyobb betű',
       lnToLines: 'Sorok mutatása', mdTooBig: 'Túl van azon, amit ez a lap renderel, ezért sorokként látszik.',
       missing: 'A kép nem látható: {r}', full: 'Megnyitás teljes méretben', larger: 'Nagyobb', smaller: 'Kisebb',
       picture: '{n}. kép',
@@ -361,7 +365,7 @@
   }
   mark(look);
   function openPicker() {
-    if (picker.open || byId('help').open) return;
+    if (picker.open || byId('help').open || byId('reader').open) return;
     opener = document.activeElement;
     kept = look;
     keptDensity = density;

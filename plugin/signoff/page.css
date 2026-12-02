@@ -79,6 +79,16 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);bo
   max-width:min(460px,calc(100vw - 32px))}
 dialog::backdrop{background:var(--dim)}
 dialog h2{font-size:17px;margin:0 0 10px}
+#reader{width:1200px;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);padding:0;overflow:auto}
+#reader[data-width=narrow]{width:760px}
+#reader[data-width=full]{width:calc(100vw - 32px)}
+.rd-head{position:sticky;top:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 20px;font-size:14px;
+  background:var(--panel);border-bottom:1px solid var(--line)}
+.rd-head h2{flex:1 1 12em;min-width:0;margin:0;overflow-wrap:anywhere}
+#reader-body{padding:4px 24px 20px;overflow-wrap:anywhere}
+@media (max-width:760px){
+  #reader{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0}
+  #reader-widths{display:none}}
 dl.keys{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0 0 16px}
 dl.keys dt{white-space:nowrap}
 dl.keys dd{margin:0;color:var(--soft)}

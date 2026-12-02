@@ -60,7 +60,9 @@
     code has no Copy button. A **Rendered / Lines** switch above it shows the file as text instead, or as numbered
     lines on an item whose lines take notes: notes are made there only, and a file that has one opens in Lines.
     Rendered says how many notes there are, with a button to Lines. The choice is kept per file while the page is
-    open. A page renders up to 1 MiB of `.md` text and 3 MiB of trees, all its rounds together; past that a file
+    open. In Rendered, **Zoom** opens the file at its full length in a reader over the page: three widths (Narrow,
+    Wide, Full; on a phone it fills the screen), A− and A+ for six text sizes, closed by Esc, Close or a click
+    outside. Each opening starts Wide at 17 px; nothing is kept or saved. A page renders up to 1 MiB of `.md` text and 3 MiB of trees, all its rounds together; past that a file
     shows as lines only, and the box says so.
   - A `.diff` or `.patch` shows as a unified diff, a row per line: the old line's number, the new line's, the sign
     and the text. Added and removed lines have backgrounds of their own (the palette's green and red, Rose Pine's
