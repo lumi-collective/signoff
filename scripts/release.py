@@ -7,8 +7,8 @@ Run it on the release branch's tip, once the branch is pushed and its `test` run
 
 The marketplace serves main's tip, so pushing main is the release. Before that the script checks the commit (not
 main, the same as origin/<branch>, a `## X.Y.Z` section in its CHANGELOG.md, the tag `vX.Y.Z` absent or signed on
-this commit), then asks gh for the `test` runs of this branch on this commit. Only when every one succeeded does it
-sign the tag when it is missing and push main and the tag together, fast-forward only. Anything else sends nothing. Then it makes
+this commit), then asks gh for the `test` runs of this branch on this commit. Only when every one succeeded, and
+origin holds no `vX.Y.Z` on another commit (that is a version not bumped), does it sign the tag when it is missing and push main and the tag together, fast-forward only. Anything else sends nothing. Then it makes
 the GitHub Release when there is none; a rerun after a failed Release pushes nothing new and makes it.
 """
 import argparse
@@ -84,6 +84,15 @@ def ship(title, notes):
     if ci != "success":
         raise Refused("the %s run of %s on %s is '%s', not success: wait for a green run (or rerun a flake with "
                       "gh run rerun --failed), then run this again" % (WORKFLOW, branch, head[:7], ci))
+    # A tag already on origin at another commit is a release: the version was not bumped. Looked at before the local
+    # tag, so a released tag never gets the advice to remove it. An annotated tag's own line names the tag object;
+    # its ^{} line, the commit. On this commit it is a rerun after a failed Release, which goes on.
+    lines = git("ls-remote", "origin", "refs/tags/" + tag, "refs/tags/%s^{}" % tag).splitlines()
+    out = dict(reversed(line.split("\t", 1)) for line in lines if "\t" in line)
+    released = out.get("refs/tags/%s^{}" % tag) or out.get("refs/tags/" + tag)
+    if released and released != head:
+        raise Refused("%s is already released on another commit: bump the version in plugin.json and CHANGELOG.md"
+                      % tag)
     if git("tag", "-l", tag):
         if git("rev-parse", tag + "^{commit}") != head:
             raise Refused("the tag %s points at another commit: if it never went out, remove it with "

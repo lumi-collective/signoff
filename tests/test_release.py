@@ -177,6 +177,29 @@ class Release(unittest.TestCase):
         self.assertEqual(code, 1, err)
         self.assertEqual(self.origin_ref("refs/heads/main"), self.base)
 
+    def test_a_tag_already_out_on_another_commit_says_to_bump_the_version(self):
+        # An annotated tag, as `git tag -s` makes, so its first ls-remote line is the tag object, not the commit; and
+        # a lightweight one, whose line is the commit.
+        for kind in (("-a", "-m", "released"), ()):
+            with self.subTest(kind=kind or "lightweight"):
+                for args in (["tag", "-d", "v9.9.9"], ["push", "-q", "origin", ":refs/tags/v9.9.9"]):
+                    subprocess.run(["git", *args], cwd=self.work, capture_output=True)  # a failed case's leftovers
+                self.git("tag", *kind, "v9.9.9", self.base)
+                self.git("push", "-q", "origin", "v9.9.9")
+                self.git("tag", "-d", "v9.9.9")
+                code, err = self.ship()
+                self.assertEqual(code, 1, err)
+                self.assertIn("v9.9.9 is already released on another commit: bump the version", err)
+                self.assertEqual(self.git("tag", "-l", "v9.9.9"), "")
+                self.assertEqual(self.origin_ref("refs/heads/main"), self.base)
+                # With the released tag here too, the same answer, never the advice to remove it.
+                self.git("fetch", "-q", "origin", "refs/tags/v9.9.9:refs/tags/v9.9.9")
+                code, err = self.ship()
+                self.assertEqual(code, 1, err)
+                self.assertIn("already released", err)
+                self.assertNotIn("git tag -d", err)
+                self.assertEqual(self.origin_ref("refs/heads/main"), self.base)
+
     @posix_only
     def test_a_failed_release_is_made_by_a_rerun(self):
         self.tag_here()
