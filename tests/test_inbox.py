@@ -158,7 +158,8 @@ class Adversarial(unittest.TestCase):
                       "- [ ] x\n  ```" + " " * 30000 + "`", "- [ ] " + "a" * 30000 + " / round-01",
                       "- [ ] " + "a/" * 15000 + "round-01", "- [ ] (waiting on you: " + "(" * 30000,
                       "- [ ] (waiting on you: " + "a" * 30000, "- [ ] (waiting on you: " + "(a)" * 10000,
-                      "- [ ] p\n  - [ ] (waiting on you: " + "a" * 30000]
+                      "- [ ] p\n  - [ ] (waiting on you: " + "a" * 30000, "- x\n" + " " * 30000 + "```",
+                      "- x\n    ```" + " " * 30000 + "`", " " * 4 + "~" * 30000]
         text = "\n".join(line_kinds * 6)[:signoff.MAX_TODO]
         start = time.monotonic()
         signoff.parse_todos(text)
@@ -234,6 +235,26 @@ class TodoReader(unittest.TestCase):
         self.assertEqual(self.todos("- [x] (waiting on you: done already) x\n- [X] y\n- not a task\n"), [])
         merge = self.todos("- [ ] (waiting on you: approve the PR (#12)) Merge the branch")[0]
         self.assertEqual((merge["ref"], merge["waits"]), ("Merge the branch", ["Merge the branch"]))
+
+    def test_a_task_line_in_a_fence_under_a_plain_list_is_no_item(self):
+        cases = {
+            # A fence indented 4 or more under a plain bullet is a fence too.
+            "- note\n    - sub\n      ```\n      - [ ] (waiting on you: fake) not an item\n      ```\n- [ ] real\n":
+                [(None, "real", [0, 0])],
+            "- note\n    ```\n    - [ ] (waiting on you: fake) x\n    ```\n- [ ] real\n": [(None, "real", [0, 0])],
+            # Left open, it ends at the first line indented less than it.
+            "- note\n    ```\n    - [ ] fake\n- [ ] (waiting on you: w) real\n": [("w", "real", [0, 0])],
+            # The same among a chain's steps.
+            "- [ ] Parent\n  - note\n      ```\n      - [ ] (waiting on you: fake) x\n      ```\n":
+                [(None, "Parent", [0, 0])],
+            # A fence indented 0 to 3, as CommonMark has it: left open, it takes the rest of the file.
+            "```\n- [ ] a\n- [ ] b\n": [],
+            "   ```\n- [ ] (waiting on you: fake) x\n   ```\n- [ ] real\n": [(None, "real", [0, 0])],
+            "```\n      ```\n- [ ] fake\n```\n- [ ] real\n": [(None, "real", [0, 0])],
+        }
+        for text, rows in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual([(t["waiting"], t["ref"], t["steps"]) for t in self.todos(text)], rows)
 
     def test_items_their_bodies_and_nesting(self):
         text = "\n".join([

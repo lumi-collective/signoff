@@ -69,18 +69,25 @@ def _todo(first, rest, waiting, left):
 
 def _task_items(lines):
     """Each task item among lines, outside code blocks and not inside another item: (its first line, its indented
-    lines with that indent taken off, whether it is open)."""
-    i, n, fence = 0, len(lines), None
+    lines with that indent taken off, whether it is open). A fence indented 4 or more (under a plain list item) is a
+    fence too: it ends at its closing line or at the first line indented less than it, which is then read as any
+    other. CommonMark would keep a list item's code going to the item's content column; this reads less as code."""
+    i, n, fence, at = 0, len(lines), None, 0
     while i < n:
         line = lines[i]
+        lead = _indent(line)
         if fence:
-            if fence.match(line):
-                fence = None
-            i += 1
-            continue
-        f = _fence(line)
+            if line.strip() and lead < at:
+                fence = None  # the block that held it ended: this line is read below
+            else:
+                if fence.match(line[at:]):
+                    fence = None
+                i += 1
+                continue
+        base = lead if lead > 3 else 0  # 0 to 3: a fence of its own, read from the line's start
+        f = _fence(line[base:])
         if f:
-            fence = _closes(f[1])
+            fence, at = _closes(f[1]), base
             i += 1
             continue
         m = _TODO_ITEM.match(line)
