@@ -17,7 +17,7 @@ func TestWindowKeepsTheDesktopLayout(t *testing.T) {
 		file, rule string
 		n          int
 	}{
-		{"page.css", "@media (max-width:760px)", 2},
+		{"page.css", "@media (max-width:760px)", 3},               // the layout's two, and the Zoom reader filling the screen
 		{"page-inbox.js", "matchMedia('(max-width: 760px)')", 1},  // the open row as a bottom sheet
 		{"page-rounds.js", "matchMedia('(max-width: 760px)')", 1}, // a round's page opens in Focus
 	} {
