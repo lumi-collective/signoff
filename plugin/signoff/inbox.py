@@ -30,6 +30,7 @@ TODO_FILES = ("_bmad-output/todo.md", "TODO.md", "todo.md")  # where a project's
 TODO_KEY_FILE, TODO_KEY_ERROR = "the todo path in its project file", "it names no file inside the project"
 MAX_TODO = 1024 * 1024
 MAX_TODOS = 300  # per project
+TODO_CUT = "past its first %d open items" % MAX_TODOS  # the page shows it as "<file> not read: <this>"
 MAX_ITEM = 64 * 1024  # an item's text turned into a tree; past it only the start of its first line
 TODO_DEPTH = 12  # how deep todo items are looked for under other items (MD_DEPTH is how deep they render)
 MAX_ROUND_LINKS = 5  # decisions rounds one todo item's text may name for its Open round link
@@ -133,16 +134,22 @@ def parse_todos(text):
     marked open item, itself first, that has a ref, else of the first marked one, or None; steps is [done, all] of
     the items under it. target is the ref a message or Later goes to: that marked item's, else its own when open,
     else the first open one's under it. refs are the refs of the chain's open items, waits those of its marked ones. rounds are
-    the decisions rounds its text names, as "<topic folder>/round-NN.json"."""
+    the decisions rounds its text names, as "<topic folder>/round-NN.json". At most MAX_TODOS rows, in file order."""
+    return _chains(text)[0]
+
+
+def _chains(text):
+    """(parse_todos' rows, whether a row past MAX_TODOS was left out). Looking for that row reads past the limit
+    through done items, which costs no more than a file of done items does anyway."""
     lines = [_leading_tabs(x) for x in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
     out, left = [], [MAX_TODO]
     for first, rest, is_open in _task_items(lines):
-        if len(out) >= MAX_TODOS:
-            break
         chain = {"steps": [0, 0], "refs": [], "marks": []}
         _steps(rest, 1, chain)
         if not is_open and chain["steps"][0] == chain["steps"][1]:
             continue  # done, with nothing open under it
+        if len(out) >= MAX_TODOS:
+            return out, True
         w = _marker(first) if is_open else None
         t = _todo(first, rest, w, left)
         own = [t["ref"]] if is_open and t["ref"] else []
@@ -159,7 +166,7 @@ def parse_todos(text):
                  steps=chain["steps"], refs=own + chain["refs"], waits=waits, rounds=rounds,
                  target=(waits + own + chain["refs"] + [None])[0])
         out.append(t)
-    return out
+    return out, False
 
 
 def todo_file(root):
@@ -209,7 +216,8 @@ def read_todo_file(path):
         return [], "cannot be read (%s)" % (e.strerror or type(e).__name__)
     if len(data) > MAX_TODO:
         return [], "larger than %d KiB" % (MAX_TODO >> 10)
-    return parse_todos(data.decode("utf-8-sig", "replace")), None
+    todos, cut = _chains(data.decode("utf-8-sig", "replace"))
+    return todos, TODO_CUT if cut else None
 
 
 # ---- The inbox: one page for the open rounds of every run and the todo items of every project ----

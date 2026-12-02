@@ -388,6 +388,20 @@ class TodoReader(unittest.TestCase):
             (root / "_bmad-output" / "todo.md").write_text("- [ ] x\n", encoding="utf-8")
             self.assertEqual(signoff.todo_file(root), root / "_bmad-output" / "todo.md")
 
+    def test_past_the_row_limit_the_file_says_so(self):
+        many = "".join("- [ ] item %d\n" % k for k in range(signoff.MAX_TODOS))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "TODO.md"
+            for tail, cut in (("".join("- [ ] more %d\n" % k for k in range(10)) + "- [ ] (waiting on you: w) x\n",
+                               True),
+                              ("- [x] d\n", False),  # a done chain past the limit is no row: nothing is cut
+                              ("- [x] d\n  - [ ] open step\n", True)):
+                with self.subTest(tail=tail):
+                    path.write_text(many + tail, encoding="utf-8")
+                    todos, error = signoff.read_todo_file(path)
+                    self.assertEqual((len(todos), error), (signoff.MAX_TODOS, signoff.TODO_CUT if cut else None))
+        self.assertEqual(signoff.TODO_CUT, "past its first 300 open items")
+
     def test_a_todo_file_out_of_bounds_is_not_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1173,6 +1187,12 @@ class InboxChains(InboxTest):
         for w in rows:  # what the page offers is what the server takes
             status = self.send(page, {"kind": "later", "project": self.pid, "ref": w["ref"]})[0].status
             self.assertEqual(status, 200 if w["park"] else 409, w)
+
+    def test_a_cut_todo_file_says_so_beside_its_rows(self):
+        (self.root / "TODO.md").write_text("".join("- [ ] item %d\n" % k for k in range(301)), encoding="utf-8")
+        self.start()
+        project = self.view(self.open()[1])[0]["projects"][0]
+        self.assertEqual((project["error"], len(project["todos"])), ("past its first 300 open items", 300))
 
     def test_requests_on_any_step_show_on_the_chain_and_a_step_takes_messages(self):
         folder = self.home / "requests" / self.pid

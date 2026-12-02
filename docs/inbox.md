@@ -91,7 +91,8 @@ agent marks one as waiting on you right after the checkbox, in English:
 ```
 
 The text in the marker may hold one pair of parentheses, as in `(waiting on you: approve PR (#12))`. A task line
-inside a fenced code block is never an item, also in a block indented under a list.
+inside a fenced code block is never an item, also in a block indented under a list. The inbox shows a file's first
+300 open items, and says so under the project when there are more.
 
 To keep the list in another file, add a `todo` key to the project's file in the Signoff home, a path relative to
 the project's root. The hooks write that file once and never again, so the key stays. To find the file, run this in
