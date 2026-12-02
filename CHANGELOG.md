@@ -4,20 +4,21 @@
 
 **Upgrading from 0.5.0**
 
-- Update: run `claude plugin update signoff@signoff`, then `/reload-plugins`, and restart each Claude Code session that was open during the update. Then restart a running inbox with `signoff inbox stop` and open it again. An inbox keeps running through an update, and the old one runs the old code.
-- With the macOS app, quit the app before you stop the inbox, run `brew upgrade --cask signoff`, start a new Claude Code session, then open the app. This release changes the app's window and menu.
-- Rounds and answers files from 0.5.0 still load, because the file formats only grew.
+- Update: run `claude plugin update signoff@signoff`, then `/reload-plugins`, and restart each Claude Code session that was open during the update.
+- Then restart a running inbox. If you use the macOS app, quit it first. Then run `signoff inbox stop` and open the inbox again. An inbox keeps running through an update, and the old one runs the old code.
+- With the macOS app, run `brew upgrade --cask signoff` once the inbox is stopped. Then start a new Claude Code session and open the app. This release changes the app's window and menu, and turns off a link preview that could open a page link in your browser.
+- Rounds and answers files from 0.5.0 still load, because the file formats did not change.
 
 **All changes**
 
-- **A `.md` attachment shows rendered:** a `.md` file attached to an item now shows as headings, lists, quotes, tables, links and code blocks. HTML in it stays text. A **Rendered | Lines** switch shows the file as text instead. Line notes are made in Lines only, and a file that has a note opens in Lines. A file past what the page renders shows as lines, and the box says so.
-- **Zoom:** a **Zoom** button beside Rendered opens the file at its full length in a reader over the page. It has three widths (**Narrow**, **Wide**, **Full**) and six text sizes, set with **Smaller text** and **Larger text**. Esc, **Close** or a click outside closes it. Nothing is kept. On a phone the reader fills the screen. The Hungarian labels are Nagyítás, Renderelt and Sorok.
-- **Plan review tells the agent more:** after you approve a plan, the message to the agent says whether your comment, line notes or other text hold anything. If they do, it asks the agent to follow them while it builds. After you ask for changes, the agent puts an unclear note's question into the revised plan, not into the terminal. The mod reads only whether there are notes, never their text.
-- **The macOS app:** the window is at least 800 by 500 points, so the page keeps its desktop layout. Tab reaches links and buttons. The app has its own menu with no Help menu, and Window > Signoff (Cmd+0) brings the window back. About Signoff shows the version. A Force Click on a link no longer opens a link preview.
-- **The todo reader:** a `(waiting on you: ...)` marker can now hold one level of parentheses. A task line inside an indented code block is code, not a task. When a todo file has more than 300 open items, the project says so. A fence closer indented less than its opener now closes the fence.
+- **A `.md` attachment shows rendered:** a `.md` file attached to an item now shows as headings, lists, quotes, tables, links and code blocks. HTML in it stays text. A **Rendered / Lines** switch shows the file as text instead. Line notes are made in Lines only, and a file that has a note opens in Lines. A file past what the page renders shows as lines, and the box says so.
+- **Zoom:** a **Zoom** button beside Rendered opens the file at its full length in a reader over the page. It has three widths (**Narrow**, **Wide**, **Full**) and six text sizes, set with **A−** and **A+**. Esc, **Close** or a click outside closes it. Nothing is kept. On a phone the reader fills the screen. The Hungarian labels are Nagyítás, Renderelt and Sorok.
+- **Plan review tells the agent more:** after you approve a plan, the message to the agent says whether your comment, line notes or text under **Anything else** hold anything. If they do, the message asks the agent to follow them while it builds. After you ask for changes, the message asks the agent to put any question about an unclear note into the revised plan, not into the terminal. The mod reads only whether there are notes, never their text.
+- **The macOS app:** the window is at least 800 by 500 points, so the page keeps its desktop layout. Tab reaches links and buttons. The app has its own menu with no Help menu, and Window > Signoff (Cmd+0) brings the window back. View > Actual Size now has no shortcut. About Signoff shows the version. A Force Click on a link no longer opens a link preview.
+- **The todo reader:** a `(waiting on you: ...)` marker can now hold one level of parentheses. A task line inside a fenced code block indented under a list item is code, not a task. When a todo file has more than 300 rows, the inbox says so under the project. A fence closer indented less than its opener now closes the fence.
 - **One channel for a task that waits on you:** the `signoff` skill tells the agent that a task on a Signoff round never also gets a todo marker. It also tells the agent to look up facts itself and to put an item that needs another answer in a later round.
-- **Fixes:** a Hungarian round's Markdown copy has its own labels. A read-only round with nothing to answer no longer says answers were sent on Ctrl+Enter. A run now ends when the browser drops the connection during Done. A forked Claude Code session shows in the inbox at its start.
-- **Under the hood:** `signoff.py` is split into six files, so the hook loads less code. CI runs the app's tests and build, and a daily run covers Claude Code's latest channel. The release script refuses a tag that is already out.
+- **Fixes:** a read-only round with nothing to answer no longer says answers were sent on Ctrl+Enter. A run now ends when the browser drops the connection during Done. The inbox now notes a forked Claude Code session at its start, not at its first prompt.
+- **Under the hood:** `signoff.py` is split into six files, so the hook loads less code. CI runs the app's tests and build, and a daily run covers Claude Code's latest channel. The release script refuses a version whose tag is already out on another commit.
 
 ## 0.5.0
 

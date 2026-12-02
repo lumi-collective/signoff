@@ -90,7 +90,7 @@ agent marks one as waiting on you right after the checkbox, in English:
   ```
 ```
 
-The text in the marker may hold parentheses, one level deep, as in `(waiting on you: approve PR (#12))`. A task line
+The text in the marker can hold parentheses, one level deep, as in `(waiting on you: approve PR (#12))`. A task line
 inside a fenced code block is not read as an item, also in a block indented under a list. A block left open there
 ends at the first line indented less than its fence. The inbox shows a file's first 300 rows (an item and the items
 under it are one row), and says so under the project when there are more.
@@ -221,16 +221,16 @@ for that setup, build the app with the fixed launcher. A plugin update moves the
 moves the link; restart the app to follow it. Before that first session, the app says to start a Claude Code
 session with the plugin installed from its marketplace once. It starts the inbox when none runs, asks it for a start
 link and opens that in its window; the inbox's links to other sites open in your browser, and a board's open
-nothing. The window is at least 800 by 500 points, so the page keeps its desktop layout (it turns into the phone
-layout at 760 pixels and below); View > Zoom In can still bring that layout back, as in a browser. Tab stops on the
+nothing. The window is at least 800 by 500 points, so the page keeps its desktop layout. The page turns into its
+phone layout at 760 pixels and below, and View > Zoom In can still bring that layout back, as in a browser. Tab stops on the
 page's links and buttons too (a round's row, Park, Back), as in Chrome. Close the window
 and the app stays,
 with its badge; click its Dock icon or its menu bar icon, or choose Window > Signoff (Cmd+0), to bring the window
-back with a fresh link. Cmd+0 is the shortcut the menu shows on a US layout. On some layouts macOS moves the
-shortcut to the key in the US "0" position, and the menu shows that key: on a Hungarian layout it is Cmd+Ö, and the
+back with a fresh link. Cmd+0 is the shortcut the menu shows on a US layout. On some layouts, macOS moves the
+shortcut to the key in the US "0" position, and the menu shows that key. On a Hungarian layout it is Cmd+Ö, and the
 Hungarian "0" key does nothing. The app's menu has Signoff (About Signoff with the version, Hide, Quit), File (Close,
-Cmd+W), Edit, View (Reload, zoom, full screen; Actual Size has no shortcut, as Cmd+0 is Window > Signoff's) and
-Window; there is no Help menu. A right click
+Cmd+W), Edit, View (Reload, zoom, full screen) and Window. There is no Help menu. Actual Size has no shortcut,
+because Cmd+0 belongs to Window > Signoff. A right click
 on the menu bar icon offers Open Signoff and Quit Signoff. With many menu bar icons,
 macOS may tuck it away with the others it hides. Quitting the app leaves the inbox running (`signoff inbox
 stop` ends it). macOS asks once whether the app may send notifications. A notification says only how many wait,

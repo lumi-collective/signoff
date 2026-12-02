@@ -87,7 +87,7 @@ Use Claude Code from the stable channel or newer.
 
 | System | Status |
 |---|---|
-| macOS | Tested by hand in the terminal, the desktop app and the VS Code extension. The inbox and the plan review work here. |
+| macOS | Tested by hand in the terminal. In the desktop app and the VS Code extension, the mod's line, panel and status line were tried, and one plan approval. The inbox and the plan review work in the terminal. |
 | Linux | The test suite and a headless browser check run in CI. It was not tried in a real Claude Code session yet. |
 | Windows | Rounds work, and one was tried in a real Claude Code session. The inbox does not run there yet. |
 | claude.ai on the web, mobile and Cowork | Not supported, because the plugin does not install there. |
@@ -257,7 +257,7 @@ All of them, with the plan review's: [docs/limits.md](docs/limits.md).
 - [What runs, and the security model](docs/security.md): processes, files written, and the rules in full.
 - [Troubleshooting](docs/troubleshooting.md): messages and what to do about them.
 - [Limits](docs/limits.md): sizes and what Signoff does not do.
-- [Development and customizing](docs/development.md): tests, how the media is made, forking it with Claude.
+- [Development and customizing](docs/development.md): tests, how the media is made, forking it with Claude, and where Signoff was tried.
 
 ## Contributing, security, changes
 
