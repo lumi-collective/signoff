@@ -17,7 +17,14 @@ func TestPolicyTurnsLinkPreviewOff(t *testing.T) {
 	}
 	_, body, ok := strings.Cut(string(src), "static void decidePolicy(")
 	body, _, _ = strings.Cut(body, "\n}\n")
-	if !ok || !strings.Contains(body, "webView.allowsLinkPreview = NO;") {
+	// A line by line look, so a commented-out line does not pass.
+	found := false
+	for _, line := range strings.Split(body, "\n") {
+		if strings.TrimSpace(line) == "webView.allowsLinkPreview = NO;" {
+			found = true
+		}
+	}
+	if !ok || !found {
 		t.Error("decidePolicy does not set allowsLinkPreview to NO")
 	}
 }
