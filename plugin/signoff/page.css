@@ -90,6 +90,7 @@ dialog h2{font-size:17px;margin:0 0 10px}
 #reader-body .ic,#reader-body .md-warn,#reader-body .md-bar button{font-size:.74em}
 #reader-body .md-code pre{font-size:.76em}
 #reader-body .md-table table{font-size:.8em}
+#reader-body .md-table .ic{font-size:.92em}  /* inside the table's .8em, so it stays the box's size */
 #reader-body .md-alert-title{font-size:.68em}
 @media (max-width:760px){
   #reader,#reader[data-width]{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;border:0;border-radius:0}

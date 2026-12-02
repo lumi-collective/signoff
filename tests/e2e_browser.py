@@ -1541,7 +1541,7 @@ def run_markdown(work):
 
 
 READER_MD = ("# Field notes on a garden shed\n\nOil the hinge with `oil --light` first.\n\n```sh\noil --light hinge\n```\n\n"
-             "| Part | Cost |\n| --- | --- |\n| Roof | 40 |\n\n") + "".join(
+             "| Part | Cost |\n| --- | --- |\n| Roof | `40` |\n\n") + "".join(
     "## Part %d\n\nParagraph %d: the roof, the door and the path to the shed.\n\n" % (i, i) for i in range(1, 21))
 
 READER = """(function () {
@@ -1552,6 +1552,8 @@ READER = """(function () {
     title: document.getElementById('reader-title').textContent, heads: md ? md.querySelectorAll('[role=heading]').length : 0,
     level: md && md.querySelector('[role=heading]') ? md.querySelector('[role=heading]').getAttribute('aria-level') : null,
     sizes: [px('code.ic'), px('.md-code pre'), px('.md-table td')], active: document.activeElement.id,
+    cellCode: px('.md-table .ic'), boxCellCode: (function () {
+      var e = document.querySelector('details.attach .att-md .md-table .ic'); return e ? parseFloat(getComputedStyle(e).fontSize) : null; })(),
     picker: document.getElementById('appearance').open,
     text: md ? md.textContent : '', size: p ? getComputedStyle(p).fontSize : null, widths: w.checkVisibility(),
     larger: document.getElementById('reader-larger').disabled, smaller: document.getElementById('reader-smaller').disabled,
@@ -1603,6 +1605,8 @@ def run_reader(work):
         check(r["open"] and r["width"] == "wide" and r["title"] == "Field notes" and r["heads"] == 21 and r["level"] == "3"
               and "Paragraph 20:" in r["text"] and r["size"] == "17px" and r["widths"] and not r["larger"]
               and not r["smaller"] and all(r["sizes"]), "Zoom should open the whole file, Wide at 17 px: %r" % r)
+        check(r["cellCode"] and r["boxCellCode"] and abs(r["cellCode"] - r["boxCellCode"]) < 0.6,
+              "at 17 px, code in a table cell should be as large as in the box: %r, box %r" % (r["cellCode"], r["boxCellCode"]))
         wide, small = r["w"], r["sizes"]
         browser.click("#reader-widths button[data-width=full]")
         r = browser.js(READER)
