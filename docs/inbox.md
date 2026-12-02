@@ -226,9 +226,9 @@ layout at 760 pixels and below); View > Zoom In can still bring that layout back
 page's links and buttons too (a round's row, Park, Back), as in Chrome. Close the window
 and the app stays,
 with its badge; click its Dock icon or its menu bar icon, or choose Window > Signoff (Cmd+0), to bring the window
-back with a fresh link. Cmd+0 is the shortcut the menu shows on a US layout. On another layout the shortcut is
-the key in the US "0" position, and the menu shows that key: on a Hungarian layout it is Cmd+Ö, and the Hungarian
-"0" key does nothing. The app's menu has Signoff (About Signoff with the version, Hide, Quit), File (Close,
+back with a fresh link. Cmd+0 is the shortcut the menu shows on a US layout. On some layouts macOS moves the
+shortcut to the key in the US "0" position, and the menu shows that key: on a Hungarian layout it is Cmd+Ö, and the
+Hungarian "0" key does nothing. The app's menu has Signoff (About Signoff with the version, Hide, Quit), File (Close,
 Cmd+W), Edit, View (Reload, zoom, full screen; Actual Size has no shortcut, as Cmd+0 is Window > Signoff's) and
 Window; there is no Help menu. A right click
 on the menu bar icon offers Open Signoff and Quit Signoff. With many menu bar icons,
