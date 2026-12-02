@@ -249,6 +249,7 @@
         zoom = el('button', 'zoom', L.reader);
         zoom.type = 'button';
         zoom.setAttribute('aria-haspopup', 'dialog');
+        zoom.setAttribute('aria-label', L.reader + ': ' + (att.caption || att.src));  // one per file
         zoom.hidden = attState[ri][ak];
         zoom.addEventListener('click', function () { openReader(att, zoom); });
         bar.append(seg, zoom);
@@ -1237,10 +1238,9 @@
     rdLarger.disabled = i === RD_SIZES.length - 1;
   }
   function openReader(att, from) {
-    if (reader.open || help.open || picker.open) return;
     rdOpener = from;
     byId('reader-title').textContent = att.caption || att.src;
-    rdBody.append(blocks(att.blocks, el('div', 'md reader-md'), 3));
+    rdBody.append(blocks(att.blocks, el('div', 'md reader-md'), 2));  // the reader's title is an h2
     rdWidth('wide');
     rdFont(2);
     reader.showModal();
@@ -1250,15 +1250,18 @@
     var b = e.target.closest('button');
     if (b) rdWidth(b.dataset.width);
   });
-  rdSmaller.addEventListener('click', function () { if (rdSize > 0) rdFont(rdSize - 1); });
-  rdLarger.addEventListener('click', function () { if (rdSize < RD_SIZES.length - 1) rdFont(rdSize + 1); });
+  // A button that disables itself at the last step would drop the focus onto the dialog: it goes to the other one.
+  rdSmaller.addEventListener('click', function () { rdFont(rdSize - 1); if (rdSmaller.disabled) rdLarger.focus(); });
+  rdLarger.addEventListener('click', function () { rdFont(rdSize + 1); if (rdLarger.disabled) rdSmaller.focus(); });
   byId('reader-close').addEventListener('click', function () { reader.close(); });
-  reader.addEventListener('click', function (e) {  // a click outside the reader lands on its backdrop
+  function rdOutside(e) {  // on the backdrop: the dialog is the target, the point outside its box
     var r = reader.getBoundingClientRect();
-    if (e.target === reader && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) {
-      reader.close();
-    }
-  });
+    return e.target === reader && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+  }
+  // Only a press and a release both outside close it: a selection dragged out of the text ends on the backdrop too.
+  var rdDownOut = false;
+  reader.addEventListener('pointerdown', function (e) { rdDownOut = rdOutside(e); });
+  reader.addEventListener('click', function (e) { if (rdDownOut && rdOutside(e)) reader.close(); });
   reader.addEventListener('close', function () {
     rdBody.replaceChildren();
     if (rdOpener && rdOpener.isConnected) rdOpener.focus();
