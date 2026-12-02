@@ -19,7 +19,8 @@ To open it for the user, run `python3 -I "${CLAUDE_PLUGIN_ROOT}/signoff/signoff.
 The inbox lists each project's open todo items. It reads the first of `_bmad-output/todo.md`, `TODO.md` and
 `todo.md` in the project. If the project's file under `projects/` in the `signoff inbox home` folder has a `todo`
 key, it reads that file alone, so write the items there. When an item needs the user (a command to run, a click in a GUI), mark it right after
-its checkbox, in English: `- [ ] (waiting on you: <what, in a few words>) <the item>`. Mark only an item that
+its checkbox, in English: `- [ ] (waiting on you: <what, in a few words>) <the item>`. Never mark a task that is
+also on a Signoff round: one task, one row. Mark only an item that
 blocks the next step now; anything the user can do later stays unmarked. An item and the items indented under it
 are one row in the inbox, a chain: put the steps of one piece of work under one item, without markers, and give
 the chain one marker, on that top item. Put each command in its own

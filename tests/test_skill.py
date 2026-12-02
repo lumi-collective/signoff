@@ -30,6 +30,15 @@ class SkillTest(unittest.TestCase):
                       "the page.", skill)
         self.assertIn("The user's own instructions win", skill)
 
+    def test_a_task_goes_one_way(self):
+        # A task that waits on the user is one row: on a round, or a marked todo item when it is on no round.
+        skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("- A task on a round never also gets a todo marker. While the Signoff inbox is on, a task on no "
+                      "round (a command for after Done) gets one: the `signoff-inbox` skill says how.", skill)
+        inbox = ROOT / "plugin" / "skills" / "signoff-inbox" / "SKILL.md"
+        self.assertIn("Never mark a task that is also on a Signoff round: one task, one row.",
+                      " ".join(inbox.read_text(encoding="utf-8").split()))
+
     def test_the_skill_reads_no_removed_setting(self):
         for path in sorted(SKILL.glob("*.md")):
             text = path.read_text(encoding="utf-8")

@@ -20,7 +20,8 @@ prints the answers files' absolute paths. You run it in the background, so the e
 - Nothing at all when the answer is obvious: do the obvious step and say so. Look up each fact that a file, a
   command or the docs can give, instead of asking the user.
 - The user's own instructions win: if they would rather answer in chat, or set another threshold, follow that.
-- A todo item that waits on the user gets a marker while the Signoff inbox is on: the `signoff-inbox` skill says how.
+- A task on a round never also gets a todo marker. While the Signoff inbox is on, a task on no round (a command for
+  after Done) gets one: the `signoff-inbox` skill says how.
 
 ## 1. Write the round
 
