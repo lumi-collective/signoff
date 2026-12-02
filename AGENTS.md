@@ -358,7 +358,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   project on the list with fixed text for `file` and `error` (`TODO_KEY_FILE`, `TODO_KEY_ERROR`), never the
   value; a message or Later on that project gets 409. An
   open item is `- [ ] text` (`*` and `+` too) with its indented lines; one waiting on the user starts
-  `- [ ] (waiting on you: <what>) text`, exactly so (English only). A chain is one row: a top-level item that is
+  `- [ ] (waiting on you: <what>) text`, exactly so (English only; `<what>` may hold one level of parentheses).
+  A chain is one row: a top-level item that is
   open, or done with an open item under it, with every item under it (`TODO_DEPTH` deep) as its steps, never a row
   of their own; the row is in Waiting on you when the item or any open step is marked, and a round it names (at most
   `MAX_ROUND_LINKS`) that is open in a live run of the same project gets that run's page path (`run/<n>/`), never the

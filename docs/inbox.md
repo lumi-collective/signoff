@@ -90,6 +90,8 @@ agent marks one as waiting on you right after the checkbox, in English:
   ```
 ```
 
+The text in the marker may hold one pair of parentheses, as in `(waiting on you: approve PR (#12))`.
+
 To keep the list in another file, add a `todo` key to the project's file in the Signoff home, a path relative to
 the project's root. The hooks write that file once and never again, so the key stays. To find the file, run this in
 the project's folder. It takes the Signoff home: on macOS as below, on Linux `${XDG_STATE_HOME:-$HOME/.local/state}/signoff`;

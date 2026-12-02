@@ -144,6 +144,10 @@ class MarkdownTree(unittest.TestCase):
         self.assertNotIn('"wait"', json.dumps(off))
         self.assertEqual(texts(on), texts(off))
 
+    def test_a_marker_with_parentheses_marks_its_step(self):
+        tree = signoff.markdown_blocks("- [ ] Parent\n  - [ ] (waiting on you: approve (#12)) Merge\n")
+        self.assertTrue(tree[0]["items"][0]["c"][1]["items"][0].get("wait"))
+
 
 class Adversarial(unittest.TestCase):
     def test_a_full_size_hostile_file_parses_in_time(self):
@@ -152,7 +156,9 @@ class Adversarial(unittest.TestCase):
                       "|" + " " * 30000 + "x", "- [ ] " + "[" * 30000, "- [ ] " + "`" * 3 + "a" * 30000 + "`",
                       "```" + " " * 30000 + "`", "~" * 30000 + "`", "~~~" + "\t" * 30000 + "`",
                       "- [ ] x\n  ```" + " " * 30000 + "`", "- [ ] " + "a" * 30000 + " / round-01",
-                      "- [ ] " + "a/" * 15000 + "round-01"]
+                      "- [ ] " + "a/" * 15000 + "round-01", "- [ ] (waiting on you: " + "(" * 30000,
+                      "- [ ] (waiting on you: " + "a" * 30000, "- [ ] (waiting on you: " + "(a)" * 10000,
+                      "- [ ] p\n  - [ ] (waiting on you: " + "a" * 30000]
         text = "\n".join(line_kinds * 6)[:signoff.MAX_TODO]
         start = time.monotonic()
         signoff.parse_todos(text)
@@ -212,6 +218,13 @@ class TodoReader(unittest.TestCase):
             "- [ ] (waiting on you: a) b) c": ("a", "b) c"),
             "- [ ] (waiting on you: nincs)x": (None, "(waiting on you: nincs)x"),
             "- [ ] (rád vár: magyar) x": (None, "(rád vár: magyar) x"),
+            # <what> may hold one level of parentheses; else it ends at its first ")", as before.
+            "- [ ] (waiting on you: approve the PR (#12)) Merge the branch":
+                ("approve the PR (#12)", "Merge the branch"),
+            "- [ ] (waiting on you: run f() now) Deploy": ("run f() now", "Deploy"),
+            "- [ ] (waiting on you: (sudo)) t": ("(sudo)", "t"),
+            "- [ ] (waiting on you: see (a) Deploy": ("see (a", "Deploy"),
+            "- [ ] (waiting on you: x ((y)) z) t": (None, "(waiting on you: x ((y)) z) t"),
         }
         for line, (hint, title) in cases.items():
             with self.subTest(line=line):
@@ -219,6 +232,8 @@ class TodoReader(unittest.TestCase):
                 self.assertEqual(len(got), 1)
                 self.assertEqual((got[0]["waiting"], texts(got[0]["title"])), (hint, title))
         self.assertEqual(self.todos("- [x] (waiting on you: done already) x\n- [X] y\n- not a task\n"), [])
+        merge = self.todos("- [ ] (waiting on you: approve the PR (#12)) Merge the branch")[0]
+        self.assertEqual((merge["ref"], merge["waits"]), ("Merge the branch", ["Merge the branch"]))
 
     def test_items_their_bodies_and_nesting(self):
         text = "\n".join([

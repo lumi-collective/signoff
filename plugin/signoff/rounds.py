@@ -951,7 +951,10 @@ _AUTOLINK = re.compile(r"<([^\s<>]+)>")
 # Only http(s) becomes a link: javascript:, data:, file: and relative paths stay text.
 _SAFE_HREF = re.compile(r"^https?://[^\s\x00-\x1f\x7f]+$", re.I)
 _PUNCT = frozenset("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~")
-_WAITING = re.compile(r"^\(waiting on you: ([^)\n]+)\)(?= |$)")
+# <what> may hold one level of parentheses ("approve PR (#12)"); else it ends at its first ")", as before. Linear:
+# the balanced branch's two parts start with different characters and its inner run holds no parenthesis, and the
+# flat branch is tried once, after it.
+_WAITING = re.compile(r"^\(waiting on you: ((?:[^()\n]|\([^()\n]*\))+|[^)\n]+)\)(?= |$)")
 MD_DEPTH = 6  # nested quotes and lists; past it the rest is text (each level adds nodes for the same few bytes)
 MAX_COLUMNS = 64  # a table's columns
 
