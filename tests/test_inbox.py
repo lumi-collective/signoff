@@ -244,6 +244,11 @@ class TodoReader(unittest.TestCase):
             "- note\n    ```\n    - [ ] (waiting on you: fake) x\n    ```\n- [ ] real\n": [(None, "real", [0, 0])],
             # Left open, it ends at the first line indented less than it.
             "- note\n    ```\n    - [ ] fake\n- [ ] (waiting on you: w) real\n": [("w", "real", [0, 0])],
+            # Closed at its own indent, the item after it at that indent is read.
+            "- note\n    ```\n    - [ ] fake\n    ```\n    - [ ] real nested\n": [(None, "real nested", [0, 0])],
+            # A closer indented less than its opener still closes it, and opens no fence of its own.
+            "- a\n  - b\n      ```\n      code\n    ```\n    - [ ] c\n- [ ] d\n": [(None, "c", [0, 0]), (None, "d", [0, 0])],
+            "- note\n    ```\n    x\n  ```\n- [ ] real\n": [(None, "real", [0, 0])],
             # The same among a chain's steps.
             "- [ ] Parent\n  - note\n      ```\n      - [ ] (waiting on you: fake) x\n      ```\n":
                 [(None, "Parent", [0, 0])],

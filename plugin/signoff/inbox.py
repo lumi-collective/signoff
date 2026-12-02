@@ -79,6 +79,10 @@ def _task_items(lines):
         lead = _indent(line)
         if fence:
             if line.strip() and lead < at:
+                if fence.match(line[lead:]):  # a closer indented less than its opener still closes it
+                    fence = None
+                    i += 1
+                    continue
                 fence = None  # the block that held it ended: this line is read below
             else:
                 if fence.match(line[at:]):
@@ -204,7 +208,8 @@ def project_todo(p):
 
 
 def read_todo_file(path):
-    """(todos, error): the open items of a todo file, or none and why it was not read. Bounded and non-blocking
+    """(todos, error): the open items of a todo file, or none and why it was not read; past MAX_TODOS rows, the
+    first rows and TODO_CUT. Bounded and non-blocking
     like every other file Signoff reads; a byte that is not UTF-8 shows as a replacement character."""
     try:
         fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0))
