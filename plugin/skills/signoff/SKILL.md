@@ -17,7 +17,8 @@ prints the answers files' absolute paths. You run it in the background, so the e
   mobile session where no browser page can open; and a batch of at most 4 short questions, each text only (no
   picture, board, attachment or marks) and not `sensitive`, with 2 to 4 options. A bigger batch, or one with a
   picture, goes whole on the page.
-- Nothing at all when the answer is obvious: do the obvious step and say so.
+- Nothing at all when the answer is obvious: do the obvious step and say so. Look up each fact that a file, a
+  command or the docs can give, instead of asking the user.
 - The user's own instructions win: if they would rather answer in chat, or set another threshold, follow that.
 - A todo item that waits on the user gets a marker while the Signoff inbox is on: the `signoff-inbox` skill says how.
 
@@ -37,7 +38,7 @@ How to batch:
   most 3 open rounds per run, about 12 items each.
 - To act on a round before the others are answered, run each alone, all at once in the background:
   `signoff <folder>/round-NN.json`. Each wakes you at its own Done.
-- A round that depends on another's answers is a new run after that one finished (next number).
+- An item or round that needs other answers first goes in a new round, run once those are in (next number).
   While other rounds of the folder are open, run it alone: a folder run takes them in. A folder run shows
   done rounds read only.
 - Never edit a round that is done (its answers file says `done: true`); ask again in a new round.
