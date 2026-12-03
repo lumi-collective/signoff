@@ -23,12 +23,11 @@ Instructions for coding agents working on Signoff. The README says what it does 
   that keeps `hook.sh` out of Python is in the hooks rule.
 - `plugin/hooks/register.tsx`: the plugin's mod, the hooks module `hooks.json` names under `modules`: the band
   (`Signoff: N waiting`, Open, Hide), the toast, the status line entry, the hand-over of the inbox's requests, the plan
-  review, the panel (the `signoff` pane) and the answer to `/signoff:open` (`plugin/commands/open.md`: a mod cannot
-  register a name with a colon, so the file declares it and the mod's `command.run` hook answers it). Its session
-  values are declared in `plugin/types/index.d.ts`; the `hint` option (`band`, `status`, `off`) and `plan` (`inbox`,
-  `off`; default `off`) list the values the mod accepts. Its test, `tests/register.test.tsx`, stays out of
-  `plugin/`: `tests/mod_test.py` copies `plugin/` into a temporary folder, puts the test in its `hooks/` and runs
-  `claude plugin test` there. It runs in CI on Claude Code's stable and latest channels.
+  review, the panel (the `signoff` pane) and the answer to `/signoff:open` (declared by `plugin/commands/open.md`). Its
+  session values are declared in `plugin/types/index.d.ts`; the `hint` option (`band`, `status`, `off`) and `plan`
+  (`inbox`, `off`; default `off`) list the values the mod accepts. Its test, `tests/register.test.tsx`, stays out of
+  `plugin/`: `tests/mod_test.py` runs it with a copy of `plugin/`. It runs in CI on Claude Code's stable and latest
+  channels.
 - `plugin/commands/demo.md`: `/signoff:demo`, typed only (`disable-model-invocation: true`); its body asks the model
   to write one synthetic round in a `mktemp -d` folder, run Signoff on it, and give the user the `rm -r` command
   without running it.
@@ -114,9 +113,8 @@ Instructions for coding agents working on Signoff. The README says what it does 
   source tarball; no prebuilt app is shipped. The app runs the plugin's command: fixed at build time
   (`SIGNOFF_LAUNCHER`, default this checkout's `plugin/bin/signoff`), or with `link` what the home's `launcher` link
   points to. It starts `signoff inbox serve` when no inbox holds `inbox.lock`, takes a start link from the control
-  socket, and shows the count of `state.json` as a Dock badge, a menu bar item (`tray.go`) and a notification when it
-  rises. Closing the window hides it; a Dock click, or Window > Signoff in the app's menu (`menu.go`), loads a fresh
-  start link. macOS only; notifications work only when
+  socket, and shows the count of `state.json` as a Dock badge, a menu bar item and a notification when it
+  rises. Closing the window hides it. macOS only; notifications work only when
   the app runs from an Applications folder, the badge from anywhere. The icon is `app/icon/Signoff.icns`, made from
   `icon/icon.svg` by `icon/build-icon.sh icns`, and `icon/menubar.png` from `icon/menubar.svg` by
   `icon/build-icon.sh menubar`; run the one whose SVG changed, by hand. The page's header and sidebar mark is a CSS
@@ -145,7 +143,8 @@ To run the contract suite alone against another command:
 They must also pass on Python 3.9. Write the failing test first, then the fix. Do not weaken a test to make
 it pass.
 
-After a change to `app/` (macOS, Go 1.26 or newer), also:
+After a change to `app/`, or to the page's 760 px rules (`main_test.go::TestWindowKeepsTheDesktopLayout` counts them)
+(macOS, Go 1.26 or newer), also:
 
 ```
 cd app && go vet ./... && go test -count=1 ./...
@@ -266,29 +265,22 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   once. Tests: `test_inbox.py::InboxParked`, `test_contract_http.py::InboxPastAndParked`.
 - **The mod costs a session nothing and shows no link.** It runs in every interactive session of everyone who
   installs the plugin, so it starts no process to look (the one it starts for a request it found new is the
-  mod's hand-over rule's, and `signoff plan` is the plan review's, below): every `EVERY` (5) seconds it checks `inbox.lock` in the
+  mod's hand-over rule's, and `signoff plan` is the plan review's, below): it checks `inbox.lock` in the
   homes `hook.sh` mirrors (or `SIGNOFF_INBOX_HOME`; no test keeps this copy in step, and a wrong one only keeps
   the band empty) through `$.fs`, and only once one is there it runs
-  `${$.plugin.root}/bin/signoff inbox home`, once per load of the mod (again only when an interrupt killed it; its
-  module state: a reload asks again).
+  `${$.plugin.root}/bin/signoff inbox home`, once per load of the mod.
   Then it reads, through `$.fs` only, `inbox.lock`'s
   time, `projects/*.json` (the session's project is the longest `root` holding the session's root: where it
   started, or where `/cd` or a worktree move took it, never a Bash `cd`) and `state.json` (`schema` 1, a whole
   `waiting` for its project id, files over 64 KiB skipped). Any failure shows nothing. It shows that number,
   fixed text and the panel's titles, nothing else; it writes no file; to the model it sends only the request lines
   (the mod's hand-over rule) and the plan review's fixed denies and messages, each message with the answers path
-  at most. It starts looking once per load, from `session.start` or the band's
-  first drawing (the desktop app and the VS Code extension send `session.start` with `isInteractive` false, tried
-  on 2026-11-15, so there the band starts it). With `claude -p` and on Windows (`OS`
-  is `Windows_NT`) it looks at nothing but for the plan review's state; with `hint` `off` it shows nothing and
-  looks only for requests (the mod's hand-over rule), but for the plan-review check at an `ExitPlanMode` call
-  and that review's toast. Open and `/signoff:open` (also with `hint` `off`) open the panel: one run of
+  at most. Open and `/signoff:open` (also with `hint` `off`) open the panel: one run of
   `signoff inbox rows <session root>` per opening, never on a look, whose stdout is read as JSON of that shape
   (anything else: the panel says no inbox answered). Each row runs `signoff inbox open` with its target (see the
   panel row rule), one at a time; the mod reads only its exit code, never its stdout or stderr (a start link may be
   there), and an error only by its name, and the command's line goes to a toast, not the conversation. Every title
-  is one line (no control, format or line-separator character, at most 200 characters, past 24 rows the rest goes
-  into `more`). A test gives `inbox open` and `inbox rows` a link on stderr and terminal escapes in the titles, and
+  is one line (no control, format or line-separator character). A test gives `inbox open` and `inbox rows` a link on stderr and terminal escapes in the titles, and
   checks every text the mod shows. Tests: `register.test.tsx` "the band shows the
   project count while the inbox lives", `register.test.tsx` "Open opens the panel: the rounds and their questions",
   `register.test.tsx` "a toast once per session, when the count rises from 0 for two looks".
@@ -301,11 +293,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   control, format or separator character (the answers path would be refused there), and the call is in the main loop
   and carries a plan (`e.plan`, not empty once `trimEnd()` cut it) of at most `MAX_ATTACHMENT` in UTF-8; else
   `next(e)`, also with a review open. It then denies with fixed text (no path), keeps `{topic, text, phase, wake}` in
-  `$.state` (`plan`), in review also `since`, `after` and `root`, the topic being `<local date>-plan-<those 8>`, and
-  starts `signoff plan` in that root, as every respawn does, with the plan on stdin and never in argv. A respawn,
-  a pass and a resumed answer are for this session's topic and root only. A resumed child's answer needs a round
-  above `after` and an answers file and `saved` not older than `since`; an older one is no answer, no failure and no
-  message, and the review starts once more without `--resume`.
+  `$.state` (`plan`), the topic being `<local date>-plan-<those 8>`, and
+  starts `signoff plan` in the session's root with the plan on stdin and never in argv.
   On exit 0 its stdout must be one line, an absolute path ending `/<topic>/round-NN.answers.json` with no control,
   format or separator character, at most 4096 characters; stderr is never kept. Of that file (at most 4 MiB, what
   `$.fs.read` takes) it uses only `done`, `saved`, the `plan` item's `choice` and `source`, and whether its
@@ -314,8 +303,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   text, what the user saw (else the unread message), and anything else is none (revise, another source, a file
   too large, not done or unreadable), which is no failure either. An `answer` request never moves the phase.
   It sends `$.prompt.submit` (never `asUser`) with fixed text that names Signoff as its sender and the user in the
-  third person, and that path only, as a JSON string: never the user's text or the plan's. One submit of this mod
-  is out at a time (queued prompts of one plugin merge, measured: see the comment in `register.tsx`), and a refused
+  third person, and that path only, as a JSON string: never the user's text or the plan's. A refused
   wake stays for the next main turn, with no timer and no other channel. An approval lets that exact text through
   once, in its root only: the state is made idle and the wake dropped before
   `await next(e)`, so two calls or a reload during the dialog get no second pass, and it passes only when that write
@@ -327,9 +315,6 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   it, and only when the hooks beneath it (mods below, the user's settings hooks) give no `decision` and no
   `block` of their own, which go back unchanged; anything else they return (a `preventContinuation`) stays beside
   the allow. Any other request, a later one and one with no window open get `next(e)`, Claude Code's own dialog.
-  A kept approval ends at a rejection in the dialog, at a prompt outside plan mode, and at a load with `plan` not
-  `inbox`. Any native success of a main-loop `ExitPlanMode` is the user's later word and ends the whole plan state;
-  a `/clear` and a `/resume` stop the child and forget the topic.
   Any other end (a non-zero exit, a signal, a failed start, another stdout) sends the fixed did-not-run message,
   ends the review, and takes no plan over for the rest of the load or until `inbox.json`'s `server_id` changes.
   It writes no file and shows no link. Other installed mods are trusted, as they can write `$.state` and rewrite the
@@ -344,8 +329,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   that cannot lock: one stderr line, best effort, as for a run; no test). It lets go at its
   next look after the run ended or died, unless the open rounds are orphan rounds (open rounds in a regular file of
   the user's own, with no outcome file), which stay (an orphan row has
-  `orphan: true`, its page says the run that asked has ended and the answer goes to the project's sessions, and
-  once every round of the group is done the inbox writes its answer request: see the request rule). Saves go
+  `orphan: true`, and once every round of the group is done the inbox writes its answer request: see the request rule). Saves go
   through `check_answers` and the run's own writer, so a waiter wakes on the answers file. One inbox per home: it
   holds `inbox.lock` while it lives, trying for about half a second first (no test). Tests:
   `test_inbox.py::InboxHeld+InboxOrphan+InboxLife`,
@@ -486,8 +470,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   write nothing; a missing or broken file, a value outside its list, or a relative home gives `system`,
   `catppuccin`, `comfortable` and `oldest`, value by value. The page sets `data-palette`, `data-mode` and (for compact)
   `data-density` from it before the rest of its script (the `#light`/`#dark` hash still wins, and with no
-  `data-palette` the page is Catppuccin, with no `data-mode` it follows `prefers-color-scheme`). The picker (the
-  brush button, Cmd+, or Ctrl+,) is a modal `dialog`; without `keep` it previews in that tab only and says so.
+  `data-palette` the page is Catppuccin, with no `data-mode` it follows `prefers-color-scheme`).
   Tests: `test_inbox.py::InboxPrefs`, `test_contract_http.py::Inbox`, `e2e_browser.py::main`.
 - **The inbox list is one screen** (sidebar, pane, drawer and bottom sheet, keys, Focus, the search). The rows on
   the page change only on a reload, which the page makes itself: the 5-second `state` poll keeps the tab title's
@@ -540,9 +523,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   waiter (a file system that cannot lock: a stderr line, no lock).
   While the inbox holds `inbox.lock`, a run is a waiter: no port, no browser, no idle timeout, no lock; it looks
   at its answers files once a second and exits as a run does. It reads its pictures and boards at start, as a
-  page run does, so a bad one is a load error (exit 1). It also checks once that the inbox took its rounds in: when
-  every open round's lock is free or absent and the inbox is still alive (an inbox an older Signoff started refuses
-  a round with a key it does not know, and locks nothing), it prints one stderr line saying to restart the inbox
+  page run does, so a bad one is a load error (exit 1). When the inbox did not take its rounds in (one an older Signoff
+  started refuses a round with a key it does not know), it prints one stderr line saying to restart the inbox
   and run the command again, and exits 1 with nothing on stdout.
   Every run and waiter writes `runs/<run>.json`
   (`schema, run, project, folder, rounds, mode, pid, started`; never a token or a link) at start and adds
@@ -594,19 +576,15 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   `waiting_at` while the session waits on the user). Never the prompt, the transcript path, a message, a tool's
   input or output, or a token. A compaction (SessionStart `source: compact`) leaves the state alone. The project id is `project_id()`,
   the same as in `runs/`. Readers skip `.tmp-*` files (a hook stopped at its timeout can leave one).
-  A wait: a Notification of type `permission_prompt` (Claude Code sends it 6 s after a permission prompt or an
-  AskUserQuestion still open; any other type writes nothing) adds `waiting` and `waiting_at`, keeping `state` and
-  `at`. The next UserPromptSubmit, Stop, StopFailure or SessionEnd writes the file without them; PostToolUse and
-  PostToolUseFailure write it without them, keeping `state` and `at`, and write nothing when there is no wait (they
-  run at every tool call). After a deny nothing comes, so the wait stays until the next prompt. `waiting.flag` in
+  A wait: a Notification of type `permission_prompt` (any other type writes nothing) adds `waiting` and
+  `waiting_at`, keeping `state` and `at`; a later event of the session writes the file without them. After a deny
+  nothing comes, so the wait stays until the next prompt. `waiting.flag` in
   the home (0600) holds one byte while some session may wait (a recent file with `waiting`, not `ended`, its pid
   alive or null) and is empty otherwise; it is replaced atomically, never removed, and never empty under a wait.
-  With the inbox off (no `inbox.lock` in either default home), `hook.sh` costs a session an `sh` start and two file
-  tests (four for `hook.sh start`), and starts no other process but the launcher link's `uname`. The live gate: for
-  the default homes (macOS's and the XDG one; none on Windows), `hook.sh` runs `inbox hook` at SessionStart while
-  `inbox.lock` is there, and at the other events only while it was touched within a minute (`find -mmin -1`),
-  tested after `waiting.flag` for `clear`. `inbox hook` itself has no such gate. Known limits of the hooks are in
-  `docs/limits.md`.
+  With the inbox off (no `inbox.lock` in either default home), `hook.sh` starts no Python and no other process but
+  the launcher link's `uname`. The live gate: `hook.sh` runs `inbox hook` at SessionStart while
+  `inbox.lock` is there, and at the other events only while it was touched within a minute. `inbox hook` itself has
+  no such gate. Known limits of the hooks are in `docs/limits.md`.
   The hand-over: at SessionStart (not a compaction), with the inbox on and no other live session of the project (a
   `sessions/` file no older than `SESSIONS_MAX_AGE`, not `ended`, its `pid` alive and not this Claude Code's), the
   hook prints the project's pending requests (no `<id>.done`), oldest first: one head line (`HANDOVER_HEAD`: tell
@@ -614,13 +592,12 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   `MAX_HANDOVER` request lines and `MAX_HANDOVER_TEXT` characters of them, then one line with how many more wait.
   Nothing else: no path, no token, no other
   project's request.
-  The launcher link: at a new session's SessionStart (source `startup`, `hook.sh start`; a resumed, cleared,
-  compacted or forked session may run an older plugin), on macOS with `/Applications/Signoff.app` or
+  The launcher link: at a new session's SessionStart, on macOS with `/Applications/Signoff.app` or
   `~/Applications/Signoff.app` a folder, `hook.sh` makes `<home>/launcher` a link to the plugin's own `bin/signoff`
-  (an absolute path), in `sh`, before the inbox-off exit, starting no Python. Never when a `.git` sits beside the
+  (an absolute path). Never when a `.git` sits beside the
   plugin folder (a plugin run from a git checkout keeps no link). The home is made 0700 when absent, and nothing
-  is written when it is a link or not the user's own folder; the link is replaced by a rename of a new
-  `.tmp-launcher-<pid>`. It prints nothing and fails silently, and does not turn the inbox on (`inbox.lock` does).
+  is written when it is a link or not the user's own folder. It prints nothing and does not turn the inbox on
+  (`inbox.lock` does).
   Tests: `test_hooks.py::Hook+LiveWaiting+HookFastPath+HookLauncher+HooksFile+HandOver+LauncherLink`.
 - **The Markdown copy escapes everything.** Agent and user text go through `md_text`; nothing in it may render
   as Markdown or HTML (GFM: no element, link, strikethrough or character reference), and a control (but tab),
@@ -646,11 +623,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   new window, clicked, goes to the default browser; a `127.0.0.1` URL never does (it may hold a page token), and
   anything else loads nothing. A link of the inbox's own for a new window opens in a window of the app. The badge
   and the count beside the menu bar item (the number and nothing else) come from `state.json`'s count only, read
-  only while an inbox holds `inbox.lock` (looked at as `inbox_alive()` does). A rise of that count triggers a
-  notification, unless the user's own Backs made it: the app leaves out as
-  much of the rise as `backs` rose by since its last trusted read (a `backs` lower than then, or none then, is an
-  inbox started anew and leaves out nothing; no `backs`, or one that is not a whole number from 0: every rise;
-  only `schema` and `waiting` can fail the file). Its text is the number and nothing else: no link, token
+  only while an inbox holds `inbox.lock`. A rise of that count triggers a
+  notification, less what `backs` rose by since its last trusted read (the user's own Backs). Its text is the number and nothing else: no link, token
   or path in its title, body or identifier (`waiting`), and no user info (no `Data`). It has no actions, and the
   app registers no category. Any response to a banner, also one to a banner a 0.3.0 or 0.4.0 app left in
   Notification Center, only opens the window (a hidden one gets a fresh start link): the app

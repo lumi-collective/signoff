@@ -93,8 +93,8 @@ class SkillTest(unittest.TestCase):
 
 AGENTS = ROOT / "AGENTS.md"
 # AGENTS.md is read whole by every session that works on Signoff. A rule it keeps in a sentence names the test that holds
-# it; the rest belongs in docs/. The ceiling is the size after the 0.6.0 diet and about 1 KB of room.
-MAX_AGENTS = 74500
+# it; the rest belongs in docs/. The ceiling is the size after the 0.6.1 cut and about 1 KB of room.
+MAX_AGENTS = 72500
 
 
 class AgentsMdTest(unittest.TestCase):
