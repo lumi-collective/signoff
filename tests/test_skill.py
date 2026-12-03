@@ -49,7 +49,9 @@ class SkillTest(unittest.TestCase):
                      "If Signoff fails to start or exits with a code other than 0, read [answers.md](answers.md) first.",
                      "In a repository other people share, or on a machine with no browser, read [setup.md](setup.md) "
                      "first.",
-                     "If the user asks about earlier rounds or what was decided before, read [past.md](past.md)."):
+                     "If the user asks about earlier rounds or what was decided before, read [past.md](past.md).",
+                     "Also when an item has `marks` or `lines`.",
+                     "Output says `no browser opened`: give the user that link. Over SSH, also the port to forward."):
             self.assertIn(line, skill)
         self.assertEqual(sorted(linked()), ["answers.md", "fields.md", "past.md", "setup.md", "withdraw.md"])
         self.assertNotIn("read it first", skill)
@@ -71,7 +73,8 @@ class SkillTest(unittest.TestCase):
     def test_exit_zero_is_handled_in_skill_md(self):
         skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
         for words in ("Exit code 0 means Done", "`_other`", "`_skip`", "A `source` of `recommended`", "`free_text`",
-                      "decision log", "`<round>.outcome.json`"):
+                      "decision log", "`<round>.outcome.json`",
+                      "record it as you would a fact told in chat. Not from a Private answer: its text stays with you."):
             self.assertIn(words, skill)
 
     def test_each_common_key_is_taught_once(self):
@@ -81,7 +84,7 @@ class SkillTest(unittest.TestCase):
         for key in COMMON:
             self.assertRegex(skill, r"`%s[`:]" % key)  # `tab` or `other: true`
             for line in fields:
-                self.assertFalse(line.startswith("- `%s`" % key), line)
+                self.assertNotRegex(line, r"^- `%s[`:]" % key)
 
     def test_files_beside_it_stay_small(self):
         for path in sorted(SKILL.glob("*.md")):

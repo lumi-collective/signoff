@@ -85,7 +85,7 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/signoff/signoff.py" "<folder>"
 - Windows: `py -3` for `python3`.
 - In a repository other people share, or on a machine with no browser, read [setup.md](setup.md) first.
 - Signoff opens the browser itself, with a link that works once. Output says `no browser opened`: give the user
-  that link.
+  that link. Over SSH, also the port to forward.
 - Only the main session runs it: a subagent's background command dies with it. A subagent may write the round
   files.
 - stderr says the inbox is open: no page opens. The questions wait in the user's Signoff inbox, with no idle
@@ -108,7 +108,8 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/signoff/signoff.py" "<folder>"
 Then:
 
 - Tell the user in a few lines what is decided and where they overruled you.
-- A new fact from a comment: record it as you would a fact told in chat.
+- A new fact from a comment: record it as you would a fact told in chat. Not from a Private answer: its text
+  stays with you.
 - Do the work, or add it to the task list as `<topic folder> / round-NN / <item id>`.
 - Each lasting decision goes to the project's decision log in your own words: decision, context, consequence.
 - Do not commit the answers files.
