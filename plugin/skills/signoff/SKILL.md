@@ -65,8 +65,8 @@ How to batch:
 - `other: true` adds Other with a text field, `skippable: true` adds Skip, and `comment` (on by default) adds a
   comment box. Offer Other when your options may not cover what the user wants, and Skip when not answering
   is a valid answer.
-- `context` is one line of at most 120 characters: which session asks, and on what. Never put a prompt, a
-  transcript, a secret or a path in it.
+- `context` (when several sessions or projects may ask at once) is one line of at most 120 characters: which
+  session asks, and on what. Never put a prompt, a transcript, a secret or a path in it.
 - `stakes` (`"low"`, `"medium"` or `"high"`) when the items differ in weight. `blocking: true` on the few items
   your next step waits on.
 - If you use any other key, read [fields.md](fields.md) first: `boxes`, boards, `marks`, `criteria`, `facts`,
@@ -112,7 +112,7 @@ Then:
   clarify.
 - A new fact from a comment: say back that you took it in, and record it as you would a fact told in chat. Not
   from a Private answer: its text stays with you.
-- Do the work, or add it to the task list as `<topic folder> / round-NN / <item id>`.
+- Do the work, or add it to the task list or tracker as `<topic folder> / round-NN / <item id>`.
 - Each lasting decision goes to the project's decision log in your own words: decision, context, consequence.
 - Do not commit the answers files.
 - Last, write `<round>.outcome.json` beside the round:

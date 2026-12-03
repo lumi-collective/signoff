@@ -75,7 +75,8 @@ class SkillTest(unittest.TestCase):
         for words in ("Exit code 0 means Done", "`_other`", "`_skip`", "A `source` of `recommended`", "`free_text`",
                       "decision log", "`<round>.outcome.json`",
                       "record it as you would a fact told in chat. Not from a Private answer: its text stays with you.",
-                      "what in the comments you need to clarify", "say back that you took it in", "`accept_all`"):
+                      "what in the comments you need to clarify", "say back that you took it in", "`accept_all`",
+                      "add it to the task list or tracker"):
             self.assertIn(words, skill)
 
     def test_each_common_key_is_taught_once(self):
@@ -86,6 +87,8 @@ class SkillTest(unittest.TestCase):
             self.assertRegex(skill, r"`%s[`:]" % key)  # `tab` or `other: true`
             for line in fields:
                 self.assertNotRegex(line, r"^- `%s[`:]" % key)
+        # A key moved here keeps its "when" condition, not only what it does.
+        self.assertIn("`context` (when several sessions or projects may ask at once)", " ".join(skill.split()))
 
     def test_files_beside_it_stay_small(self):
         for path in sorted(SKILL.glob("*.md")):
