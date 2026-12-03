@@ -101,15 +101,17 @@ python3 -I "${CLAUDE_PLUGIN_ROOT}/signoff/signoff.py" "<folder>"
 - Exit code 0 means Done. stdout: one answers file path per line. Read each one, the JSON, not the Markdown copy.
 - `answers`: a `choice` per item id. An option id, a list for `"many"`, a number or `null`. `_other`: the user's
   own text is in `other`. `_skip`: the user skipped it.
-- A `source` of `recommended`: the user left your recommendation as it was. After Done it counts as accepted.
+- A `source` of `recommended` or `accept_all`: the user left your recommendation as it was. After Done it counts
+  as accepted.
 - A choice that differs from your recommendation: the user overruled you.
 - Read every `comment` and the `free_text`.
 
 Then:
 
-- Tell the user in a few lines what is decided and where they overruled you.
-- A new fact from a comment: record it as you would a fact told in chat. Not from a Private answer: its text
-  stays with you.
+- Tell the user in a few lines what is decided, where they overruled you, and what in the comments you need to
+  clarify.
+- A new fact from a comment: say back that you took it in, and record it as you would a fact told in chat. Not
+  from a Private answer: its text stays with you.
 - Do the work, or add it to the task list as `<topic folder> / round-NN / <item id>`.
 - Each lasting decision goes to the project's decision log in your own words: decision, context, consequence.
 - Do not commit the answers files.

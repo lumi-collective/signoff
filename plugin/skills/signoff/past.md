@@ -12,4 +12,4 @@ If `signoff` is not found, run the `python3` command from SKILL.md with these ar
 It lists the folder's rounds, read only, with outcomes and warnings.
 Add `--since YYYY-MM-DD` for a long history. It writes nothing and has no Done: it ends on Ctrl+C or
 the idle timeout, with nothing on stdout. To answer the question yourself, read the answers
-and outcome files directly instead. A round withdrawn with an outcome file shows its `Withdrawn: ` line there.
+and outcome files directly instead. A withdrawn round shows its `Withdrawn: ` line there.

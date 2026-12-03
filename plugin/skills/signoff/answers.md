@@ -28,7 +28,7 @@ and do not change the round or pick another port yourself.
   untouched items show your recommendation, which the user has not confirmed. If stdout is empty, nothing was
   answered. Either way, ask the user whether to reopen it; running the same command again
   resumes from the saved answers.
-- Exit code 130 after you stopped the run to withdraw a round needs nothing more.
+- A run you stopped to withdraw a round (its task shows `[killed]`, or exit code 130) needs nothing more.
 - After exit code 1 once the page was open, 2, or 130 (Ctrl+C), a project's rounds still open show in the
   user's Signoff inbox, whenever it runs, for up to 14 days. An answer given there comes to the project's
   sessions as a `Signoff inbox:` line on the Signoff rounds; the `signoff-inbox` skill says what to do with it.

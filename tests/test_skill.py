@@ -74,7 +74,8 @@ class SkillTest(unittest.TestCase):
         skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
         for words in ("Exit code 0 means Done", "`_other`", "`_skip`", "A `source` of `recommended`", "`free_text`",
                       "decision log", "`<round>.outcome.json`",
-                      "record it as you would a fact told in chat. Not from a Private answer: its text stays with you."):
+                      "record it as you would a fact told in chat. Not from a Private answer: its text stays with you.",
+                      "what in the comments you need to clarify", "say back that you took it in", "`accept_all`"):
             self.assertIn(words, skill)
 
     def test_each_common_key_is_taught_once(self):
