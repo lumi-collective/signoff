@@ -36,8 +36,9 @@ Instructions for coding agents working on Signoff. The README says what it does 
   description loads it only while the inbox is in play. SKILL.md loads whole on every use, so it stays under 9 KiB
   and holds the whole path of a plain round: write it, run it, read the answers, act. The files beside it are
   read only when SKILL.md says so: `fields.md` (the other keys), `answers.md` (a failed start, an exit other
-  than 0, marks and line notes), `setup.md` (a shared repository, no browser) and `past.md` (`--history`). Their
-  size is capped too. It links each by a relative path and they hold no `${...}`. It reads one option of `plugin.json`, `folder`. Tests:
+  than 0, marks and line notes), `setup.md` (a shared repository, no browser), `withdraw.md` (a round no longer
+  needed) and `past.md` (`--history`). Their size is capped too. It links each by a relative path and they hold
+  no `${...}`. It reads one option of `plugin.json`, `folder`. Tests:
   `test_skill.py::SkillTest`.
 - `plugin/signoff/*.py`: the server and command line, six files, Python 3.9+, standard library only. `signoff.py` is
   the command line (`main`) and the one file the launchers and hooks run; it puts its own folder first on `sys.path`

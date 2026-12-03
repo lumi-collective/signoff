@@ -51,9 +51,22 @@ class SkillTest(unittest.TestCase):
                      "first.",
                      "If the user asks about earlier rounds or what was decided before, read [past.md](past.md)."):
             self.assertIn(line, skill)
-        self.assertEqual(sorted(linked()), ["answers.md", "fields.md", "past.md", "setup.md"])
+        self.assertEqual(sorted(linked()), ["answers.md", "fields.md", "past.md", "setup.md", "withdraw.md"])
         self.assertNotIn("read it first", skill)
         self.assertNotIn("whatever its exit code", skill)
+
+    def test_withdrawing_a_round_is_taught(self):
+        # The waiter looks only at answers files (rounds.py _wait); the outcome file comes first, so a stop that
+        # never happens leaves no orphan round.
+        withdraw = " ".join((SKILL / "withdraw.md").read_text(encoding="utf-8").split())
+        for words in ("starts with `Withdrawn: `",
+                      "Then stop the background task that runs it, because an outcome file does not end a run.",
+                      "never as a folder run"):
+            self.assertIn(words, withdraw)
+        self.assertLess(withdraw.index("write its outcome file"), withdraw.index("stop the background task"))
+        skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("If a waiting round is no longer needed (the user answered in chat, or the work changed "
+                      "direction), read [withdraw.md](withdraw.md).", skill)
 
     def test_exit_zero_is_handled_in_skill_md(self):
         skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())

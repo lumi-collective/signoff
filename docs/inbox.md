@@ -25,7 +25,9 @@ writes the answers file, and the waiting run picks it up and wakes its agent. A 
 or died before you answered it (and that has no outcome file) stays there for up to 14 days, counted like the
 others. Its answers file is written as usual. Its row (**Run ended**) and its page say that the Signoff run that
 asked has ended and the answer goes to the project's sessions. Once its rounds are done, the inbox sends the agent a
-message about them (see below). A round another Signoff run has open on its own page shows read only. A plan
+message about them (see below). An agent can withdraw a round that is no longer needed. It writes the round's
+outcome file, with a line that starts with `Withdrawn:`, and stops its run. The round then leaves the inbox at its
+next look. A round another Signoff run has open on its own page shows read only. A plan
 review's round ([Plan review](running.md#plan-review)) waits here like any other. It has no recommendation.
 A Claude Code session that waits on you for a permission or an answer to its
 question (from about six seconds after it asks) is a row too, with its project and how long it has waited; the

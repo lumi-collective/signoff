@@ -117,6 +117,8 @@ Then:
 
 ## Other cases
 
+- If a waiting round is no longer needed (the user answered in chat, or the work changed direction), read
+  [withdraw.md](withdraw.md).
 - If the user asks about earlier rounds or what was decided before, read [past.md](past.md).
 
 ## Rules
