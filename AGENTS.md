@@ -709,7 +709,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
 - **The file formats only grow.** Add optional keys; never rename or remove one. A new key goes into `schema.json`
   (its constraint or its `description`) and the table in `docs/decisions-file.md` in one change. It goes into
   the skill only when an agent must know when to use it: into `plugin/skills/signoff/SKILL.md` when most rounds
-  use it, else into `fields.md`, never both. The exact limits stay in the schema. A new key of the answers file goes into `plugin/skills/signoff/answers.md` and `docs/` in the same change.
+  use it, else into `fields.md`, never both. The exact limits stay in the schema. A new key of the answers file
+  goes into `plugin/skills/signoff/answers.md` and `docs/` in the same change, and into SKILL.md's "3. Read the
+  answers" too when every Done needs it.
 
 ## Style
 
