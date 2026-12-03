@@ -194,8 +194,8 @@ for a background session (`claude --bg`), and, while the session waits on you fo
 its question, `waiting: "permission"` and since when. The wait ends at your next prompt, when the tool has run
 (so a long command you allowed still shows as waiting until it finishes), or when the turn or the session ends. `waiting.flag` in the home holds a byte while some session may wait and is
 empty otherwise, so the hook at each tool call can stop before Python. While no inbox runs (it touches
-`inbox.lock` every two seconds, and a lock a minute old or more counts as stopped), only a session's start, resume
-or clear notes it. The other hooks stop before Python. So when you open the inbox, a session's row can be
+`inbox.lock` every two seconds, and a lock a minute old or more counts as stopped), only a session's start, resume,
+clear or fork notes it. The other hooks stop before Python. So when you open the inbox, a session's row can be
 out of date (a wait that began or ended meanwhile) until that session's next prompt, tool call or turn end. A session
 that ended meanwhile is never marked ended. It drops out because its process is gone. A session outside a
 project (no `.git` or `.signoff` folder in its folder or above it, the home folder aside) is not noted. No prompt, reply, message, tool input or output,

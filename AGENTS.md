@@ -143,8 +143,8 @@ To run the contract suite alone against another command:
 They must also pass on Python 3.9. Write the failing test first, then the fix. Do not weaken a test to make
 it pass.
 
-After a change to `app/`, or to the page's 760 px rules (`main_test.go::TestWindowKeepsTheDesktopLayout` counts them)
-(macOS, Go 1.26 or newer), also:
+After a change to `app/`, or to where the page switches at 760 px (`main_test.go::TestWindowKeepsTheDesktopLayout`
+counts the media queries and `matchMedia` calls), also run these (macOS, Go 1.26 or newer):
 
 ```
 cd app && go vet ./... && go test -count=1 ./...
@@ -268,7 +268,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   mod's hand-over rule's, and `signoff plan` is the plan review's, below): it checks `inbox.lock` in the
   homes `hook.sh` mirrors (or `SIGNOFF_INBOX_HOME`; no test keeps this copy in step, and a wrong one only keeps
   the band empty) through `$.fs`, and only once one is there it runs
-  `${$.plugin.root}/bin/signoff inbox home`, once per load of the mod.
+  `${$.plugin.root}/bin/signoff inbox home`, once per load of the mod (again after an interrupt).
   Then it reads, through `$.fs` only, `inbox.lock`'s
   time, `projects/*.json` (the session's project is the longest `root` holding the session's root: where it
   started, or where `/cd` or a worktree move took it, never a Bash `cd`) and `state.json` (`schema` 1, a whole
@@ -329,7 +329,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   that cannot lock: one stderr line, best effort, as for a run; no test). It lets go at its
   next look after the run ended or died, unless the open rounds are orphan rounds (open rounds in a regular file of
   the user's own, with no outcome file), which stay (an orphan row has
-  `orphan: true`, and once every round of the group is done the inbox writes its answer request: see the request rule). Saves go
+  `orphan: true`, its page says the run that asked has ended and the answer goes to the project's sessions, and
+  once every round of the group is done the inbox writes its answer request: see the request rule). Saves go
   through `check_answers` and the run's own writer, so a waiter wakes on the answers file. One inbox per home: it
   holds `inbox.lock` while it lives, trying for about half a second first (no test). Tests:
   `test_inbox.py::InboxHeld+InboxOrphan+InboxLife`,
@@ -523,8 +524,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   waiter (a file system that cannot lock: a stderr line, no lock).
   While the inbox holds `inbox.lock`, a run is a waiter: no port, no browser, no idle timeout, no lock; it looks
   at its answers files once a second and exits as a run does. It reads its pictures and boards at start, as a
-  page run does, so a bad one is a load error (exit 1). When the inbox did not take its rounds in (one an older Signoff
-  started refuses a round with a key it does not know), it prints one stderr line saying to restart the inbox
+  page run does, so a bad one is a load error (exit 1). It also checks once that the inbox took its rounds in: when
+  every open round's lock is free or absent and the inbox is still alive (one an older Signoff started refuses a
+  round with a key it does not know), it prints one stderr line saying to restart the inbox
   and run the command again, and exits 1 with nothing on stdout.
   Every run and waiter writes `runs/<run>.json`
   (`schema, run, project, folder, rounds, mode, pid, started`; never a token or a link) at start and adds
@@ -577,13 +579,15 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   input or output, or a token. A compaction (SessionStart `source: compact`) leaves the state alone. The project id is `project_id()`,
   the same as in `runs/`. Readers skip `.tmp-*` files (a hook stopped at its timeout can leave one).
   A wait: a Notification of type `permission_prompt` (any other type writes nothing) adds `waiting` and
-  `waiting_at`, keeping `state` and `at`; a later event of the session writes the file without them. After a deny
+  `waiting_at`, keeping `state` and `at`; the next prompt, Stop, StopFailure, SessionEnd or tool result writes the file without
+  them. A tool result keeps `state` and `at`, and writes nothing when there is no wait. After a deny
   nothing comes, so the wait stays until the next prompt. `waiting.flag` in
   the home (0600) holds one byte while some session may wait (a recent file with `waiting`, not `ended`, its pid
   alive or null) and is empty otherwise; it is replaced atomically, never removed, and never empty under a wait.
   With the inbox off (no `inbox.lock` in either default home), `hook.sh` starts no Python and no other process but
-  the launcher link's `uname`. The live gate: `hook.sh` runs `inbox hook` at SessionStart while
-  `inbox.lock` is there, and at the other events only while it was touched within a minute. `inbox hook` itself has
+  the launcher link's `uname`. The live gate, for the default homes only (not with `SIGNOFF_INBOX_HOME`): `hook.sh` runs `inbox hook` at
+  SessionStart while `inbox.lock` is there, at a tool result only while `waiting.flag` has a byte and the lock was
+  touched within a minute, and at the other events only while it was touched within a minute. `inbox hook` itself has
   no such gate. Known limits of the hooks are in `docs/limits.md`.
   The hand-over: at SessionStart (not a compaction), with the inbox on and no other live session of the project (a
   `sessions/` file no older than `SESSIONS_MAX_AGE`, not `ended`, its `pid` alive and not this Claude Code's), the
@@ -596,7 +600,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   `~/Applications/Signoff.app` a folder, `hook.sh` makes `<home>/launcher` a link to the plugin's own `bin/signoff`
   (an absolute path). Never when a `.git` sits beside the
   plugin folder (a plugin run from a git checkout keeps no link). The home is made 0700 when absent, and nothing
-  is written when it is a link or not the user's own folder. It prints nothing and does not turn the inbox on
+  is written when it is a link or not the user's own folder; the link is replaced by a rename of a new
+  `.tmp-launcher-<pid>`. It prints nothing and does not turn the inbox on
   (`inbox.lock` does).
   Tests: `test_hooks.py::Hook+LiveWaiting+HookFastPath+HookLauncher+HooksFile+HandOver+LauncherLink`.
 - **The Markdown copy escapes everything.** Agent and user text go through `md_text`; nothing in it may render
@@ -623,8 +628,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   new window, clicked, goes to the default browser; a `127.0.0.1` URL never does (it may hold a page token), and
   anything else loads nothing. A link of the inbox's own for a new window opens in a window of the app. The badge
   and the count beside the menu bar item (the number and nothing else) come from `state.json`'s count only, read
-  only while an inbox holds `inbox.lock`. A rise of that count triggers a
-  notification, less what `backs` rose by since its last trusted read (the user's own Backs). Its text is the number and nothing else: no link, token
+  only while an inbox holds `inbox.lock`. A rise of that count, less what `backs` rose by
+  since the app's last trusted read (the user's own Backs), triggers a notification. Its text is the number and nothing else: no link, token
   or path in its title, body or identifier (`waiting`), and no user info (no `Data`). It has no actions, and the
   app registers no category. Any response to a banner, also one to a banner a 0.3.0 or 0.4.0 app left in
   Notification Center, only opens the window (a hidden one gets a fresh start link): the app
