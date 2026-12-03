@@ -51,9 +51,8 @@ before that; one left open comes back at a later session start. The user's Later
 "The owner asks to park this item for later: remove its waiting marker and keep it open.": take the
 `(waiting on you: ...)` marker off that item, leave its checkbox open, and mark the message done.
 
-A message on the vulnerability finding `"<package>@<version>"`, handed over from an older inbox, comes the same
-way: find the package in the project's lockfiles, propose or make the fix as for the same request typed here, and
-mark it done the same way.
+A message on a vulnerability finding from an older inbox comes the same way. Handle it as the same request
+typed here, then mark it done.
 
 A round the user answered in the inbox after its Signoff run had ended (Ctrl+C, the idle timeout, or a session
 that ended) comes the same way, on the Signoff rounds `"<topic folder> / round-01, round-02"`, with a fixed text

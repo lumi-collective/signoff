@@ -45,6 +45,14 @@ class SkillTest(unittest.TestCase):
             for gone in ("${user_config.chat}", "${user_config.notes}", "--notes", "signoff: notes:"):
                 self.assertNotIn(gone, text, path.name)
 
+    def test_no_text_for_old_versions(self):
+        # Older clients wrote these; the reader still reads them (common.py) and the docs tell the user.
+        paths = sorted(SKILL.glob("*.md")) + [ROOT / "plugin" / "skills" / "signoff-inbox" / "SKILL.md"]
+        for path in paths:
+            text = path.read_text(encoding="utf-8")
+            for gone in ("notification", "0.3.0", "0.4.0", '"<package>@<version>"'):
+                self.assertNotIn(gone, text, path.name)
+
     def test_no_setting_placeholder_sits_in_a_command(self):
         # Claude Code (2.1.325) fills ${user_config.X} only from saved options: an unsaved one stays as typed, and a
         # shell stops on it ("bad substitution"). So a placeholder stands alone in a code span, never in a command.

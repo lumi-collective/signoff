@@ -55,10 +55,8 @@ as `<folder>/round-02.answers.json`. Read every line, not only the last:
   user's own answer. On a `"number"` item it is a JSON number in your `range` and on its step (`0` is a value),
   `_skip`, or `null` when nothing was saved.
 - `source`: `user` when the user changed the item's options; `accept_all` when the user pressed **Accept all
-  recommendations** and left the item; `recommended` when the preselected recommendation was never touched;
-  `notification` (only in files Signoff 0.3.0 and 0.4.0 wrote) when the user accepted your recommendation from a
-  notification, which also sent Done. Treat `accept_all` and
-  `notification` as the user's accepted choice, and `recommended` after Done as accepted without a second look.
+  recommendations** and left the item; `recommended` when the preselected recommendation was never touched. Treat
+  `accept_all` as the user's accepted choice, and `recommended` after Done as accepted without a second look.
 - `marks` (only on items with `marks: true`): `[{"image": 0, "box": [x, y, w, h], "comment": "…"}]`, where
   `image` is the picture's position in the item's `images` from 0 and `box` is in percent like `boxes`. Each one
   is the user pointing at something; act on its comment as you would on the item's comment.
