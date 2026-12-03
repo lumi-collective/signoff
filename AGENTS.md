@@ -33,9 +33,11 @@ Instructions for coding agents working on Signoff. The README says what it does 
   without running it.
 - `plugin/skills/signoff/SKILL.md`: the skill that tells an agent when to use Signoff. Its description is in every
   session's skill list, so it stays short; the inbox's text is in `plugin/skills/signoff-inbox/SKILL.md`, whose
-  description loads it only while the inbox is in play. SKILL.md loads whole on every use, so it stays under 9 KiB:
-  the less used fields are in `fields.md` beside it and what to do once Signoff exits in `answers.md`. It links each
-  by a relative path and they hold no `${...}`. It reads one option of `plugin.json`, `folder`. Tests:
+  description loads it only while the inbox is in play. SKILL.md loads whole on every use, so it stays under 9 KiB
+  and holds the whole path of a plain round: write it, run it, read the answers, act. The files beside it are
+  read only when SKILL.md says so: `fields.md` (the other keys), `answers.md` (a failed start, an exit other
+  than 0, marks and line notes), `setup.md` (a shared repository, no browser) and `past.md` (`--history`). Their
+  size is capped too. It links each by a relative path and they hold no `${...}`. It reads one option of `plugin.json`, `folder`. Tests:
   `test_skill.py::SkillTest`.
 - `plugin/signoff/*.py`: the server and command line, six files, Python 3.9+, standard library only. `signoff.py` is
   the command line (`main`) and the one file the launchers and hooks run; it puts its own folder first on `sys.path`
@@ -705,8 +707,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   answers file another program wrote with `done: true`.
 - **The file formats only grow.** Add optional keys; never rename or remove one. A new key goes into `schema.json`
   (its constraint or its `description`) and the table in `docs/decisions-file.md` in one change. It goes into
-  `plugin/skills/signoff/fields.md` only when an agent must know when to use it; the exact limits stay in the
-  schema. A new key of the answers file goes into `plugin/skills/signoff/answers.md` and `docs/` in the same change.
+  the skill only when an agent must know when to use it: into `plugin/skills/signoff/SKILL.md` when most rounds
+  use it, else into `fields.md`, never both. The exact limits stay in the schema. A new key of the answers file goes into `plugin/skills/signoff/answers.md` and `docs/` in the same change.
 
 ## Style
 

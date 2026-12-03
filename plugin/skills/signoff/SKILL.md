@@ -5,10 +5,6 @@ description: Put your open decisions on a local web page for the user - mockups,
 
 # Signoff
 
-Signoff turns JSON files of decisions into a page on `127.0.0.1`, its rounds in a sidebar. The user answers in the
-browser; every change is saved to an answers file beside each decisions file. On **Done**, Signoff exits and
-prints the answers files' absolute paths. You run it in the background, so the exit wakes you.
-
 ## When to use it
 
 - **Signoff:** every other open decision, and every task that waits on the user (a command to run, a click in a
@@ -30,130 +26,110 @@ slug. The decisions folder is `${user_config.folder}`; when that is empty or not
 a path, it is `.signoff`. It is relative to the project root unless it is an absolute path.
 
 Each round of questions is one file in that folder: `round-01.json`, `round-02.json` and so on. Put every image
-in the same folder or below it, shared by all rounds (for example `mockups/`). Use English file names. Images
-must be PNG, JPEG, WebP or GIF; render an SVG or an HTML mockup to PNG first.
+in the same folder or below it, shared by all rounds (for example `mockups/`). Use English file names.
 
 How to batch:
 
-- Put independent rounds in one run: one page, the rounds in its sidebar; the run wakes you once, at Done. At
-  most 3 open rounds per run, about 12 items each.
-- To act on a round before the others are answered, run each alone, all at once in the background:
-  `signoff <folder>/round-NN.json`. Each wakes you at its own Done.
+- Put independent rounds in one run: one page with the rounds in its sidebar, and one wake at Done. At most 3
+  open rounds per run, about 12 items each.
+- To act on a round before the others are answered, run each alone in the background:
+  `signoff <folder>/round-NN.json`.
 - An item or round that needs other answers first goes in a new round, run once those are in (next number).
-  While other rounds of the folder are open, run it alone: a folder run takes them in. A folder run shows
-  done rounds read only.
-- Never edit a round that is done (its answers file says `done: true`); ask again in a new round.
+  While other rounds of the folder are open, run it alone, because a folder run takes them in.
+- Never edit a round that is done (its answers file says `done: true`). Ask again in a new round.
 
 ```json
 {
-  "version": 1,
-  "title": "What goes into the settings redesign?",
-  "tab": "Layout",
+  "version": 1, "title": "What goes into the settings redesign?", "tab": "Layout", "lang": "en",
   "intro": "My recommendation is preselected on each item.",
-  "lang": "en",
-  "items": [
-    {
-      "id": "settings-layout",
-      "group": "Layout",
-      "title": "Settings in two columns",
-      "description": "The settings page is one long column today.",
-      "cost": "About 60 lines of CSS.",
-      "images": [
-        {"src": "mockups/settings.png", "caption": "Proposed", "boxes": [[20, 10, 40, 50]]}
-      ],
-      "select": "one",
-      "options": [
-        {"id": "two", "label": "Two columns"},
-        {"id": "one", "label": "Keep one column", "detail": "no work"}
-      ],
-      "recommended": "two",
-      "comment": true,
-      "other": false,
-      "skippable": false
-    }
-  ],
-  "free_text": {"title": "Anything else", "placeholder": "Anything the list does not ask about"}
+  "items": [{
+    "id": "settings-layout", "group": "Layout", "title": "Settings in two columns",
+    "description": "The settings page is one long column today.", "cost": "About 60 lines of CSS.",
+    "images": [{"src": "mockups/settings.png", "caption": "Proposed", "boxes": [[20, 10, 40, 50]]}],
+    "select": "one", "recommended": "two",
+    "options": [{"id": "two", "label": "Two columns"}, {"id": "one", "label": "Keep one column", "detail": "no work"}]
+  }]
 }
 ```
 
-- `id` (item and option): letters, digits, `-`, `_`, `.`; unique and stable. The answers are keyed by them.
+- `id` (item and option): unique and stable, made of letters, digits, `-`, `_` and `.`.
 - `select`: `"one"` (radio buttons, at least two options), `"many"` (checkboxes) or `"number"`. Default `"one"`.
 - `recommended`: an option id for `"one"`, a list of option ids for `"many"`. It is preselected and labelled
   "Recommended". Always give one when you have a view, and say why in `description` or `cost`.
-- **One picture per option** whenever the options look different: put one image per option in `images`, in
-  option order, each with `caption` set to the option's `label`. Two or more visual options get one picture
-  each, never a single picture for all.
-- `sensitive: true` when the answer may hold personal data (health, money, family, someone else's details, the
-  user's own setup). The item starts marked Private; the user can untick it, or tick it on any item. It
-  acts only with a text field: `comment`, `other`, `marks` or `lines`.
-- `tab`, `other`, `skippable`, `comment`, `boxes`, boards, `marks`, `group`, `lang`, `notice`, `criteria`,
-  `facts`, `attachments`, `lines`, `commands`, `blocking`, `stakes`, `irreversible`, `settled`, `range` and `context` are in [fields.md](fields.md): read it first.
+- **One picture per option** when the options look different: one image per option in `images`, in option
+  order, its `caption` the option's `label`. Never one picture for all.
+- `sensitive: true` when the answer can hold personal data (health, money, family, other people, the user's
+  own setup). The item starts marked Private. It acts only on a text field.
+- `tab` labels the round in the sidebar, and `group` starts a heading. `lang` (`"en"` or `"hu"`) sets the
+  page's own labels. `notice` is a banner for what the user must know first.
+- `other: true` adds Other with a text field, `skippable: true` adds Skip, and `comment` (on by default) adds a
+  comment box. Offer Other when your options may not cover what the user wants, and Skip when not answering
+  is a valid answer.
+- `context` is one line of at most 120 characters: which session asks, and on what. Never put a prompt, a
+  transcript, a secret or a path in it.
+- `stakes` (`"low"`, `"medium"` or `"high"`) when the items differ in weight. `blocking: true` on the few items
+  your next step waits on.
+- If you use any other key, read [fields.md](fields.md) first: `boxes`, boards, `marks`, `criteria`, `facts`,
+  `attachments`, `lines`, `commands`, `irreversible`, `settled` and `range`.
 - All text is plain: line breaks are kept; HTML and Markdown show as typed.
 - The full format is in `${CLAUDE_PLUGIN_ROOT}/signoff/schema.json`.
 
 ## 2. Run it in the background
 
-Run this from the main session, with the Bash tool and `run_in_background: true`:
+From the main session, with the Bash tool and `run_in_background: true`:
 
 ```
 python3 -I "${CLAUDE_PLUGIN_ROOT}/signoff/signoff.py" "<folder>"
 ```
 
-On Windows write `py -3` for `python3`. Signoff opens the browser
-itself, with a link that works once. In an SSH session with no `BROWSER` set, it opens no browser and prints the
-link on stderr. The port is random unless the user set `SIGNOFF_PORT`, so tell the user which port to forward. Add
-`--no-open` on any other machine with no browser.
-
-A subagent's background command dies with it: a subagent may write the round files; the main session runs Signoff.
-
-If stderr says the inbox is open, no page opens: the questions wait in the user's Signoff inbox, with no idle
-timeout, and you are woken the same way. The `signoff-inbox` skill covers the inbox.
-
-In a repository other people share, when the decisions folder is inside it, check whether the folder would be
-committed: `git check-ignore -q "<folder>"`. Exit 1 means it is not ignored: tell the user and suggest the line
-`<decisions folder>/` for the project's `.gitignore`; do not add it yourself. Any other non-zero exit: skip this.
-
-If the task's output says `no browser opened`, give the user its link (it works once).
-Then tell the user in a line or two that the page is open and what it asks. Do not wait in a loop or poll
-the answers file: work on what does not depend on the answers, or end your turn. You are woken when
-Signoff exits.
+- Windows: `py -3` for `python3`.
+- In a repository other people share, or on a machine with no browser, read [setup.md](setup.md) first.
+- Signoff opens the browser itself, with a link that works once. Output says `no browser opened`: give the user
+  that link.
+- Only the main session runs it: a subagent's background command dies with it. A subagent may write the round
+  files.
+- stderr says the inbox is open: no page opens. The questions wait in the user's Signoff inbox, with no idle
+  timeout, and you are woken the same way. The `signoff-inbox` skill covers the inbox.
+- Then tell the user in a line or two that the page is open and what it asks.
+- Do not wait in a loop or poll the answers file: work on what does not depend on the answers, or end your turn.
+  Signoff's exit wakes you.
 
 ## 3. Read the answers
 
-When the command ends, whatever its exit code, or fails to start, read [answers.md](answers.md) before you act.
+- If Signoff fails to start or exits with a code other than 0, read [answers.md](answers.md) first. Also when an
+  item has `marks` or `lines`.
+- Exit code 0 means Done. stdout: one answers file path per line. Read each one, the JSON, not the Markdown copy.
+- `answers`: a `choice` per item id. An option id, a list for `"many"`, a number or `null`. `_other`: the user's
+  own text is in `other`. `_skip`: the user skipped it.
+- A `source` of `recommended`: the user left your recommendation as it was. After Done it counts as accepted.
+- A choice that differs from your recommendation: the user overruled you.
+- Read every `comment` and the `free_text`.
 
-- `private: true` (the user marked the item Private): use its texts to decide and act, under the private-text
-  rule below.
+Then:
 
-## Past decisions
+- Tell the user in a few lines what is decided and where they overruled you.
+- A new fact from a comment: record it as you would a fact told in chat.
+- Do the work, or add it to the task list as `<topic folder> / round-NN / <item id>`.
+- Each lasting decision goes to the project's decision log in your own words: decision, context, consequence.
+- Do not commit the answers files.
+- Last, write `<round>.outcome.json` beside the round:
+  `{"log": "<path of the decision log>", "line": "<the line you wrote there>", "date": "YYYY-MM-DD"}`.
 
-When the user wants to look back at earlier rounds, or asks what was decided before, run this in the
-background and tell the user the page is open:
+## Other cases
 
-```
-python3 -I "${CLAUDE_PLUGIN_ROOT}/signoff/signoff.py" --history "<project root>" --folder "<decisions folder>"
-```
-
-It lists the folder's rounds, read only, with outcomes and warnings.
-Add `--since YYYY-MM-DD` for a long history. It writes nothing and has no Done: it ends on Ctrl+C or
-the idle timeout, with nothing on stdout. To answer the question yourself, read the answers
-and outcome files directly instead.
+- If the user asks about earlier rounds or what was decided before, read [past.md](past.md).
 
 ## Rules
 
 - **Never delete anything**, including old decision folders and answers files. If something should go,
   tell the user and give them the exact command to run.
-- **Sensitive data stays local.** Signoff sends nothing out. Do not copy a decisions
-  file, its images or its answers into a cloud service, an issue, a pull request or a chat that leaves the
-  machine. Screenshots of real systems may show secrets or personal data: crop them or use a mockup.
-  Put nothing secret in a board or an attachment either.
-- **Private text stays with you.** The text of an answer with `private: true` (its comment, `other` text,
-  mark and line note comments) never goes into a commit, your memory, a cloud service or the decision log, and not into
-  the outcome file's `line`. Record only the
-  decision, in your own words, without the private details. Signoff does not enforce this: the answers file
-  holds the text in plain JSON, and keeping it there is up to you.
+- **Sensitive data stays local.** Signoff sends nothing out. Do not copy a decisions file, its images or its
+  answers into a cloud service, an issue, a pull request or a chat that leaves the machine. Crop secrets and
+  personal data out of screenshots of real systems, or use a mockup. Put nothing secret in a board or an
+  attachment.
+- **Private text stays with you.** Use the text of an answer with `private: true` (its comment, `other` text,
+  mark and line notes) to decide and act. It never goes into a commit, your memory, a cloud service, the decision
+  log or the outcome `line`. Record only the decision, in your own words. Signoff does not enforce this.
 - **Names stay out unless the user says yes.** A person's name or e-mail address goes into a decision log or a
   commit only after the user agrees, whether the item was Private or not.
-- One topic per folder, one round per file. Follow-up questions go in the next `round-NN.json` of the same
-  folder, never into a finished round.
 - Keep the recommendation honest: preselecting it makes it easy to accept, so put the downside in `cost`.

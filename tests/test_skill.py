@@ -7,6 +7,9 @@ from support import ROOT
 
 SKILL = ROOT / "plugin" / "skills" / "signoff"
 MAX_SKILL = 9 * 1024
+MAX_BESIDE = 5 * 1024
+COMMON = ("tab", "group", "lang", "notice", "comment", "other", "skippable", "context", "stakes", "blocking",
+          "sensitive")
 SETTINGS = json.loads((ROOT / "plugin" / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["userConfig"]
 
 
@@ -36,8 +39,52 @@ class SkillTest(unittest.TestCase):
         self.assertIn("- A task on a round never also gets a todo marker. While the Signoff inbox is on, a task on no "
                       "round (a command for after Done) gets one: the `signoff-inbox` skill says how.", skill)
         inbox = ROOT / "plugin" / "skills" / "signoff-inbox" / "SKILL.md"
-        self.assertIn("Never mark a task that is also on a Signoff round: one task, one row.",
+        self.assertIn("Never mark a task that is also on a Signoff round, and keep it out of the todo file.",
                       " ".join(inbox.read_text(encoding="utf-8").split()))
+
+    def test_a_plain_round_needs_only_skill_md(self):
+        # A plain round reads SKILL.md alone; each file beside it is read only when SKILL.md says so.
+        skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
+        for line in ("If you use any other key, read [fields.md](fields.md) first:",
+                     "If Signoff fails to start or exits with a code other than 0, read [answers.md](answers.md) first.",
+                     "In a repository other people share, or on a machine with no browser, read [setup.md](setup.md) "
+                     "first.",
+                     "If the user asks about earlier rounds or what was decided before, read [past.md](past.md)."):
+            self.assertIn(line, skill)
+        self.assertEqual(sorted(linked()), ["answers.md", "fields.md", "past.md", "setup.md"])
+        self.assertNotIn("read it first", skill)
+        self.assertNotIn("whatever its exit code", skill)
+
+    def test_exit_zero_is_handled_in_skill_md(self):
+        skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
+        for words in ("Exit code 0 means Done", "`_other`", "`_skip`", "A `source` of `recommended`", "`free_text`",
+                      "decision log", "`<round>.outcome.json`"):
+            self.assertIn(words, skill)
+
+    def test_each_common_key_is_taught_once(self):
+        # One key, one place: a key most rounds use is in SKILL.md, and fields.md does not teach it again.
+        skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
+        fields = (SKILL / "fields.md").read_text(encoding="utf-8").splitlines()
+        for key in COMMON:
+            self.assertRegex(skill, r"`%s[`:]" % key)  # `tab` or `other: true`
+            for line in fields:
+                self.assertFalse(line.startswith("- `%s`" % key), line)
+
+    def test_files_beside_it_stay_small(self):
+        for path in sorted(SKILL.glob("*.md")):
+            if path.name == "SKILL.md":
+                continue
+            size = len(path.read_text(encoding="utf-8").encode("utf-8"))
+            self.assertLess(size, MAX_BESIDE, "%s is %d bytes, over %d. Put the excess into schema.json's descriptions "
+                            "or docs/." % (path.name, size, MAX_BESIDE))
+
+    def test_the_inbox_skill_names_files_that_exist(self):
+        inbox = (ROOT / "plugin" / "skills" / "signoff-inbox" / "SKILL.md").read_text(encoding="utf-8")
+        named = re.findall(r"\$\{CLAUDE_PLUGIN_ROOT\}/skills/signoff/([\w.-]+\.md)", inbox)
+        self.assertTrue(named)
+        for name in named:
+            self.assertTrue((SKILL / name).is_file(), name)
+        self.assertNotIn("sections 3 and 4", " ".join(inbox.split()))
 
     def test_the_skill_reads_no_removed_setting(self):
         for path in sorted(SKILL.glob("*.md")):
