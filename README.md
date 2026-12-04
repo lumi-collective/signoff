@@ -140,7 +140,9 @@ a round you finished with Done stays read only, and once every round is done Sig
 3. run `python3 -I "${CLAUDE_PLUGIN_ROOT}/signoff/signoff.py" "<folder>"` in the background, from the main
    session (a background command started by a subagent ends with it);
 4. read every line of stdout when it exits, act on the answers, and record the outcome;
-5. when a round is no longer needed, withdraw it: write its outcome file with a `Withdrawn:` line, and stop its run.
+5. when a round is no longer needed, withdraw it: write its outcome file with a `Withdrawn:` line, and stop its run;
+6. when it went ahead on a choice it would have asked you about, because it is cheap to undo, put that choice on a
+   round of its own that it does not wait for. Change an answer there and press Done, and it undoes the choice.
 
 You can also ask for it directly: "put these on a Signoff page".
 

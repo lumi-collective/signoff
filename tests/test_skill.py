@@ -50,10 +50,13 @@ class SkillTest(unittest.TestCase):
                      "In a repository other people share, or on a machine with no browser, read [setup.md](setup.md) "
                      "first.",
                      "If the user asks about earlier rounds or what was decided before, read [past.md](past.md).",
+                     "If you went ahead on a choice you would have asked about, because it is cheap to undo, read "
+                     "[assume.md](assume.md).",
                      "Also when an item has `marks` or `lines`.",
                      "Output says `no browser opened`: give the user that link. Over SSH, also the port to forward."):
             self.assertIn(line, skill)
-        self.assertEqual(sorted(linked()), ["answers.md", "fields.md", "past.md", "setup.md", "withdraw.md"])
+        self.assertEqual(sorted(linked()),
+                         ["answers.md", "assume.md", "fields.md", "past.md", "setup.md", "withdraw.md"])
         self.assertNotIn("read it first", skill)
         self.assertNotIn("whatever its exit code", skill)
 
@@ -69,6 +72,26 @@ class SkillTest(unittest.TestCase):
         skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
         self.assertIn("If a waiting round is no longer needed (the user answered in chat, or the work changed "
                       "direction), read [withdraw.md](withdraw.md).", skill)
+
+    def test_a_round_of_choices_already_made_is_taught(self):
+        # Only a choice already made and cheap to undo: a gate and any other open decision are still asked first.
+        # The round stays open a long time, so it gets its own topic folder: a later folder run there would take it
+        # in. The answer may reach a session that never read assume.md (an orphan round), so each item says how to
+        # undo, and no item is marked as one the agent waits on.
+        assume = " ".join((SKILL / "assume.md").read_text(encoding="utf-8").split())
+        for words in ("Use it only for a choice you already made that is cheap to undo.",
+                      "A gate and every other open decision still go where SKILL.md says, before you act.",
+                      "in a topic folder of its own, before you build much on them, so that no folder run takes it in.",
+                      "Run that round alone in the background.",
+                      "put them on it as a group of their own",
+                      "`notice` says that these are done already",
+                      "`recommended` is what you did",
+                      "how to undo it, so that a session that never read this file can act on the answer",
+                      "Leave out `blocking`.",
+                      "Then go on with the work.",
+                      "A choice that differs is a veto: undo what you did",
+                      "what you did stands, unless stdout lists the round with a choice that differs"):
+            self.assertIn(words, assume)
 
     def test_exit_zero_is_handled_in_skill_md(self):
         skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())

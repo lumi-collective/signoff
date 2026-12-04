@@ -15,6 +15,8 @@ description: Put your open decisions on a local web page for the user - mockups,
   picture, goes whole on the page.
 - Nothing at all when the answer is obvious: do the obvious step and say so. Look up each fact that a file, a
   command or the docs can give, instead of asking the user.
+- If you went ahead on a choice you would have asked about, because it is cheap to undo, read
+  [assume.md](assume.md).
 - The user's own instructions win: if they would rather answer in chat, or set another threshold, follow that.
 - A task on a round never also gets a todo marker. While the Signoff inbox is on, a task on no round (a command for
   after Done) gets one: the `signoff-inbox` skill says how.
