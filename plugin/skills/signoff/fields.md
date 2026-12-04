@@ -6,8 +6,7 @@ Each key's exact limits are in [schema.json](../../signoff/schema.json). This fi
   in orange and the rest of the image is dimmed. Several boxes per image are fine. From pixels:
   x = left ÷ image width × 100, y = top ÷ image height × 100, w = box width ÷ image width × 100,
   h = box height ÷ image height × 100.
-- **A picture or a board.** Use a picture (`src`, a PNG) for a screen as it is or as it will look. Images
-  must be PNG, JPEG, WebP or GIF; render an SVG or an HTML mockup to PNG first. Use a board
+- **A picture or a board.** Use a picture (`src`, a PNG) for a screen as it is or as it will look. Use a board
   (`{"html": "boards/x.html", "caption": "…"}` in `images`) when the user should try it: resize it, switch light
   and dark, click a toggle. A board is one self-contained HTML file inside the folder: inline CSS and JS, images
   as `data:` URLs (it runs sandboxed and cannot load anything). Put nothing secret in it: a

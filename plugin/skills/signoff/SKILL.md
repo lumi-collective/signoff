@@ -60,6 +60,7 @@ How to batch:
   "Recommended". Always give one when you have a view, and say why in `description` or `cost`.
 - **One picture per option** when the options look different: one image per option in `images`, in option
   order, its `caption` the option's `label`. Never one picture for all.
+- Images must be PNG, JPEG, WebP or GIF. Render an SVG or an HTML mockup to PNG first.
 - `sensitive: true` when the answer can hold personal data (health, money, family, other people, the user's
   own setup). The item starts marked Private. It acts only on a text field.
 - `tab` labels the round in the sidebar, and `group` starts a heading. `lang` (`"en"` or `"hu"`) sets the

@@ -53,8 +53,11 @@ class SkillTest(unittest.TestCase):
                      "If you went ahead on a choice you would have asked about, because it is cheap to undo, read "
                      "[assume.md](assume.md).",
                      "Also when an item has `marks` or `lines`.",
-                     "Output says `no browser opened`: give the user that link. Over SSH, also the port to forward."):
+                     "Output says `no browser opened`: give the user that link. Over SSH, also the port to forward.",
+                     # SKILL.md asks for a picture per option, and an SVG fails the load (rounds.py).
+                     "Images must be PNG, JPEG, WebP or GIF. Render an SVG or an HTML mockup to PNG first."):
             self.assertIn(line, skill)
+        self.assertNotIn("must be PNG", (SKILL / "fields.md").read_text(encoding="utf-8"))
         self.assertEqual(sorted(linked()),
                          ["answers.md", "assume.md", "fields.md", "past.md", "setup.md", "withdraw.md"])
         self.assertNotIn("read it first", skill)
