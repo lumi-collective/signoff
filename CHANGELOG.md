@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.1
+
+**Upgrading from 0.6.0**
+
+- Update: run `claude plugin update signoff@signoff`, then `/reload-plugins`, and restart each Claude Code session that was open during the update.
+- The inbox, the hooks and the macOS app did not change, so a running inbox can keep running.
+- Rounds and answers files from 0.6.0 still load, because the file formats did not change.
+
+**All changes**
+
+- **A smaller skill to read:** for a plain round, the agent now reads only `SKILL.md`, about 9 KB. Before, it read up to about 22 KB. The keys most rounds use moved into `SKILL.md`. The rest is in small files beside it, and the agent reads each one only when `SKILL.md` sends it there. The skills no longer explain the `notification` answer source, which only 0.3.0 and 0.4.0 wrote, and say less about those versions' vulnerability messages. Signoff still reads both. No code change.
+- **Withdraw a round:** when you answer in chat, or the work changes direction, the agent can withdraw a round it no longer needs. It writes the round's outcome file with a line that starts with `Withdrawn:`, and then stops the round's run. The round leaves the inbox at the inbox's next look. No code change.
+- **Choices the agent already made:** sometimes the agent makes a choice without asking you first, because the choice is cheap to undo. The skill now tells the agent to put that choice on a round and go on with the work. If you change the answer there and press Done, the skill tells the agent to undo the choice. No code change.
+- **A task on a round stays out of the todo file:** the `signoff-inbox` skill now tells the agent to keep a task that is on a Signoff round out of the todo file. Before, it said only that such a task gets no marker. No code change.
+- **Fixed in the docs:** the 0.5.0 notes and `docs/running.md` said that a compaction notes the session. It does not, and it hands over no messages either. A session's start, resume, clear or fork notes it.
+- **Under the hood:** `AGENTS.md`, the guide for coding agents in this repository, is about 2 KB shorter. It no longer repeats what a test already checks.
+
 ## 0.6.0
 
 **Upgrading from 0.5.0**
