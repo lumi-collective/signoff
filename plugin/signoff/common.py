@@ -207,6 +207,15 @@ def _read_json(path, limit=65536):
     return _json_object(_read_file(path, limit))
 
 
+PLUGIN_MANIFEST = Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json"
+
+
+def plugin_version():
+    """This plugin's version from its manifest, as plain numbers (1.2.3), or None when it gives none."""
+    version = (_read_json(PLUGIN_MANIFEST) or {}).get("version")
+    return version if isinstance(version, str) and re.fullmatch(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}", version) else None
+
+
 def read_prefs(home):
     """The theme, palette, density and sort every page opens in, from prefs.json in the Signoff home. Each value
     outside its closed list, a missing or broken file, and a relative home give the default."""

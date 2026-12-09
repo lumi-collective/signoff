@@ -501,7 +501,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   and its hooks write `projects/<id>.json`, `sessions/<session>.json` and `waiting.flag` there (see the hooks
   rule). With the macOS app installed, a new session's SessionStart keeps `launcher` in the home, a link it replaces by a rename
   of a new one (see the hooks rule). The inbox
-  writes, in the home, `inbox.lock` (empty; its time touched at each look), `inbox.json` (`schema, server_id, port, control`; 0600, no token),
+  writes, in the home, `inbox.lock` (empty; its time touched at each look), `inbox.json` (`schema, server_id, port, control, version`: the
+  version of the plugin that started it, `null` when its manifest gave none; 0600, no token),
   `state.json` (see the state rule), `inbox.sock`, `requests/<project>/<id>.json` (see the request rule),
   `prefs.json` (see the theme rule), `parked.json` (see the parking rule; no entry is ever removed, Back adds its
   time, and a round's own files are never touched by it), and

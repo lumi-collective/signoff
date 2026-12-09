@@ -15,7 +15,7 @@ from pathlib import Path
 from common import (BAD_ENV_PORT, CONTROL_CHARS, DEFAULT_FOLDER, DENSITIES, EXIT_DONE, EXIT_ERROR, EXIT_TIMEOUT, HEX16,
                     MAX_REF, MAX_REQUEST_TEXT, PALETTES, SAVED_PATTERN, SESSIONS_MAX_AGE, SORTS, THEMES, _alive,
                     _entry_ok, _json_object, _mtime, _one_line, _read_file, _read_json, _recent, env_port, inbox_alive,
-                    inbox_home, port_in_use, project_id, project_name, project_root, read_prefs, read_regular,
+                    inbox_home, plugin_version, port_in_use, project_id, project_name, project_root, read_prefs, read_regular,
                     read_request, request_ids, taken_port, try_lock, unlock, utc_now, write_atomic)
 from history import _History
 from rounds import (DecisionsError, HISTORY_ROUTE, MAX_CONTEXT, MAX_ROUND_BODY, RUNS_MAX_AGE, Round, _Rounds, _Server,
@@ -535,7 +535,8 @@ class InboxServer(_Server):
             self._listen(port)
             write_atomic(home / "inbox.json", json.dumps({
                 "schema": 1, "server_id": secrets.token_hex(16), "port": self.server_address[1],
-                "control": str(home / "inbox.sock")}, indent=2) + "\n")
+                # version: the plugin's that started it, so a newer session's mod can tell it is older.
+                "control": str(home / "inbox.sock"), "version": plugin_version()}, indent=2) + "\n")
         except BaseException:
             self.close()
             raise

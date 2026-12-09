@@ -2280,11 +2280,32 @@ class InboxLife(InboxTest):
         threading.Timer(0.2, signoff.unlock, args=(fd,)).start()  # a run's probe holds it for a moment
         self.start()
 
+    def test_inbox_json_says_null_for_a_manifest_with_no_plain_version(self):
+        # The key is always there: no key means an inbox from before 0.6.2 (older), null means unknown.
+        manifests = [self.home.parent / "missing.json"]  # a manifest that is not there
+        for n, text in enumerate(("{", "[]", '{"name": "signoff"}', '{"version": 6}', '{"version": "0.6"}',
+                                  '{"version": "0.6.2-rc1"}', '{"version": " 0.6.2"}', '{"version": "1234567.0.0"}')):
+            manifests.append(self.home.parent / ("plugin-%d.json" % n))
+            manifests[-1].write_text(text, encoding="utf-8")
+        for manifest in manifests:
+            with patch_all("PLUGIN_MANIFEST", manifest):
+                self.start()
+                info = json.loads((self.home / "inbox.json").read_text(encoding="utf-8"))
+                self.stop()
+            self.assertIsNone(info["version"], manifest)
+        good = self.home.parent / "plugin.json"
+        good.write_text('{"version": "12.0.3"}', encoding="utf-8")
+        with patch_all("PLUGIN_MANIFEST", good):
+            self.start()
+            self.assertEqual(json.loads((self.home / "inbox.json").read_text(encoding="utf-8"))["version"], "12.0.3")
+
     def test_inbox_json_and_the_control_socket(self):
         self.start()
         info = json.loads((self.home / "inbox.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(info), ["control", "port", "schema", "server_id"])
+        self.assertEqual(sorted(info), ["control", "port", "schema", "server_id", "version"])
         self.assertEqual((info["schema"], info["port"], info["control"]), (1, self.port, str(self.home / "inbox.sock")))
+        manifest = json.loads((ROOT / "plugin" / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(info["version"], manifest["version"])  # the plugin that started it
         self.assertEqual(stat.S_IMODE((self.home / "inbox.json").stat().st_mode), 0o600)
         sock = self.home / "inbox.sock"
         self.assertTrue(stat.S_ISSOCK(sock.lstat().st_mode))
