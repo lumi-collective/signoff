@@ -43,6 +43,8 @@ Plan review (how it works, and every case that gets Claude Code's own dialog: [P
   then asks for a reload, and the answers saved before stay.
 - A `/rewind` does not end an approval that waits. Leaving plan mode with no prompt before the next plan does not
   end it either, because no event says so.
+- A prompt outside plan mode ends an open review only when its command runs in this load of the mod. After a load
+  with no inbox running, the review waits until the next plan resumes it.
 - A message the engine already holds cannot be taken back. So a message can follow a plan that went through, a
   `/clear` or a new review.
 - A call has 10 seconds in the hook, and that includes its wait for another call's decision. Past that, Claude Code's

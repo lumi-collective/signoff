@@ -3924,6 +3924,23 @@ test('a prompt outside plan mode ends a kept approval; one in plan mode keeps it
   expect(w.plan).toEqual(idle)
 })
 
+test('a prompt outside plan mode ends an open review: the child stops, the state is idle, and a late answer sends nothing', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on)
+  const prompt = (mode: string | undefined) =>
+    $.classic.UserPromptSubmit({ hook_event_name: 'UserPromptSubmit', session_id: 's', transcript_path: '/t', cwd: ROOT, permission_mode: mode, prompt: 'forget the plan, just do it' } as never)
+  await reviewing($, w, after)
+  await prompt('plan')
+  await prompt(undefined) // a prompt that names no mode says nothing of it
+  await after(1000)
+  expect([w.spawns[0]?.isStopped, w.plan]).toEqual([false, held('review')])
+  await prompt('default') // the user left plan mode by hand
+  await after(1000)
+  expect([w.spawns[0]?.isStopped, w.plan]).toEqual([true, idle])
+  await answerPlan(w, after, answered('approve')) // the user answers the old round much later
+  await after(6000)
+  expect([w.submits, w.toasts]).toEqual([[], []])
+})
+
 test('plan off: a native success, a permission request and a prompt cost the mod nothing', { options: { plan: 'off' } }, async ($, on) => {
   const { w, after } = world(on)
   await start($)

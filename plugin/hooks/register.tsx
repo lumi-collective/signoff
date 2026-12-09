@@ -866,9 +866,13 @@ async function onPermission($: Engine, e: Args<'classic.PermissionRequest'>, nex
   return { ...below, decision: { behavior: 'allow' as const, updatedInput: input } } // no mode: Claude Code picks it
 }
 
-// Leaving plan mode by hand: the user's next prompt says so. Without a kept approval it costs no $ call.
+// Leaving plan mode by hand: the user's next prompt says so. It ends a kept approval, and a review whose child runs in
+// this load, as a native success does. Without either it costs no $ call.
 async function onPrompt($: Engine, e: Args<'classic.UserPromptSubmit'>, next: Next<'classic.UserPromptSubmit'>) {
-  if (look.mayApprove && e.permission_mode !== undefined && e.permission_mode !== 'plan') void endApproval($)
+  if (e.permission_mode !== undefined && e.permission_mode !== 'plan') {
+    if (look.mayApprove) void endApproval($)
+    if (look.child) void endPlan($)
+  }
   return next(e)
 }
 
