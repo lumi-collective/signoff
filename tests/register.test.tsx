@@ -3938,9 +3938,18 @@ test('a child without --resume is never checked by saved', { options: { plan: 'i
   expect([texts(w), w.spawns.length]).toEqual([[approvedText()], 1])
 })
 
-// The hook's budget runs in real time, also in the kit, and each stand-in has its own 10 seconds: two gates of 7.
+// The hook's budget runs in real time, also in the kit, and each stand-in has a budget of its own. Measured in the
+// kit with probe plugins: 10 s up to 2.1.337, 40 s from 2.1.339 (not checked in a live session). So the first gate
+// holds a fixed time under 10 s, and the gate the lapse lands in holds until the test sees the lapse, at most the
+// largest known budget: the order is the same on both, and an engine with 10 s does not wait 40.
+const BUDGET_MS = 40_000
 declare const setTimeout: (done: () => void, ms: number) => unknown // the mod's types have no timers
-test('past the hook budget the .catch still ends the plan state after a native success', { options: { plan: 'inbox' }, timeoutMs: 40_000 }, async ($, on) => {
+const real = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+/** Real time until `seen()` holds, at most BUDGET_MS. */
+const lapse = async (seen: () => boolean) => {
+  for (let ms = 0; ms < BUDGET_MS && !seen(); ms += 50) await real(50)
+}
+test('past the hook budget the .catch still ends the plan state after a native success', { options: { plan: 'inbox' }, timeoutMs: 2 * BUDGET_MS }, async ($, on) => {
   const { w, after } = world(on)
   w.plan = held('approved')
   await start($)
@@ -3949,14 +3958,13 @@ test('past the hook budget the .catch still ends the plan state after a native s
   let releaseId = () => {}
   w.planGetGate = new Promise(resolve => (releaseRead = resolve))
   w.idGate = new Promise(resolve => (releaseId = resolve))
-  const real = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
-  const holding = exitPlan($, { plan: OTHER_PLAN }) // 7 seconds at the read, 7 at the id
+  const holding = exitPlan($, { plan: OTHER_PLAN }) // 7 seconds at the read, then at the id until the lapse
   await real(100)
   const waiting = exitPlan($, { plan: 'A third plan' }) // waits on the queue alone, past its budget
   await real(6900)
   w.planGetGate = undefined
   releaseRead()
-  await real(7000)
+  await lapse(() => w.native.length > 0)
   expect(w.native).toEqual(['A third plan']) // Claude Code's own path, which succeeded
   w.idGate = undefined
   releaseId()
@@ -4316,10 +4324,10 @@ test('an approval is for its root: after a /cd into another project the same tex
   expect([w.native, w.plan?.phase, w.spawns.map(s => s.cwd)]).toEqual([[], 'review', ['/work']])
 })
 
-// As the .catch test: the budget runs in real time, two gates of 7 seconds. It pins the outcome only: the kit's
-// engine, as the measured one, gives a call past its own budget a next(e) that settles at once, so no window of its
-// own lives. The two tests after it pin the guards for another call's lapse.
-test('a call of the approved text past its hook budget never gets the allow', { options: { plan: 'inbox' }, timeoutMs: 40_000 }, async ($, on) => {
+// As the .catch test: the budget runs in real time, a gate of 7 seconds, then one until the lapse. It pins the
+// outcome only: the kit's engine, as the measured one, gives a call past its own budget a next(e) that settles at
+// once, so no window of its own lives. The two tests after it pin the guards for another call's lapse.
+test('a call of the approved text past its hook budget never gets the allow', { options: { plan: 'inbox' }, timeoutMs: 2 * BUDGET_MS }, async ($, on) => {
   const { w, after } = world(on)
   w.plan = held('approved')
   await start($)
@@ -4330,14 +4338,13 @@ test('a call of the approved text past its hook budget never gets the allow', { 
   w.planGetGate = new Promise(resolve => (releaseRead = resolve))
   w.idGate = new Promise(resolve => (releaseId = resolve))
   w.nativeGate = new Promise(resolve => (open = resolve))
-  const real = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
-  const holding = exitPlan($, { plan: OTHER_PLAN }) // 7 seconds at the read, 7 at the id
+  const holding = exitPlan($, { plan: OTHER_PLAN }) // 7 seconds at the read, then at the id until the lapse
   await real(100)
   const late = exitPlan($, CALLED) // waits on the queue alone, past its budget
   await real(6900)
   w.planGetGate = undefined
   releaseRead()
-  await real(4000)
+  await lapse(() => w.native.length > 0)
   expect(w.native).toEqual([CALLED.plan]) // past the budget: the .catch took Claude Code's own path
   const answers = [await asks($)] // its request
   w.files[`${SO}/inbox.lock`] = { text: '', mtimeMs: NOW - 60_000 } // so the holding call ends on that path too
@@ -4351,27 +4358,27 @@ test('a call of the approved text past its hook budget never gets the allow', { 
 })
 
 // The two cross-call budget guards, driven in real time (from the security review of this change). A call's own
-// clock stops in its $ calls (the gates below) and ticks while it waits on the queue; each stand-in has 10 s of its
-// own, so no gate holds 10 s.
-test('another call past its budget during a pass decision: that pass opens no window', { options: { plan: 'inbox' }, timeoutMs: 40_000 }, async ($, on) => {
+// clock stops in its $ calls (the gates below) and ticks while it waits on the queue; each stand-in has a budget of
+// its own (10 s on 2.1.337; a gate of 33 s held on 2.1.341), so a fixed gate holds under 10 s and the gate the lapse
+// lands in holds until the test sees it.
+test('another call past its budget during a pass decision: that pass opens no window', { options: { plan: 'inbox' }, timeoutMs: 2 * BUDGET_MS }, async ($, on) => {
   const { w, after } = world(on)
   w.plan = held('approved')
   await start($)
   await after(1000)
-  const real = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
   let releaseId = () => {}
   let releaseRoot = () => {}
   let open = () => {}
   w.idGate = new Promise(resolve => (releaseId = resolve))
   w.nativeGate = new Promise(resolve => (open = resolve))
-  const passing = exitPlan($, CALLED) // held 6 s at the id, 6 at the root: its own clock stopped
+  const passing = exitPlan($, CALLED) // held 6 s at the id, then at the root until the lapse: its own clock stopped
   await real(100)
-  const late = exitPlan($, { plan: OTHER_PLAN }) // behind it on the queue, past its budget at about 10 s
+  const late = exitPlan($, { plan: OTHER_PLAN }) // behind it on the queue, past its budget
   await real(5900)
   w.rootGate = new Promise(resolve => (releaseRoot = resolve))
   w.idGate = undefined
   releaseId()
-  await real(6000)
+  await lapse(() => w.native.length > 0)
   w.rootGate = undefined
   releaseRoot()
   await real(500)
@@ -4381,12 +4388,11 @@ test('another call past its budget during a pass decision: that pass opens no wi
   await Promise.all([passing, late].map(call => call.catch(() => undefined)))
 })
 
-test('another call past its budget while a pass window is open closes it', { options: { plan: 'inbox' }, timeoutMs: 40_000 }, async ($, on) => {
+test('another call past its budget while a pass window is open closes it', { options: { plan: 'inbox' }, timeoutMs: 2 * BUDGET_MS }, async ($, on) => {
   const { w, after } = world(on)
   w.plan = held('approved')
   await start($)
   await after(1000)
-  const real = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
   let releaseId = () => {}
   let releaseHolding = () => {}
   let open = () => {}
@@ -4396,14 +4402,14 @@ test('another call past its budget while a pass window is open closes it', { opt
   await real(100)
   const holding = exitPlan($, { plan: 'A third plan' }) // next on the queue, held at its id from about 5 s
   await real(100)
-  const late = exitPlan($, { plan: OTHER_PLAN }) // last on the queue, past its budget at about 10 s
+  const late = exitPlan($, { plan: OTHER_PLAN }) // last on the queue, past its budget
   await real(4800)
   const first = releaseId
   w.idGate = new Promise(resolve => (releaseHolding = resolve)) // the holding call's id waits on this one
-  first() // the pass opens its window at about 5 s; its native stand-in lasts to about 15
+  first() // the pass opens its window at about 5 s; its native stand-in lasts its own budget, past the late lapse
   await real(500)
   expect(w.native).toEqual([CALLED.plan])
-  await real(5500)
+  await lapse(() => w.native.length > 1)
   expect(w.native).toEqual([CALLED.plan, OTHER_PLAN]) // the late call's .catch took Claude Code's own path
   expect(await asks($)).toEqual(DIALOG)
   w.idGate = undefined
