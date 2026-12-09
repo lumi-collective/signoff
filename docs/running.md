@@ -118,7 +118,8 @@ prompt you send outside plan mode, `/clear`, `/resume`, quitting or restarting C
 review setting off (which reloads the mod). The round then leaves the inbox at its next look, and nothing approves it any more. Its files stay until the
 topic's next plan replaces it. An approval is good for one call.
 If Claude Code's own dialog rejects it, or it is interrupted, it is used up. A review that could not run says so to
-the agent, and plans then get Claude Code's own dialog until the mod loads again or the inbox restarts. Claude
+the agent, and to you in a note (after a plugin update, restart the inbox: `signoff inbox stop`, then
+`signoff inbox open`). Plans then get Claude Code's own dialog until the mod loads again or the inbox restarts. Claude
 Code's own dialog is also what you get in these cases:
 - no inbox runs,
 - the folder is no project,

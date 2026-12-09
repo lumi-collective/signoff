@@ -67,6 +67,7 @@ const UNREAD = (file: string) =>
   `${FRAME}the plugin found no finished answer it could read, so it is not taken as the user's approval. Read the answers file ${file} and call ExitPlanMode again.`
 const SAVED_TOAST = 'Signoff: the answer is saved; send any message and the agent gets it'
 const NOT_RUN_TOAST = 'Signoff: the plan review did not run; send any message and the agent learns it'
+const FAILED_TOAST = "Signoff: the plan review did not run, so Claude Code's own dialog asks; after a plugin update, restart the inbox (signoff inbox stop, then signoff inbox open)"
 
 const countA = atom({ plugin: 'signoff', key: 'count' } as const, 0)
 const hiddenA = atom({ plugin: 'signoff', key: 'hiddenFor' } as const, null)
@@ -648,7 +649,10 @@ async function settleReview($: Engine, child: Child, path: string | undefined): 
     if (phase === 'approved') look.mayApprove = true
     if (child.isStopped) return false
     look.wake = text // held before its first submit
-    if (server !== undefined) look.offFor = server
+    if (server !== undefined) {
+      look.offFor = server
+      $.ui.toast(FAILED_TOAST) // the child's stderr, which says why, is never kept
+    }
     return true
   } finally {
     if (look.child === child) look.child = undefined

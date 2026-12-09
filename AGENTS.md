@@ -320,8 +320,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   it, and only when the hooks beneath it (mods below, the user's settings hooks) give no `decision` and no
   `block` of their own, which go back unchanged; anything else they return (a `preventContinuation`) stays beside
   the allow. Any other request, a later one and one with no window open get `next(e)`, Claude Code's own dialog.
-  Any other end (a non-zero exit, a signal, a failed start, another stdout) sends the fixed did-not-run message,
-  ends the review, and takes no plan over for the rest of the load or until `inbox.json`'s `server_id` changes. A
+  Any other end (a non-zero exit, a signal, a failed start, another stdout) sends the fixed did-not-run message
+  and a fixed toast (no path), ends the review, and takes no plan over for the rest of the load or until `inbox.json`'s `server_id` changes. A
   prompt outside plan mode ends a kept approval, and a review whose child runs in this load, as a native success does.
   It writes no file and shows no link. Other installed mods are trusted, as they can write `$.state` and rewrite the
   tool's input; whoever can write the answers or plan file, or get a start link of the inbox, can approve, and that

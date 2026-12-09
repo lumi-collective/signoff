@@ -1989,6 +1989,7 @@ const ANSWERED_DENY =
 const DID_NOT_RUN = `${FRAME}the Signoff review did not run, so the plan is not approved. Call ExitPlanMode again.`
 const SAVED_TOAST = 'Signoff: the answer is saved; send any message and the agent gets it'
 const NOT_RUN_TOAST = 'Signoff: the plan review did not run; send any message and the agent learns it'
+const FAILED_TOAST = "Signoff: the plan review did not run, so Claude Code's own dialog asks; after a plugin update, restart the inbox (signoff inbox stop, then signoff inbox open)"
 
 // The date as the mod's machine has it: the same local getters, whatever the zone.
 const day = new Date(NOW)
@@ -2335,6 +2336,7 @@ for (const c of FAILURES) {
     w.spawns[0]?.end(c.stdout ?? '', c.code === undefined ? 0 : c.code, c.signal ?? null)
     await after(1000)
     expect(w.submits.map(s => [s.text, s.asUser])).toEqual([[DID_NOT_RUN, undefined]])
+    expect(w.toasts).toEqual([FAILED_TOAST]) // the user learns it too, with no path
     expect(w.planAtSubmit[0]?.phase).toBe(null) // ended with it, so a reload does not respawn it
     expect([w.plan, w.reads.includes(ANSWERS)]).toEqual([idle, false])
     await exitPlan($)
@@ -2413,7 +2415,7 @@ test('a dropped did-not-run message: the second toast, which claims no saved ans
   await reviewing($, w, after)
   w.spawns[0]?.end('', 1)
   await after(1000)
-  expect(w.toasts).toEqual([NOT_RUN_TOAST])
+  expect(w.toasts).toEqual([FAILED_TOAST, NOT_RUN_TOAST])
   w.drop = undefined
   await turn($)
   await after(1000)
