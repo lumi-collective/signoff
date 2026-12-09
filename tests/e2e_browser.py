@@ -4129,6 +4129,8 @@ LABELS_LOST = ('Signoff lost the inbox: it stopped or restarted, or closed this 
                'no longer saves or updates. Copy any text you have not saved, then open the inbox again (/signoff:open '
                'in Claude Code).')
 LABELS_HISTORY_GONE = 'The inbox has stopped, so pictures no longer load. Open the inbox again.'
+LABELS_STALE = ('Changed in another tab or window, so this tab can no longer save. Copy any text you have not saved '
+                'yet, then reload to see the latest answers.')
 
 
 def run_connection(work):
@@ -4243,6 +4245,21 @@ def run_connection(work):
         browser.js(shown)
         got = wait_for("the banner after a failed look", lambda: browser.js(alarm), timeout=5)
         check(got == LABELS_LOST, "a lost inbox should show in the banner with nothing typed: %r" % got)
+        # Another tab's change stays in the banner: a later save that goes through does not give back the old one.
+        inbox = round_page()
+        browser.js(stub)
+        browser.js("window.__save = ['fail', 'stale']")
+        browser.click("#r0-free")
+        browser.call("Input.insertText", text=" a")
+        wait_for("the banner after a refused save", lambda: browser.js(banner) == [True, LABELS_LOST], timeout=5)
+        browser.call("Input.insertText", text=" b")
+        wait_for("the banner saying another tab", lambda: browser.js(banner) == [True, LABELS_STALE], timeout=5)
+        browser.call("Input.insertText", text=" c")
+        wait_for("a save that goes through", lambda: browser.js(
+            "/^Saved /.test(document.getElementById('status').textContent)"), timeout=5)
+        got = browser.js(banner)
+        check(got == [True, LABELS_STALE], "another tab's change should stay in the banner: %r" % got)
+        end_inbox(inbox, script, env, home)
         # The past-decisions page under the inbox: a failed look says so in its notice.
         inbox, err, start = serve()
         inboxes.append((inbox, err))

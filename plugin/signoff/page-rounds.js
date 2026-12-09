@@ -536,6 +536,7 @@
             if (/another tab/.test(m)) {
               // Another tab saved this round since: say so where it cannot be missed.
               status.textContent = L.stale;
+              bannerWas = null;  // no later save gives back an older banner over this one
               var banner = byId('banner');
               banner.textContent = L.stale;
               banner.classList.add('on');
