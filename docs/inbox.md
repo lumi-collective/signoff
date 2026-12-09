@@ -3,7 +3,8 @@
 One browser tab for every project: what waits on you, then each project's open todo items.
 
 Ask the agent to open the Signoff inbox. The plugin's `signoff` command is on the PATH of Claude Code's Bash
-tool only; in your own terminal, run the same program from a clone of this repository:
+tool and of its shell mode, so you can also type `! signoff inbox open` in the prompt. In your own terminal, run
+the same program from a clone of this repository:
 
 ```bash
 python3 -I plugin/signoff/signoff.py inbox open   # starts the inbox when it does not run, then opens it in your browser
