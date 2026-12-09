@@ -466,14 +466,16 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   the page change only on a reload, which the page makes itself: the 5-second `state` poll keeps the tab title's
   count and, when it differs from the rows, the page reloads its own URL (never the single-use start link) if that
   loses nothing: no typed text in any row's view, no sheet, drawer, picker, help or Focus, no selected text, the
-  focus not in a field, and not within 15 seconds of this page's own load. The open row, the filter, the search and
+  focus not in a field, and not within 15 seconds of this page's own load. A failed poll hides the bar's state and
+  says in the bar at the top that the inbox is lost (no Reload); a 404 ends the poll, a refused connection keeps it,
+  and its first success puts the bar back. The open row, the filter, the search and
   both scrolls come back from `sessionStorage`, once (no test pins these two). A round's `context` is one line, cut
   to `MAX_CONTEXT`, the project's folder and the user's home replaced; Answered rows, `rows`, `state.json` and the
   app never get it. Answered, Parked and Idle rows count nowhere (not in `state.json`, the tab title, the sidebar
   or the Dock badge). A live session that waits on the user is a row in Waiting on you; for a `bg` session it shows
   `claude attach <short id>` (the session id's first 8 characters, sent only when they are lowercase hex). The page
   data gets the short id, never the session id, a message or the prompt. Tests:
-  `e2e_browser.py::run_inbox+run_first_screen+run_phone+run_round_age+run_header+run_readonly+run_parked+run_parked_typed+run_inbox_search+run_live`,
+  `e2e_browser.py::run_inbox+run_first_screen+run_phone+run_round_age+run_header+run_readonly+run_parked+run_parked_typed+run_inbox_search+run_live+run_connection`,
   `test_inbox.py::InboxPage+InboxLive+InboxRows+InboxParked+InboxPrefs`.
 - **A round's page uses the same shell** (`shell()` in the page: sidebar, drawer, key bar, Focus's bar; one copy
   for both pages): the rounds as a vertical WAI-ARIA tablist, each item's margin, the number item, the `settled`

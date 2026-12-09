@@ -4125,6 +4125,56 @@ def run_held(work):
 
 
 LABELS_HELD = 'This round is open in another Signoff run, so it is shown read only here. Answer it there.'
+LABELS_LOST = ('Signoff lost the inbox: it stopped or restarted, or closed this page after 12 hours unused. This page '
+               'no longer saves or updates. Copy any text you have not saved, then open the inbox again (/signoff:open '
+               'in Claude Code).')
+
+
+def run_connection(work):
+    """The inbox goes away under open pages: the list says so in its top bar in place of Up to date, and its tab
+    title too."""
+    sg = _signoff()
+    home, root = work / "lost-home", work / "lost-project"
+    topic = root / ".signoff" / "2026-01-15-lost"
+    topic.mkdir(parents=True)
+    (root / ".git").mkdir()
+    shutil.copyfile(str(DEMO / "round-04.json"), str(topic / "round-01.json"))
+    pid = sg.project_id(root.resolve())
+    for sub in ("projects", "runs"):
+        (home / sub).mkdir(parents=True, mode=0o700)
+    (home / "projects" / (pid + ".json")).write_text(json.dumps(
+        {"schema": 1, "id": pid, "root": str(root.resolve()), "name": "lost-project"}), encoding="utf-8")
+    (home / "runs" / "0123456789abcdef.json").write_text(json.dumps(
+        {"schema": 1, "run": "0123456789abcdef", "project": pid, "folder": str(topic.resolve()),
+         "rounds": ["round-01.json"], "mode": "waiter", "pid": os.getpid(), "started": sg.utc_now()}), encoding="utf-8")
+    env = dict(os.environ, SIGNOFF_INBOX_HOME=str(home))
+    script = [sys.executable, "-I", "-B", str(ROOT / "plugin" / "signoff" / "signoff.py")]
+    browser = Browser(str(work / "profile-lost"))
+
+    def serve():
+        err = []
+        proc = spawn(script + ["inbox", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                     universal_newlines=True, encoding="utf-8", errors="replace")
+        threading.Thread(target=pump, args=(proc.stderr, err), daemon=True).start()
+        return proc, err, wait_for("a start link from the inbox", lambda: inbox_link(proc, err, script, env, home))
+
+    inbox, inbox_err, start = serve()
+    try:
+        browser.call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
+        browser.call("Page.enable")
+        browser.call("Page.navigate", url=start)
+        wait_for("the list", lambda: browser.js("!!document.querySelector('a.ib-main[href*=\"run/\"]')"))
+        end_inbox(inbox, script, env, home)
+        lost = ("(function () { var f = document.querySelector('.ib-fresh'), s = document.querySelector('.bar-state');"
+                " return !!f && !f.hidden && [f.innerText.trim(), s.hidden, document.title]; })()")  # no Reload
+        got = wait_for("the list saying the inbox is lost", lambda: browser.js(lost), timeout=8)
+        check(got == [LABELS_LOST, True, "Inbox (not connected)"], "the list should say the inbox is lost: %r" % got)
+    except E2EError:
+        sys.stderr.write("--- inbox stderr ---\n" + "".join(inbox_err))
+        raise
+    finally:
+        kill(browser.proc)
+        end_inbox(inbox, script, env, home)
 
 
 PLAN_ANSWER = """(function () {
@@ -4349,6 +4399,7 @@ def run():
         run_parked_typed(work)
         run_focus_link(work)
         run_held(work)
+        run_connection(work)
         run_plan(work)
         run_round_age(work)
     topic = work / "2026-01-05-settings"
@@ -4547,6 +4598,7 @@ def main():
              "a panel row's start link opens its item in Focus (a hash naming nothing is ignored); "
              "a round another run holds, opened from the inbox, says so with no Done, and Ctrl+Enter there claims "
              "none and writes nothing; "
+             "an inbox gone under the list: its top bar and tab title say so, with no Reload; "
              "a plan round from signoff plan: two options, none preselected, the plan open, Approve and Done, exit 0, "
              "the answers the mod takes as an approval; "
              "a round asked 3 days ago: the 2-day pill on its row (from the file's time, the clock on the run's "

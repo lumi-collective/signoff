@@ -95,6 +95,10 @@
       showing: 'Showing {f}', detail: 'Open item', pickRow: 'Pick a row to see it here.', openRound: 'Open round',
       focusOf: '{i} of {n}', prev: 'Previous', next: 'Next', leaveFocus: 'Leave Focus',
       upToDate: 'Up to date', changed: 'Changed since this page loaded', reload: 'Reload', waitsHere: 'waiting on you',
+      inboxLost: 'Signoff lost the inbox: it stopped or restarted, or closed this page after 12 hours unused. This page '
+        + 'no longer saves or updates. Copy any text you have not saved, then open the inbox again (/signoff:open in '
+        + 'Claude Code).',
+      inboxLostTitle: 'Inbox (not connected)',
       workingN: '{n} agents working', workingOne: '1 agent working', kMoveShort: 'move', kOpenShort: 'open',
       kFocusShort: 'focus', kKeysShort: 'keys', kFocus: 'Focus: one item at a time',
       kBack: 'close the open item, the sidebar or Focus; or this list',

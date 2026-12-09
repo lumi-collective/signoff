@@ -155,16 +155,31 @@
       status.textContent = note;
       if (to) to.go.focus();
     }
+    // A failed poll says the inbox is lost, in place of Up to date. A 404 (this page's token closed: the inbox
+    // restarted, or the page sat unused) ends the poll; a refused connection may pass, so the poll goes on.
+    var lost = false;
+    function lose(gone) {
+      if (gone) clearInterval(poll);
+      lost = true;
+      state.hidden = freshGo.hidden = true;  // a reload would bring the same closed token
+      freshText.textContent = L.inboxLost;
+      fresh.hidden = false;
+      document.title = L.inboxLostTitle;
+    }
     var poll = setInterval(function () {
       fetch('state').then(function (r) {
-        if (r.status === 503) return null;  // not counted yet: the next poll asks again
-        if (!r.ok) throw new Error(r.status);
-        return r.json();
-      }).then(function (s) {
-        if (!s || typeof s.waiting !== 'number') return;
-        clocks.forEach(function (c) { c.t.textContent = ago(c.stamp); });
-        counted(s);
-      }).catch(function () { clearInterval(poll); });  // the page closed or the inbox stopped: the title stays
+        if (r.status === 503) return;  // not counted yet: the next poll asks again
+        if (!r.ok) return lose(r.status === 404);
+        return r.json().then(function (s) {
+          if (lost) {
+            lost = state.hidden = freshGo.hidden = false;
+            fresh.hidden = true;
+          }
+          if (!s || typeof s.waiting !== 'number') return;
+          clocks.forEach(function (c) { c.t.textContent = ago(c.stamp); });
+          counted(s);
+        });
+      }, function () { lose(false); });
     }, 5000);
 
     // Moving the open item, and the narrow layouts: the drawer and the sheet keep the rest inert while open.
