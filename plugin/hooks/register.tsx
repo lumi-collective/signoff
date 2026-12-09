@@ -104,10 +104,10 @@ const look = {
   isBusy: false,
   isOpening: false, // a panel row's `signoff inbox open` runs
   // The inbox's version against this plugin's: own is read once per load (null: none, so never older); inboxKey
-  // is inbox.json's time and size at its last read, isOld what that read said, shownOld what show() last drew.
+  // is inbox.json's time and size at its last read (null: none yet this load), shownOld what show() last drew.
+  // What the read said lives only in $.state (oldA), which a reload keeps.
   own: undefined as number[] | null | undefined,
-  inboxKey: '',
-  isOld: false,
+  inboxKey: null as string | null,
   shownOld: false,
   // The requests: their own flag, so a submit the engine holds does not hold up the count.
   isDelivering: false,
@@ -259,7 +259,7 @@ async function show($: Engine, live: number | undefined) {
     }
   }
   const n = live ?? 0
-  const old = look.isOld
+  const old = await read($, oldA)
   if (look.isShown && n === (await read($, countA)) && old === look.shownOld) return
   look.isShown = true
   look.shownOld = old
@@ -298,9 +298,7 @@ async function lookVersion($: Engine, home: string | undefined) {
   if (key === look.inboxKey) return
   look.inboxKey = key
   const old = !!home && key !== '' && (await isOlder($, home))
-  if (old === look.isOld) return
-  look.isOld = old
-  await update($, oldA, () => old)
+  if (old !== (await read($, oldA))) await update($, oldA, () => old)
 }
 
 // The one way this mod puts text before the model, one submit out at a time: deliver waits while a wake is out and
@@ -1066,7 +1064,7 @@ async function restartInbox($: Engine) {
     }
     // A stop that fails (an inbox stuck, say) still goes on to open, which says what it found.
     await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'stop'], { timeoutMs: 15_000 }).catch(() => undefined)
-    look.inboxKey = '' // the next look reads the new inbox.json
+    look.inboxKey = null // the next look reads the new inbox.json
     const said = await openInbox($)
     $.ui.toast(said === OPENED ? RESTARTED : said)
   } finally {

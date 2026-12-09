@@ -735,6 +735,51 @@ for (const hint of ['status', 'off']) {
   })
 }
 
+test('status: the status line follows the inbox getting older or newer while the count stays', { options: { hint: 'status' } }, async ($, on) => {
+  const { w, after } = world(on)
+  w.manifest = MINE
+  w.state([{ id: ID, waiting: 2 }])
+  serving(w, { version: '0.6.2' })
+  await start($)
+  await after(5000)
+  expect(w.statuses.at(-1)).toBe('Signoff: 2 waiting · /signoff:open')
+  serving(w, { version: '0.6.1' })
+  await after(5000)
+  expect(w.statuses.at(-1)).toBe('Signoff: 2 waiting · inbox out of date · /signoff:open')
+  serving(w, { version: '0.6.2' })
+  await after(5000)
+  expect(w.statuses.at(-1)).toBe('Signoff: 2 waiting · /signoff:open')
+})
+
+// A reload keeps $.state: an isOld left true by the last load, as a prepended mod stands in for the kept value.
+const keptOld = {
+  name: 'keptold',
+  tier: 'prepend' as const,
+  register(on: On) {
+    let kept: unknown = true
+    on('state.get', async (_, e, next) => ((e as { key?: string }).key === 'isOld' ? { value: { value: kept, version: 1 } } : next(e)))
+    on('state.set', async (_, e, next) => {
+      const write = e as { key?: string; value?: unknown }
+      if (write.key !== 'isOld') return next(e)
+      kept = write.value
+      return { value: { isSet: true as const, version: 2 } }
+    })
+  },
+}
+for (const isAlive of [true, false]) {
+  test(`a reload with isOld kept true and ${isAlive ? 'an inbox of the same version' : 'no live inbox'}: the band clears`, { plugins: [keptOld] }, async ($, on) => {
+    const { w, after } = world(on)
+    w.manifest = MINE
+    w.state([{ id: ID, waiting: 0 }])
+    serving(w, { version: '0.6.2' })
+    await start($)
+    await after(20_000, { isAlive })
+    expect(await bandTexts($)).toEqual(['engine'])
+    await openCommand($)
+    expect((await paneButtons($)).buttons.map(b => b.key)).not.toContain('restart')
+  })
+}
+
 test('Restart the inbox: stop, then open, one at a time, with a fixed toast; not when the inbox is no longer older', async ($, on) => {
   const { w, after } = world(on)
   w.manifest = MINE
