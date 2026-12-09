@@ -1425,6 +1425,20 @@ class InboxPort(unittest.TestCase):
         self.assertEqual(resp.status, 303)
         self.assertEqual(run.request("GET", resp.getheader("Location"))[0].status, 200)
 
+    def test_stop_returns_once_inbox_lock_is_free(self):
+        import fcntl
+        proc = self.serve(0)
+        self.addCleanup(lambda: (proc.poll() is None and proc.kill(), proc.communicate()))
+        deadline = time.monotonic() + 30
+        while not os.path.exists(os.path.join(self.home, "inbox.json")):  # written after the socket listens
+            self.assertTrue(proc.poll() is None and time.monotonic() < deadline, "the inbox did not start")
+            time.sleep(0.1)
+        stopped = subprocess.run(COMMAND + ["inbox", "stop"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 env=dict(os.environ, SIGNOFF_INBOX_HOME=self.home), timeout=30)
+        self.assertEqual((stopped.returncode, stopped.stdout), (0, b""), stopped.stderr)
+        with open(os.path.join(self.home, "inbox.lock"), "rb") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # BlockingIOError while the inbox still holds it
+
     def test_a_taken_port_stops_it_in_one_line(self):
         for address in ("127.0.0.1", "0.0.0.0"):
             with socket.socket() as taken:

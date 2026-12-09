@@ -505,6 +505,7 @@ class InboxServer(_Server):
         os.chmod(str(home), 0o700)  # one that already was there, made by hand, may be open to others
         self.home, self.held, self.control = home, None, None
         self.scan_lock, self.closed = threading.RLock(), threading.Event()
+        self.stopping = False  # set by a stop, before its answer: no link from then on
         self.state = self.written = self.state_failed = None  # the count now, and the one state.json last got
         self.backs = 0  # rises of the count the user's own Back made, in state.json: a reader does not notify them
         # Before inbox.lock is made: it turns runs and hooks to the inbox's ways for good, and no inbox would run.
@@ -591,17 +592,20 @@ class InboxServer(_Server):
             for g in getattr(self, "groups", ()):
                 if g:
                     g.release()
-        if self.control is not None:
-            try:  # on Linux, close() alone leaves the socket listening while serve_control waits in accept()
-                self.control.shutdown(socket.SHUT_RDWR)
-            except OSError:  # macOS: a listening socket is not connected
-                pass
-            self.control.close()
+        self.close_control()
         if getattr(self, "socket", None) is not None:
             self.server_close()
         if self.held is not None:
             unlock(self.held)
             self.held = None
+
+    def close_control(self):
+        if self.control is not None:
+            try:  # on Linux, close() alone leaves the socket listening while serve_control waits in accept()
+                self.control.shutdown(socket.SHUT_RDWR)
+            except OSError:  # macOS: a listening socket is not connected
+                pass
+            self.control.close()  # a second close does nothing
 
     def new_pair(self, to=""):
         """A new start link and the page token it opens; its first use goes to `to` under that token."""
@@ -783,7 +787,14 @@ class InboxServer(_Server):
                     op = req.get("op") if isinstance(req, dict) else None
             except (OSError, ValueError, RecursionError):
                 pass
-            if op == "open" and not any(k in req for k in TARGET):  # a plain open ignores keys it does not know
+            if self.stopping:  # a request taken before the stop closed the socket: a link would die at once
+                reply = {"error": "the inbox is stopping"}
+            elif op == "stop":
+                # The socket closes before the answer, so a client asking after it finds no inbox and starts one.
+                self.stopping = True
+                self.close_control()
+                reply = {"ok": True}
+            elif op == "open" and not any(k in req for k in TARGET):  # a plain open ignores keys it does not know
                 reply = {"link": self.new_pair()}
             elif op == "open":
                 target = [req.get(k) for k in TARGET]
@@ -793,8 +804,6 @@ class InboxServer(_Server):
                 project = req.get("project")
                 reply = (self.rows(project) if isinstance(project, str) and HEX16.fullmatch(project)
                          else {"error": "rows needs a project id"})
-            elif op == "stop":
-                reply = {"ok": True}
             else:
                 reply = {"error": 'unknown request; send {"op": "open"}, {"op": "stop"}, '
                                   '{"op": "rows", "project": <id>}, or {"op": "open", '
@@ -1316,8 +1325,9 @@ def _inbox_open(no_open, target=None):
         print("signoff: the Signoff home %s is not an absolute path" % home, file=sys.stderr)
         return EXIT_ERROR
     log = home / "logs" / "inbox.log"
-    child = None
-    if not inbox_alive(home):
+
+    def start():
+        """The child inbox, or an exit code when it cannot be started."""
         if env_port() is None:  # the inbox it starts would only say so in its log
             print(BAD_ENV_PORT, file=sys.stderr)
             return EXIT_ERROR
@@ -1328,18 +1338,28 @@ def _inbox_open(no_open, target=None):
             log.parent.mkdir(mode=0o700, exist_ok=True)
             fd = os.open(str(log), os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
             with os.fdopen(fd, "ab") as out:
-                child = subprocess.Popen([sys.executable, "-I", "-B", str(Path(__file__).resolve().with_name("signoff.py")), "inbox", "serve"],
-                                         stdin=subprocess.DEVNULL, stdout=out, stderr=out, close_fds=True,
-                                         start_new_session=True)  # not stopped with this command or its terminal
+                return subprocess.Popen([sys.executable, "-I", "-B", str(Path(__file__).resolve().with_name("signoff.py")), "inbox", "serve"],
+                                        stdin=subprocess.DEVNULL, stdout=out, stderr=out, close_fds=True,
+                                        start_new_session=True)  # not stopped with this command or its terminal
         except OSError as e:
             print("signoff: cannot start the inbox (%s)" % e, file=sys.stderr)
             return EXIT_ERROR
+
+    child = None
+    if not inbox_alive(home):
+        child = start()
+        if isinstance(child, int):
+            return child
     deadline = time.monotonic() + 15
     while True:
         try:
             link = inbox_request(home, "open", **(target or {})).get("link")
             break
         except OSError:
+            if child is None and not inbox_alive(home):  # the one it asked has stopped since: start a new one
+                child = start()
+                if isinstance(child, int):
+                    return child
             # The one it started has ended (a taken SIGNOFF_PORT, say) and none other came up: no use waiting.
             if child is not None and child.poll() is not None and not inbox_alive(home):
                 print("signoff: the inbox did not start; see %s" % log, file=sys.stderr)
@@ -1384,9 +1404,17 @@ def _inbox_rows(cwd):
 
 
 def _inbox_stop():
+    home = inbox_home()
     try:
-        inbox_request(inbox_home(), "stop")
+        inbox_request(home, "stop")
     except (OSError, AttributeError):  # AttributeError: no AF_UNIX
         print("signoff: no inbox is running", file=sys.stderr)
         return EXIT_ERROR
+    # It answers first and lets go of inbox.lock after its last look: wait, so an open right after starts a new one.
+    deadline = time.monotonic() + 5
+    while inbox_alive(home):
+        if time.monotonic() > deadline:
+            print("signoff: the inbox is still stopping", file=sys.stderr)
+            break
+        time.sleep(0.05)
     return EXIT_DONE

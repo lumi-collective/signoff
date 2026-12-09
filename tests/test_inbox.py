@@ -3591,6 +3591,63 @@ class InboxHistory(InboxTest):
 
 
 @unittest.skipUnless(POSIX, "the control socket is a Unix socket; the inbox does not run on Windows yet")
+class InboxStopping(InboxTest):
+    """A stop and an open right after it: the stopping inbox hands out no link, stop returns once inbox.lock is
+    free, and an open whose inbox stopped meanwhile starts a new one."""
+
+    def start_slow(self):
+        """The inbox as _inbox_serve runs it, with a close that takes a second (a look still in progress)."""
+        self.server = signoff.InboxServer(self.home)
+
+        def run(server=self.server):
+            try:
+                server.serve_forever(0.05)
+            finally:
+                time.sleep(1)
+                server.close()
+        self.thread = threading.Thread(target=run, daemon=True)
+        self.thread.start()
+
+    def stop(self):  # tearDown's: the thread closes it
+        self.thread.join(10)
+        self.server = None
+
+    def test_stop_returns_once_the_lock_is_free(self):
+        self.start_slow()
+        with mock.patch.dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home)), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(signoff.main(["inbox", "stop"]), 0)
+        self.assertFalse(signoff.inbox_alive(self.home))
+
+    def test_a_stopping_inbox_gives_no_link(self):
+        self.start_slow()
+        self.assertEqual(signoff.inbox_request(self.home, "stop"), {"ok": True})
+        try:
+            reply = signoff.inbox_request(self.home, "open")
+        except OSError:
+            reply = None
+        self.assertNotIn("link", reply or {})
+
+    def test_open_starts_an_inbox_when_the_one_it_asked_stopped(self):
+        class Child:
+            def poll(self):
+                return 1
+        alive = iter([True])
+        started = []
+        out, err = io.StringIO(), io.StringIO()
+        with patch_all("inbox_alive", lambda home: next(alive, False)), \
+                patch_all("inbox_request", side_effect=ConnectionRefusedError), \
+                mock.patch.object(subprocess, "Popen", side_effect=lambda *a, **k: started.append(a) or Child()), \
+                mock.patch.dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home)), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            began = time.monotonic()
+            code = signoff.main(["inbox", "open", "--no-open"])
+        self.assertLess(time.monotonic() - began, 2)
+        self.assertEqual((code, out.getvalue(), len(started)), (1, "", 1), err.getvalue())
+        self.assertIn("did not start", err.getvalue())
+
+
+@unittest.skipUnless(POSIX, "the control socket is a Unix socket; the inbox does not run on Windows yet")
 class InboxCli(unittest.TestCase):
     """The commands as the user and the hooks run them: serve, open, stop; and the waiter woken by an inbox answer."""
 
@@ -3644,6 +3701,20 @@ class InboxCli(unittest.TestCase):
         self.assertEqual((proc.returncode, out), (0, ""), err)
         self.assertNotIn("/b/", err)  # the server's own output (its log when detached) never holds a link
         self.assertEqual(self.run_cli("inbox", "stop").returncode, 1)
+
+    def test_open_right_after_stop_gives_a_live_link(self):
+        self.serve()
+        self.assertEqual(self.run_cli("inbox", "stop").returncode, 0)
+        opened = self.run_cli("inbox", "open", "--no-open")
+        try:
+            self.assertEqual(opened.returncode, 0, opened.stderr)
+            found = re.search(r"http://(127\.0\.0\.1:([0-9]+))(/b/\S+/)", opened.stderr)
+            conn = http.client.HTTPConnection("127.0.0.1", int(found.group(2)), timeout=10)
+            conn.request("GET", found.group(3), headers={"Host": found.group(1)})
+            self.assertEqual(conn.getresponse().status, 303)
+            conn.close()
+        finally:
+            self.run_cli("inbox", "stop")  # the new one is detached
 
     def test_serve_takes_signoff_port(self):
         port = free_port()

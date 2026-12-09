@@ -174,7 +174,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   makes a pair: a start link that works once within `START_TTL` seconds, and the page token it
   opens, closed after `PAGE_IDLE` seconds without a request. A second use, or a late first one, gets 410 (404 once
   the inbox has dropped the closed pair) and closes that pair only (its page token opens nothing more); the inbox
-  and other pairs go on. Each connection gets its own thread and 5 seconds in all. The home must be a folder of
+  and other pairs go on. Each connection gets its own thread and 5 seconds in all. After `stop` the inbox closes
+  its control socket before it answers, and a request already taken gets `{error}`, never a link. Tests:
+  `test_inbox.py::InboxStopping`, `test_contract_http.py::InboxPort`. The home must be a folder of
   the user's own, not a link. No route, log line or file ever holds a link or a token. Its routes,
   all under a live page token with the same Host rule: `GET /<page>/` (the list), `GET /<page>/state` (the
   count as in `state.json`, JSON), `GET /<page>/run/<n>/` (a
@@ -661,7 +663,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   port in use, each one line), 130 on Ctrl+C; `open`
   and `stop` exit 0, or 1 when no inbox answers (`open` also for a bad `SIGNOFF_PORT` when it would start one, and at once,
   not after its 15 s, when the inbox it started has ended and none other holds `inbox.lock`, as on a taken port); `open` with a target also exits 1 for a malformed target, and
-  `open --app` (with a target or none) exits 1 as a usage error. `signoff inbox done <id>` exits 0 (also when marked before), or
+  `open --app` (with a target or none) exits 1 as a usage error. `stop` exits 0 once the inbox let go of
+  `inbox.lock` (it waits up to 5 s, then says so on stderr); `open` starts a new inbox when the one it asked stopped
+  meanwhile. `signoff inbox done <id>` exits 0 (also when marked before), or
   1 when there is no such request. `signoff inbox rows <folder>` exits 0 with its line (outside any project
   without asking an inbox, which need not run), or 1 with nothing on
   stdout for a relative folder or home, when no inbox answers, or when the inbox answers without `rounds`.
