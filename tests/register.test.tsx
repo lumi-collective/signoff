@@ -3924,6 +3924,19 @@ test('a prompt outside plan mode ends a kept approval; one in plan mode keeps it
   expect(w.plan).toEqual(idle)
 })
 
+test('plan off: a native success, a permission request and a prompt cost the mod nothing', { options: { plan: 'off' } }, async ($, on) => {
+  const { w, after } = world(on)
+  await start($)
+  await after(5000)
+  const cost = () => [w.planReads, w.order.filter(o => o === 'set:plan').length, w.spawns.length]
+  const before = cost()
+  expect(await exitPlan($)).toEqual(w.nativeAnswer) // a success: the plan went through Claude Code's own dialog
+  await asks($)
+  await $.classic.UserPromptSubmit({ hook_event_name: 'UserPromptSubmit', session_id: 's', transcript_path: '/t', cwd: ROOT, permission_mode: 'default', prompt: 'go on' } as never)
+  await after(1000)
+  expect(cost()).toEqual(before)
+})
+
 test('plan off at a load with an approval: it ends', { options: { plan: 'off' } }, async ($, on) => {
   const { w, after } = world(on)
   w.plan = held('approved', approvedText())

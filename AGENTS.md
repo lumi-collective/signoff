@@ -289,8 +289,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   project count while the inbox lives", `register.test.tsx` "Open opens the panel: the rounds and their questions",
   `register.test.tsx` "a toast once per session, when the count rises from 0 for two looks".
 
-  Plan review (AD-29): its tool hooks are `tool.call` on `ExitPlanMode` (its `.catch` is `next(e)`) and
-  `classic.PermissionRequest`, which answers that call's permission request for an approved plan. It takes a call
+  Plan review (AD-29): its hooks, registered only with `plan` `inbox` at the load (a change reloads the mod), are
+  `tool.call` on `ExitPlanMode`, `classic.UserPromptSubmit` and `classic.PermissionRequest`, which answers that
+  call's permission request for an approved plan. It takes a call
   over only when the `plan` option is `inbox` (off by default; any other value is off), it has armed, not on
   Windows, the inbox is live and the session's project found (checked at the call, also with `hint` `off`), the
   session id's first 8 characters are letters, digits or hyphens, the session root and the `folder` setting hold no

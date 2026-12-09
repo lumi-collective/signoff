@@ -1156,21 +1156,25 @@ export const register: Register = (on, options) => {
   on('session.start', onSessionStart)
   on('session.end', onSessionEnd)
   on('turn.start', onTurnStart)
-  // Past the hook's 10 seconds it lands here, so a native success ends the plan state here too. Not awaited: the
-  // handler has one second, and a late $ write lands (measured).
-  // A call here gets no allow: no window opens for a call whose decision was under way, and an open one closes.
-  on('tool.call', { tool: 'ExitPlanMode' }, onExitPlanMode).catch(async ($, e, next) => {
-    if (e.agentId === undefined) {
-      look.lapses += 1
-      look.window = undefined
-    }
-    const got = await next(e)
-    if (e.agentId === undefined && isSuccess(got)) void endPlan($)
-    return got
-  })
-  // Not under a guard that runs no classic hooks: there Claude Code's own dialog asks after the pass.
-  on('classic.PermissionRequest', onPermission).catch(($, e, next) => next(e))
-  on('classic.UserPromptSubmit', onPrompt).catch(($, e, next) => next(e))
+  // Only with the plan review on: off, a plan, a permission request and a prompt never reach the mod. An options
+  // change loads the module again, which registers them anew.
+  if (planReview() === 'inbox') {
+    // Past the hook's 10 seconds it lands here, so a native success ends the plan state here too. Not awaited: the
+    // handler has one second, and a late $ write lands (measured).
+    // A call here gets no allow: no window opens for a call whose decision was under way, and an open one closes.
+    on('tool.call', { tool: 'ExitPlanMode' }, onExitPlanMode).catch(async ($, e, next) => {
+      if (e.agentId === undefined) {
+        look.lapses += 1
+        look.window = undefined
+      }
+      const got = await next(e)
+      if (e.agentId === undefined && isSuccess(got)) void endPlan($)
+      return got
+    })
+    // Not under a guard that runs no classic hooks: there Claude Code's own dialog asks after the pass.
+    on('classic.PermissionRequest', onPermission).catch(($, e, next) => next(e))
+    on('classic.UserPromptSubmit', onPrompt).catch(($, e, next) => next(e))
+  }
   on('command.run', { command: COMMAND }, onCommandRun)
   on('ui.close', onClose)
   on('ui.render', { component: 'AbovePrompt' }, onBand)
