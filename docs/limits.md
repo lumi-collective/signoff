@@ -77,6 +77,9 @@ The band and the messages from the inbox:
 - A project that the session root moves into gets its older requests at a later session start with no other live
   session of the project.
 - A root move while `inbox requests` runs, which no look saw, still has that reply sent for the old root.
+- A message whose send was still waiting when the mod reloaded, and that an Esc then dropped, goes again at your
+  second turn after the reload. A `/cd` into another project between the reload and the Esc leaves it to a later
+  session start.
 - The hooks note a session by each event's `cwd`. After a shell `cd` into another project, the inbox can count the
   session there while its mod hands over the requests of the root's project.
 

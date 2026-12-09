@@ -36,7 +36,7 @@ type Plan = {
   after?: number
 } | null
 type Ran = { stdout: string; exitCode: number; isStdoutTruncated?: boolean }
-type Marks = { since: number; sent: string[]; project?: string; projects?: Record<string, number> } | null
+type Marks = { since: number; sent: string[]; project?: string; projects?: Record<string, number>; out?: string[] } | null
 type World = {
   files: Record<string, File>
   ran: string[][]
@@ -54,6 +54,8 @@ type World = {
   requestsOut: ((ids: string[]) => Ran) | undefined
   /** The prompts the mod submitted, and its requests marks as they stood at each submit. */
   submits: { text: string; asUser: boolean | undefined; sent: string[] }[]
+  /** The marks' `out` as it stood at each submit. */
+  outAtSubmit: (string[] | undefined)[]
   /** While set, a submit returns { drop } with it. */
   drop: string | undefined
   /** While set, a submit waits for it: one the engine holds. */
@@ -170,6 +172,7 @@ function world(
     marks: null,
     plan: null,
     planAtSubmit: [],
+    outAtSubmit: [],
     planReads: 0,
     isStateDead: false,
     planGetGate: undefined,
@@ -311,6 +314,7 @@ function world(
   on('prompt.submit', async (_, e) => {
     w.submits.push({ text: e.text, asUser: e.origin?.kind === 'plugin' ? e.origin.asUser : undefined, sent: [...(w.marks?.sent ?? [])] })
     w.planAtSubmit.push(w.plan)
+    w.outAtSubmit.push(w.marks?.out)
     // Past any test's count the prompt enters, which ends a resend loop: the test fails on its count and never spins.
     if (w.submits.length > MAX_SUBMITS) return { text: e.text }
     if (w.submitGate) {
@@ -1573,6 +1577,53 @@ test('the turn does not wait for the resend, and a reload during it finds the re
   release()
   await after(5000)
   expect(w.submits).toHaveLength(2)
+})
+
+// A batch whose submit was out when its load ended: the engine may still run it, or an Esc dropped it, which the
+// dead load could not unmark. Its ids are in $.state's out until a main turn settles it.
+test('a hand-over writes out before its submit and clears it once entered', async ($, on) => {
+  const { w, after, clock } = world(on)
+  await start($)
+  await after(5000)
+  request(w, 1, clock.now())
+  await after(5000)
+  expect(w.outAtSubmit).toEqual([[R(1)]])
+  expect(w.marks).toEqual({ since: NOW + 5000 - 10_000, sent: [R(1)], project: ID })
+})
+
+test('a submit left out by the last load that was dropped goes again at the second turn', async ($, on) => {
+  const { w, after } = world(on)
+  request(w, 1, NOW - 1000)
+  w.marks = { since: NOW - 20_000, sent: [R(1)], project: ID, out: [R(1)] }
+  await start($)
+  await after(10_000)
+  expect([requestRuns(w), w.submits]).toEqual([[], []]) // marked: the engine may still hold it
+  await turn($) // its text holds no line of the batch: no copy yet
+  await after(10_000)
+  expect([requestRuns(w), w.submits]).toEqual([[], []])
+  await turn($)
+  await after(5000)
+  expect([requestRuns(w), w.submits.map(s => s.text)]).toEqual([[asked(1)], [lineOf(R(1), 'message 1')]])
+  expect(w.marks).toEqual({ since: NOW - 20_000, sent: [R(1)], project: ID })
+  await turn($)
+  await turn($)
+  await after(10_000)
+  expect(w.submits).toHaveLength(1)
+})
+
+test('a submit left out by the last load that entered is let go at its own turn, with no copy', async ($, on) => {
+  const { w, after } = world(on)
+  request(w, 1, NOW - 1000)
+  w.marks = { since: NOW - 20_000, sent: [R(1)], project: ID, out: [R(1)] }
+  await start($)
+  await after(10_000)
+  await $.turn.start({ text: `${lineOf(R(1), 'message 1')}\n`, turnId: 't2' }) // the engine ran it: its own turn
+  await after(1000)
+  expect(w.marks).toEqual({ since: NOW - 20_000, sent: [R(1)], project: ID })
+  await turn($)
+  await turn($)
+  await after(10_000)
+  expect([requestRuns(w), w.submits]).toEqual([[], []])
 })
 
 test('what was marked done since the drop is left out at the turn; with all done, a turn then costs nothing', async ($, on) => {

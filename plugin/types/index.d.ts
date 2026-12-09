@@ -52,9 +52,10 @@ declare module 'claude-code' {
        * The inbox's requests to this session: the time (ms) from which a request file counts as new, set at the
        * first live look that finds the session root's project and again when the root moves into another one; that
        * project's id (absent in a state from before it); and the ids handed over not yet seen done (at most 1000, the
-       * oldest dropped). Null until then.
+       * oldest dropped); and, while a batch's submit is out, its ids, so a later load can let them go or hand them
+       * over again. Null until then.
        */
-      requests: { since: number; sent: string[]; project?: string } | null
+      requests: { since: number; sent: string[]; project?: string; out?: string[] } | null
       /** The plan review (a reload keeps it, with its wake). Null until a first take-over. */
       plan: PlanReview | null
     }

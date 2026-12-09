@@ -107,6 +107,11 @@ const look = {
   // After an Esc, Claude Code drops a plugin's prompt until the user sends input, so retries by time are not enough.
   dropped: [] as Line[], // the checked lines of the last dropped submit, for the next main turn
   isTurned: false, // a main turn started since the last hand-over began
+  // A batch the last load left out (its ids in $.state's out), which the engine may still run: only a turn's text
+  // says it entered. The first other main turn sends no copy; the second takes its marks off (isUnmarkDue).
+  leftIds: [] as string[],
+  hasSkippedOut: false,
+  isUnmarkDue: false,
   clears: 0, // the /clears this load saw: a hand-over begun before one writes and sends nothing after it
   // The plan review.
   queue: Promise.resolve() as Promise<unknown>, // see oneAtATime
@@ -326,6 +331,12 @@ async function deliver($: Engine, home: string, project: string, root: string) {
   const clears = look.clears
   try {
     const now = await $.clock.now()
+    if (look.isUnmarkDue) {
+      // No turn showed the last load's batch entered: its marks go, so this look hands it over again.
+      const out = look.leftIds
+      Object.assign(look, { isUnmarkDue: false, leftIds: [], listedAt: -1 })
+      await update($, requestsA, old => old && { since: old.since, sent: old.sent.filter(id => !out.includes(id)), project: old.project ?? project })
+    }
     const held = await read($, requestsA)
     // The mark is for the project beside it, set at the first live look; a reload keeps both. A root moved into
     // another project gets a new mark, as a /clear does: the ids handed over stay, and that project's older requests
@@ -371,7 +382,12 @@ async function deliver($: Engine, home: string, project: string, root: string) {
       .sort((a, b) => a.mtimeMs - b.mtimeMs || (a.name < b.name ? -1 : 1))
     const asked = fresh.slice(0, MAX_IDS).map(e => e.name.slice(0, 16))
     // Each write keeps the mark and its project as $.state holds them, and writes none back into a state a /clear emptied.
-    const keep = (ids: string[]) => update($, requestsA, old => old && { since: old.since, sent: ids, project: old.project ?? project })
+    // out: the ids of the batch whose submit is out, null once none is; left undefined, the state's stays.
+    const keep = (ids: string[], out?: string[] | null) =>
+      update($, requestsA, old => {
+        const o = out === undefined ? old?.out : out
+        return old && { since: old.since, sent: ids, project: old.project ?? project, ...(o && { out: o }) }
+      })
     if (sent.length !== mark.sent.length) await keep(sent)
     look.dropped = look.dropped.filter(d => fresh.some(e => e.name === `${d.id}.json`)) // less what is done since
     if (!asked.length) return
@@ -391,19 +407,21 @@ async function deliver($: Engine, home: string, project: string, root: string) {
     // What the command cut at MAX_HANDOVER_TEXT, what did not fit MAX_IDS, and what a resend did not hold go at the
     // next look.
     look.isCut = fresh.length > named.length
-    // Marked before it goes, so a reload while the engine holds the submit does not send it again.
+    // Marked before it goes, so a reload while the engine holds the submit does not send it again; out says which, so
+    // the next load can unmark a batch an Esc dropped after this load ended.
     const marked = [...sent, ...named].slice(-MAX_SENT)
-    await keep(marked)
+    await keep(marked, lines.length ? lines.map(l => l.id) : undefined)
     if (clears !== look.clears) return
     if (lines.length && !(await submit($, lines.map(l => l.line).join('\n')))) {
       // A /clear while the engine held the submit: writing the mark back would bring its batch into the new conversation.
       if (clears !== look.clears) return
-      await keep(marked.filter(id => !lines.some(l => l.id === id)))
+      await keep(marked.filter(id => !lines.some(l => l.id === id)), null)
       // Kept only for the root the command checked: after a move, the next look asks it again.
       if (look.project === project && look.root === root) look.dropped = lines
       else look.listedAt = -1
       return failed($, now)
     }
+    if (lines.length && clears === look.clears) await keep(marked, null) // entered: nothing of it is out
     look.failures = 0
     look.dropped = []
   } catch (err) {
@@ -1049,6 +1067,7 @@ async function arm($: Engine) {
   look.isWindows = (await $.env.get('OS')) === 'Windows_NT'
   if (look.isWindows) return // no inbox there yet: nothing to look at
   look.candidates = await candidates($)
+  look.leftIds = (await read($, requestsA).catch(() => null))?.out ?? []
   $.clock.every(EVERY, () => void poll($)) // a reload drops it with the module
   // In the queue, so a /clear during the read ends what it read.
   const held = await oneAtATime(async () => {
@@ -1097,9 +1116,29 @@ async function onTurnStart($: Engine, e: Args<'turn.start'>, next: Next<'turn.st
   const started = await next(e)
   if (e.agentId !== undefined) return started
   look.isTurned = true
+  if (look.leftIds.length) void leftAtTurn($, e.text).catch(() => undefined)
   if (look.dropped.length) void poll($).catch(() => undefined)
   if (look.wake !== undefined) void wakeAtTurn($, look.wake, e.text).catch(err => logPlanError($, err)) // a check of its own: isTurned is the hand-over's
   return started
+}
+
+// At a main turn, with a batch the last load left out: a turn whose text holds one of its lines (a merged turn's
+// does too) says it entered, and its out goes; the first other turn sends nothing, the second unmarks it.
+async function leftAtTurn($: Engine, text: string) {
+  const ids = look.leftIds
+  if (ids.some(id => text.includes(`inbox done ${id}`))) {
+    look.leftIds = []
+    await update($, requestsA, old => {
+      if (!old?.out) return old
+      const { out, ...rest } = old
+      const left = out.filter(id => !ids.includes(id))
+      return left.length ? { ...rest, out: left } : rest
+    })
+  } else if (!look.hasSkippedOut) look.hasSkippedOut = true
+  else {
+    look.isUnmarkDue = true
+    await poll($)
+  }
 }
 
 // Typed at the prompt it opens the panel and says nothing: the command's output row would go into the conversation.
