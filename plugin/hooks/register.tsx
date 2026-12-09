@@ -72,6 +72,7 @@ const FAILED_TOAST = 'Signoff: after a plugin update: /signoff:open, then Restar
 const OPENED = 'Signoff: the inbox is open; no browser window? Run signoff inbox open in a terminal'
 const RESTART = 'Restart the inbox (older than this plugin; open pages close)'
 const RESTARTED = 'Signoff: the inbox restarted; pages open before it are closed'
+const NOT_STOPPED = 'Signoff: the old inbox could not be stopped. It still runs, and Restart opened it.'
 const OUT_OF_DATE = 'inbox out of date'
 
 const countA = atom({ plugin: 'signoff', key: 'count' } as const, 0)
@@ -1062,11 +1063,11 @@ async function restartInbox($: Engine) {
       $.ui.toast(await openInbox($))
       return
     }
-    // A stop that fails (an inbox stuck, say) still goes on to open, which says what it found.
-    await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'stop'], { timeoutMs: 15_000 }).catch(() => undefined)
+    // A stop that fails (an inbox stuck, say) still goes on to open, which then opens that old inbox: no restart.
+    const stop = await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'stop'], { timeoutMs: 15_000 }).catch(() => undefined)
     look.inboxKey = null // the next look reads the new inbox.json
     const said = await openInbox($)
-    $.ui.toast(said === OPENED ? RESTARTED : said)
+    $.ui.toast(said !== OPENED ? said : stop?.exitCode === 0 ? RESTARTED : NOT_STOPPED)
   } finally {
     look.isOpening = false
   }

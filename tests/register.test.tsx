@@ -840,6 +840,23 @@ test('Restart the inbox in the band: no hotkey, and a failed open says so', asyn
   expect([restarts(w), w.toasts]).toEqual([['inbox stop', 'inbox open'], ['Signoff: the inbox did not open; run signoff inbox open in a terminal to see why']])
 })
 
+// A stuck old inbox that does not answer stop stays; the open then opens it, which is no restart.
+const NOT_STOPPED = 'Signoff: the old inbox could not be stopped. It still runs, and Restart opened it.'
+test('Restart the inbox when the stop fails: the toast never says it restarted', async ($, on) => {
+  const { w, after } = world(on)
+  w.manifest = MINE
+  serving(w, { version: '0.6.1' })
+  await start($)
+  await after(5000)
+  await openCommand($)
+  w.stopExit = 1
+  const panel = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  await panel.press({ key: 'restart' })
+  await panel.unmount()
+  expect([restarts(w), w.toasts]).toEqual([['inbox stop', 'inbox open'], [NOT_STOPPED]])
+  expect(NOT_STOPPED.length).toBeLessThanOrEqual(120)
+})
+
 test('no rounds while the band counts some: the panel says the rest waits in the inbox', async ($, on) => {
   const { w, after } = world(on)
   w.state([{ id: ID, waiting: 2 }]) // a waiting todo item and a session, say
