@@ -3700,7 +3700,7 @@ for (const c of [
   { name: 'another text', input: { plan: OTHER_PLAN, planFilePath: PLAN_FILE } },
   { name: 'no plan', input: { planFilePath: PLAN_FILE } },
   { name: 'a plan that is no text', input: { plan: 5, planFilePath: PLAN_FILE } },
-  { name: 'an unknown key', input: { ...CALLED, allowedPrompts: [] } },
+  { name: 'an unknown key', input: { ...CALLED, mode: 'x' } },
   { name: 'another plan file', input: { plan: CALLED.plan, planFilePath: `${HOME}/.claude/plans/b-plan.md` } },
   { name: 'no plan file', input: { plan: CALLED.plan } },
   { name: 'an input that is no object', input: null },
@@ -3718,6 +3718,18 @@ for (const c of [
     await calling
   })
 }
+
+// ExitPlanMode's one declared key, which Claude Code no longer uses: a Bash grant the user never saw in Signoff.
+test('an approved plan with allowedPrompts passes once, and the allow carries no allowedPrompts', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on)
+  w.plan = held('approved')
+  await start($)
+  const { calling, release } = await inWindow($, w, after)
+  expect(await asks($, { ...CALLED, allowedPrompts: [{ tool: 'Bash', prompt: 'run tests' }] })).toEqual(ALLOW)
+  expect(await asks($)).toEqual(DIALOG)
+  release()
+  await calling
+})
 
 test('a hook beneath that decides wins over the allow, and its answer goes back as it is', { options: { plan: 'inbox' } }, async ($, on) => {
   const { w, after } = world(on)

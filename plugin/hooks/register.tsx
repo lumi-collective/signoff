@@ -856,14 +856,17 @@ async function onPermission($: Engine, e: Args<'classic.PermissionRequest'>, nex
   window.isUsed = true
   const input = e.tool_input as Record<string, unknown> | null
   if (!input || typeof input !== 'object' || Array.isArray(input)) return next(e)
-  if (!Object.keys(input).every(key => key === 'plan' || key === 'planFilePath')) return next(e)
+  // allowedPrompts, ExitPlanMode's one declared key, Claude Code no longer uses: it may come, and never goes on.
+  if (!Object.keys(input).every(key => key === 'plan' || key === 'planFilePath' || key === 'allowedPrompts')) return next(e)
   if (typeof input.plan !== 'string' || input.plan.trimEnd() !== window.text || input.planFilePath !== window.file) return next(e)
   // The hooks beneath (mods below, the user's settings hooks) go first: a decision or a block of theirs goes back
   // unchanged, and the allow keeps whatever else they said (a continue: false: Claude Code did not stop on it there,
   // measured headless on 2.1.323 and 2.1.330).
   const below = await next(e)
   if (below.decision !== undefined || below.block !== undefined) return below
-  return { ...below, decision: { behavior: 'allow' as const, updatedInput: input } } // no mode: Claude Code picks it
+  // A Bash grant the user never saw in Signoff does not pass with the approval.
+  const { allowedPrompts: _, ...kept } = input
+  return { ...below, decision: { behavior: 'allow' as const, updatedInput: kept } } // no mode: Claude Code picks it
 }
 
 // Leaving plan mode by hand: the user's next prompt says so. It ends a kept approval, and a review whose child runs in

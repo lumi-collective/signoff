@@ -315,8 +315,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   took the approval and no interrupt came after it. While the passing call's `next(e)` runs, its window is open, in
   the module's memory only. The binding is by time, not by id: the permission request carries no `tool_use_id`. The
   window's first `classic.PermissionRequest` for `ExitPlanMode` with no `agent_id`
-  takes the window, matching or not. It gets the `allow` only with the keys `plan` and `planFilePath` and no
-  other, the plan equal to the approved text after the same trim and `planFilePath` as the passing call carried
+  takes the window, matching or not. It gets the `allow` only with the keys `plan`, `planFilePath` and
+  `allowedPrompts` (left out of the allow) and no other, the plan equal to the approved text after the same trim and `planFilePath` as the passing call carried
   it, and only when the hooks beneath it (mods below, the user's settings hooks) give no `decision` and no
   `block` of their own, which go back unchanged; anything else they return (a `preventContinuation`) stays beside
   the allow. Any other request, a later one and one with no window open get `next(e)`, Claude Code's own dialog.
