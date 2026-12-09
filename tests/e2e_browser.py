@@ -4158,7 +4158,25 @@ def run_connection(work):
         threading.Thread(target=pump, args=(proc.stderr, err), daemon=True).start()
         return proc, err, wait_for("a start link from the inbox", lambda: inbox_link(proc, err, script, env, home))
 
+    def round_page():
+        """A new inbox, and its round's page opened from the list."""
+        inbox, err, start = serve()
+        inboxes.append((inbox, err))
+        browser.call("Page.navigate", url=start)
+        page = wait_for("the round's row", lambda: browser.js(
+            "(function () { var a = document.querySelector('a.ib-main[href*=\"run/\"]'); return a && a.href; })()"))
+        browser.call("Page.navigate", url=page)
+        wait_for("the round's page", lambda: browser.js("!!document.querySelector('.item[data-item]')"))
+        return inbox
+
+    asks = ("performance.getEntriesByType('resource').filter(function (e) { return /\\/state$/.test(e.name); })"
+            ".length")
+    shown = "document.dispatchEvent(new Event('visibilitychange'))"  # the tab shown again
+    alarm = ("(function () { var b = document.getElementById('banner'); return b.classList.contains('on') && "
+             "b.textContent; })()")
+    inboxes = []
     inbox, inbox_err, start = serve()
+    inboxes.append((inbox, inbox_err))
     try:
         browser.call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
         browser.call("Page.enable")
@@ -4169,12 +4187,30 @@ def run_connection(work):
                 " return !!f && !f.hidden && [f.innerText.trim(), s.hidden, document.title]; })()")  # no Reload
         got = wait_for("the list saying the inbox is lost", lambda: browser.js(lost), timeout=8)
         check(got == [LABELS_LOST, True, "Inbox (not connected)"], "the list should say the inbox is lost: %r" % got)
+        # A round's page under the inbox asks for the list's state when shown again, which keeps its token open.
+        inbox = round_page()
+        check(browser.js(asks) == 0, "a round's page should not ask for state at its load")
+        browser.js(shown)
+        wait_for("the round's page asking for state when shown", lambda: browser.js(asks) > 0, timeout=5)
+        # The inbox goes: a save says so in the banner, not only in the status line.
+        end_inbox(inbox, script, env, home)
+        browser.click("#r0-free")
+        browser.call("Input.insertText", text="typed after the inbox went")
+        got = wait_for("the banner after a failed save", lambda: browser.js(alarm), timeout=5)
+        check(got == LABELS_LOST, "a failed save under the inbox should say it is lost: %r" % got)
+        # And with nothing typed, the look when the tab is shown again says so too.
+        inbox = round_page()
+        end_inbox(inbox, script, env, home)
+        browser.js(shown)
+        got = wait_for("the banner after a failed look", lambda: browser.js(alarm), timeout=5)
+        check(got == LABELS_LOST, "a lost inbox should show in the banner with nothing typed: %r" % got)
     except E2EError:
-        sys.stderr.write("--- inbox stderr ---\n" + "".join(inbox_err))
+        sys.stderr.write("--- inbox stderr ---\n" + "".join(e for _, err in inboxes for e in err))
         raise
     finally:
         kill(browser.proc)
-        end_inbox(inbox, script, env, home)
+        for proc, _ in inboxes:
+            end_inbox(proc, script, env, home)
 
 
 PLAN_ANSWER = """(function () {
@@ -4598,7 +4634,9 @@ def main():
              "a panel row's start link opens its item in Focus (a hash naming nothing is ignored); "
              "a round another run holds, opened from the inbox, says so with no Done, and Ctrl+Enter there claims "
              "none and writes nothing; "
-             "an inbox gone under the list: its top bar and tab title say so, with no Reload; "
+             "an inbox gone under the list: its top bar and tab title say so, with no Reload; a round's page from "
+             "the inbox asks for the count when shown again, and its banner says the inbox is lost after a failed "
+             "save or that look; "
              "a plan round from signoff plan: two options, none preselected, the plan open, Approve and Done, exit 0, "
              "the answers the mod takes as an approval; "
              "a round asked 3 days ago: the 2-day pill on its row (from the file's time, the clock on the run's "

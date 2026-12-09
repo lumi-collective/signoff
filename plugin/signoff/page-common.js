@@ -183,6 +183,9 @@
       historyNoticeNever: 'Csak olvasható. A terminálban Ctrl+C zárja be.', historyNoticeInbox: 'Csak olvasható.',
       historyGone: 'A Signoff leállt, ezért a képek már nem töltődnek be. Kérd meg az agentet, hogy nyissa meg újra a korábbi döntéseket.',
       historyGoneInbox: 'Az inbox leállt, ezért a képek már nem töltődnek be. Nyisd meg újra az inboxot.',
+      inboxLost: 'A Signoff elvesztette az inboxot: leállt vagy újraindult, vagy 12 óra használat nélkül lezárta ezt a '
+        + 'lapot. Ez a lap már nem ment és nem frissül. Másold ki a még nem mentett szöveget, majd nyisd meg újra az '
+        + 'inboxot (/signoff:open a Claude Code-ban).',
       search: 'Keresés', from: 'Ettől', fromHint: 'ÉÉÉÉ-HH-NN', count: '{n} / {t} kör', none: 'Egy kör sem felel meg.',
       st_done: 'kész', st_open: 'nyitott', st_new: 'megválaszolatlan', st_error: 'nem olvasható',
       outcome: 'Eredmény', logged: 'naplózva: {log}, {date}', warning: 'Figyelem', error: 'Ez a fájl nem olvasható.',

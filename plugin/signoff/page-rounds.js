@@ -520,6 +520,7 @@
           return r.json().then(function (j) { if (typeof j.rev === 'number') rev[ri] = j.rev; }, function () {})
             .then(function () {
               status.textContent = fmt(L.saved, {t: clock()});
+              if (bannerWas) alarm(null);
               if (done) {
                 closed[ri] = true;  // final on the server: stop taking edits that could no longer be saved
                 Array.prototype.forEach.call(byId('panel-' + ri).querySelectorAll('input, textarea, .mark-tools button, .mark-row button, .n button, .lfull'), function (i) {
@@ -540,16 +541,34 @@
               banner.classList.add('on');
             } else {
               status.textContent = /already done/.test(m) ? L.already : fmt(L.bad, {m: m.trim()});
+              alarm(status.textContent);
             }
             return failed();
           });
         }
         status.textContent = r.status === 413 ? L.tooLarge : fmt(L.couldNot, {s: r.status});
+        alarm(data.inbox && r.status === 404 ? L.inboxLost : status.textContent);  // the page token closed
         return failed();
       }, function () {
         status.textContent = L.offline;
+        alarm(data.inbox ? L.inboxLost : L.offline);
         return failed();
       });
+  }
+  // A failed save shows in the banner too, not only in the quiet status line. The banner's own text (a held or an
+  // orphan round, or none) comes back with the next save that goes through.
+  var bannerWas = null;
+  function alarm(text) {
+    var banner = byId('banner');
+    if (!bannerWas) bannerWas = {text: banner.textContent, on: banner.classList.contains('on')};
+    if (text === null) {
+      banner.textContent = bannerWas.text;
+      banner.classList.toggle('on', bannerWas.on);
+      bannerWas = null;
+      return;
+    }
+    banner.textContent = text;
+    banner.classList.add('on');
   }
   function save(keepalive) {
     clearTimeout(timer);
@@ -598,6 +617,23 @@
       byId('banner').textContent = L.orphan;  // the run that asked is gone; the round still takes answers
       byId('banner').classList.add('on');
     }
+    // The inbox closes a page token after PAGE_IDLE without a request, and this page asks nothing while read: a look
+    // at the list's count now and then keeps it open, and tells a lost inbox before a save does. Not on a run's own
+    // page, whose idle timeout is part of its contract.
+    var ping = function () {
+      fetch('../../state', {credentials: 'omit', cache: 'no-store'}).then(function (r) {
+        if (!r.ok && r.status !== 503) lostInbox();
+        return r.text();  // read to its end, so the request is finished
+      }, lostInbox).catch(function () {});
+    };
+    setInterval(ping, 60000);
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') ping();
+    });
+  }
+  function lostInbox() {
+    if (historyMode) showHeader({title: L.historyTitle, intro: L.historyIntro, notice: L.historyGoneInbox});
+    else alarm(L.inboxLost);
   }
   // r: the round shown, whose opening time goes on the project line (the Summary and the past-decisions page: none).
   function showHeader(d, r) {

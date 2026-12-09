@@ -186,8 +186,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   `POST /<page>/park` (Park and Back, the same rules with `MAX_PARK_BODY`; see the parking rule),
   `GET /<page>/history/<project id>/` (that project's past-decisions page, see its rule) and its `img/<k>`, and
   each run's boards under that run's own board token, a project's past-decisions boards under that project's
-  own. The list page asks for `state` every
-  5 seconds, so an open tab keeps its page token alive; a closed one expires after `PAGE_IDLE`.
+  own. The list page asks for `state` every 5 seconds, and a round's page and the past-decisions page under the
+  inbox every 60 seconds and when shown again, so an open tab keeps its page token alive; a closed one expires
+  after `PAGE_IDLE`.
 - **The mod's panel list is numbers and one-line titles.** `rows` takes `project`, a project id (16 hex digits;
   anything else gets `{error}`), and answers `{rounds: [{run, round, title, item, items: [{item, title}]}], more,
   inbox}`: each
@@ -485,10 +486,11 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   ends and a text over `MAX_COMMAND_TEXT` or `MAX_COMMAND_LINES`. This catches the known tricks, not every one: the
   user reads a command before running it. A `.md` attachment shows rendered or as lines; line notes are made in
   Lines only, and the choice is kept in page memory (`attState`), never in `prefs.json`; Zoom opens it in a reader dialog that saves nothing. A round's `context` is its
-  panel's first line (as text). The page data gets `mono` (`mono`, `color`: the inbox's monogram for the project's
+  panel's first line (as text). A failed save shows in the banner too; under the inbox a 404 or no answer says
+  the inbox was lost. The page data gets `mono` (`mono`, `color`: the inbox's monogram for the project's
   name) on a run and the past-decisions page, never more. Every label a round's page uses has English and Hungarian
   (a test reads the page for each `L.name`; a key built at run time, such as `L['st_' + s]`, it does not see). Tests:
-  `e2e_browser.py::run_first_screen+run_single+run_open_rounds+run_blocking+run_phone+run_number+run_settled+run_settled_views+run_commands+run_commands_elsewhere+run_markdown+run_reader+run_attachment+run_line_notes+run_focus_link+run_round_age+run_header`,
+  `e2e_browser.py::run_first_screen+run_single+run_open_rounds+run_blocking+run_phone+run_number+run_settled+run_settled_views+run_commands+run_commands_elsewhere+run_markdown+run_reader+run_attachment+run_line_notes+run_focus_link+run_round_age+run_header+run_connection`,
   `test_schema.py::NumberItem+NumberAnswers`, `test_rounds.py::Page`.
 - **Nothing is deleted.** Signoff writes the answers file and its Markdown copy (both atomically) and, only
   when absent, a `.gitignore`. `signoff plan` writes `plan-NN.md`, `round-NN.json` and, for a
