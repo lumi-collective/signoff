@@ -68,11 +68,13 @@ loads it (again only when an interrupt killed it), to learn the inbox's folder. 
 files there through Claude Code: the lock file's time (the inbox touches it every two seconds while it runs), the
 project notes the hooks keep, and the
 inbox's count of what waits on you. That count covers open rounds, waiting todo items, and the project's sessions
-waiting on a permission or an answer, this one included.
+waiting on a permission or an answer, this one included. The mod also checks whether the inbox is older than the
+plugin. For that it reads the inbox's inbox.json when that file changed, and the plugin's own plugin.json once a load.
 
 While the inbox runs and something waits on you in the session's project, a line above the prompt says how many,
 with Open and Hide (hidden until the number changes). A notice comes once a session when the number rises from
-none, and stays up for a second look.
+none, and stays up for a second look. When the inbox is older than the plugin, the line says inbox out of date,
+also when nothing waits.
 
 The messages you send this project from the inbox, and the inbox's notes on rounds you finished after their run had
 ended, reach the session through the mod. At each look it also checks the time of the project's request folder in
@@ -128,11 +130,13 @@ which asks the running inbox for this project's open rounds and their open quest
 it never starts the inbox). The panel lists them, with a row for all projects in the inbox (Open the inbox, when no
 inbox answered). Each row runs the signoff command's inbox open, which starts the inbox when needed and opens it in
 your browser. A question's row opens at that question, a round's row at its first open question (its last when all
-are answered), and the row for all projects at the list. The mod never reads what that prints.
+are answered), and the row for all projects at the list. The mod never reads what that prints. When the inbox is
+older than the plugin, the panel also has Restart the inbox. A press runs the signoff command's inbox stop, then its
+inbox open. The old inbox's open pages then stop saving and say so.
 
 The Waiting hint setting in /config moves the number to the status line, or hides it (off). Off, the mod reads no
-count; it still hands over your messages from the inbox, and reads what the panel needs when you open it (the
-rows). It writes nothing.
+count; it still hands over your messages from the inbox, reads inbox.json and its own plugin.json to tell an older
+inbox, and reads what the panel needs when you open it (the rows). It writes nothing.
 
 The Signoff inbox runs only when you start it: ask your agent to open the Signoff inbox (or use the optional macOS
 app, built from the repository and not part of the plugin), and until you stop it: one

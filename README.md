@@ -200,7 +200,10 @@ the app can find it. Other ways to build it, and the details: [docs/inbox.md](do
   open rounds, waiting todo items and its sessions waiting on a permission or an answer, this one included. The mod
   reads the count from the inbox's `state.json` every five seconds while an inbox lives, with no process for that.
   `/signoff:open` and its Open button list the project's open rounds in a panel (`signoff inbox rows`, once per
-  opening). Each row runs `signoff inbox open` for its question. The `hint`
+  opening). Each row runs `signoff inbox open` for its question. The mod also reads the inbox's `inbox.json` when it
+  changed, and its own `plugin.json` once per load, to tell an inbox older than the plugin. The line then says
+  *inbox out of date*, also with nothing waiting, and the panel has Restart the inbox. A press runs `signoff inbox
+  stop`, then `signoff inbox open`, which closes the old inbox's pages. The `hint`
   setting moves the count to the status line or turns it off. The mod also hands an open session the messages you
   send its project from the inbox: it lists the project's `requests/` folder when its time changed, and only for a
   message it has not handed over runs `signoff inbox requests`, whose lines it sends as one prompt from the plugin

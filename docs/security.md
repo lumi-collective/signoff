@@ -28,7 +28,9 @@ to look. Every five seconds it checks for `inbox.lock` in the default homes. Onc
 `signoff inbox home` once each time Claude Code loads the mod (again only when an interrupt killed it). Then it
 reads `inbox.lock`'s time, `projects/` and `state.json` in the home through Claude Code's file reads. It shows the
 session's project count above the prompt, or in the status line, or nothing. The `hint` setting chooses, and with
-`off` the mod reads no count.
+`off` the mod reads no count. With every `hint` it also reads `inbox.json` when that file changed, and the plugin's
+own `plugin.json` once per load, to tell an inbox older than the plugin. The band then says *inbox out of date*,
+also at a count of 0.
 
 While an inbox lives, the mod also reads the time of `requests/<project>/`, whatever the `hint`. It lists that
 folder when the time changed, or at your next turn when Claude Code refused a message. Those lines then go again
@@ -99,6 +101,9 @@ knows only its real path. The command starts no inbox, and the mod makes each ti
 it, so no terminal escape passes. Each row runs `signoff inbox open` (which starts the inbox when none runs), with
 only that row's numbers as arguments (the inbox maps them to the question; a stale one opens the list). The mod
 never reads its output, so no start link reaches the screen or the conversation. The mod writes nothing.
+When the inbox is older than the plugin, the panel also has Restart the inbox. A press runs `signoff inbox stop`,
+then `signoff inbox open`, and reads only their exit codes. The old inbox's open pages then stop saving. A session
+never stops an inbox of the same or a newer version.
 
 The inbox, when you start it, is one more Python process that runs until you stop it. It touches `inbox.lock` every
 two seconds, the mod's sign that it lives. The optional macOS app ([described here](inbox.md#the-macos-app)) is one more process while it runs. It runs
