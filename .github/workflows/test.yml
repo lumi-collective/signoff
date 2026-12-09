@@ -60,7 +60,7 @@ jobs:
   plugin:
     name: plugin (claude plugin validate + test, claude-code ${{ matrix.channel }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10 # it took under 2 minutes; about 3 with the 40 s hook budget of 2.1.339 and later
+    timeout-minutes: 10 # it took under 2 minutes; the mod test alone takes about 3 minutes locally with the 40 s hook budget of 2.1.339 and later
     strategy:
       fail-fast: false
       matrix:
