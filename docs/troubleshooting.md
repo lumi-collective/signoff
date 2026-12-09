@@ -31,8 +31,10 @@ Signoff prints what went wrong on stderr, starting with `signoff:`. Its exit cod
   It takes only the main conversation's plan, so a subagent's always gets the dialog. Ask the agent to open the
   Signoff inbox, or check the setting in `/config`. [Plan review](running.md#plan-review) lists the other cases.
 - **"the Signoff review did not run, so the plan is not approved".** The command the mod starts for a review ended
-  without an answer. One cause is an inbox started before you updated the plugin, which does not show the round:
-  restart it (`signoff inbox stop`, then `signoff inbox open`). Until the inbox restarts or the mod loads again,
+  without an answer. One cause is an inbox started before you updated the plugin, which does not show the round.
+  Restart it: open the Signoff panel (`/signoff:open`, or Open on the band) and press Restart the inbox. That row
+  shows when the inbox is older than the plugin, and the band then says *inbox out of date*. You can also ask the
+  agent to run `signoff inbox stop`, then `signoff inbox open`. Until the inbox restarts or the mod loads again,
   plans get Claude Code's own dialog.
 - **Claude Code asked once more after you approved in Signoff.** The mod answers only the one permission request it
   expects for that plan. The dialog asks in three cases. The mod was reloaded while the call waited. A permission

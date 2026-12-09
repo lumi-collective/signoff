@@ -58,6 +58,8 @@ declare module 'claude-code' {
       requests: { since: number; sent: string[]; project?: string; out?: string[] } | null
       /** The plan review (a reload keeps it, with its wake). Null until a first take-over. */
       plan: PlanReview | null
+      /** Whether the live inbox runs an older version than this plugin (its inbox.json says so). */
+      isOld: boolean
     }
   }
 }

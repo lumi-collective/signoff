@@ -67,7 +67,12 @@ const UNREAD = (file: string) =>
   `${FRAME}the plugin found no finished answer it could read, so it is not taken as the user's approval. Read the answers file ${file} and call ExitPlanMode again.`
 const SAVED_TOAST = 'Signoff: the answer is saved; send any message and the agent gets it'
 const NOT_RUN_TOAST = 'Signoff: the plan review did not run; send any message and the agent learns it'
-const FAILED_TOAST = "Signoff: the plan review did not run, so Claude Code's own dialog asks; after a plugin update, restart the inbox (signoff inbox stop, then signoff inbox open)"
+// The step first and at most 120 characters, as a narrow screen cuts a toast's end.
+const FAILED_TOAST = 'Signoff: after a plugin update: /signoff:open, then Restart the inbox. The plan review did not run, so Claude Code asks.'
+const OPENED = 'Signoff: the inbox is open; no browser window? Run signoff inbox open in a terminal'
+const RESTART = 'Restart the inbox (older than this plugin; open pages close)'
+const RESTARTED = 'Signoff: the inbox restarted; pages open before it are closed'
+const OUT_OF_DATE = 'inbox out of date'
 
 const countA = atom({ plugin: 'signoff', key: 'count' } as const, 0)
 const hiddenA = atom({ plugin: 'signoff', key: 'hiddenFor' } as const, null)
@@ -76,6 +81,7 @@ const rowsA = atom({ plugin: 'signoff', key: 'rows' } as const, null)
 const whereA = atom({ plugin: 'signoff', key: 'where' } as const, null)
 const requestsA = atom({ plugin: 'signoff', key: 'requests' } as const, null) // a reload keeps it, a /clear empties it
 const planA = atom({ plugin: 'signoff', key: 'plan' } as const, null) // one key, so phase and wake are one write
+const oldA = atom({ plugin: 'signoff', key: 'isOld' } as const, false)
 
 // One load's facts. A reload (an options change too) starts a fresh module; $.state keeps the count meanwhile.
 const look = {
@@ -97,6 +103,12 @@ const look = {
   isShown: false, // whether show() has drawn this load's first count (and set the status line)
   isBusy: false,
   isOpening: false, // a panel row's `signoff inbox open` runs
+  // The inbox's version against this plugin's: own is read once per load (null: none, so never older); inboxKey
+  // is inbox.json's time and size at its last read, isOld what that read said, shownOld what show() last drew.
+  own: undefined as number[] | null | undefined,
+  inboxKey: '',
+  isOld: false,
+  shownOld: false,
   // The requests: their own flag, so a submit the engine holds does not hold up the count.
   isDelivering: false,
   listedAt: -1, // the requests folder's time at the last listing
@@ -247,10 +259,48 @@ async function show($: Engine, live: number | undefined) {
     }
   }
   const n = live ?? 0
-  if (look.isShown && n === (await read($, countA))) return
+  const old = look.isOld
+  if (look.isShown && n === (await read($, countA)) && old === look.shownOld) return
   look.isShown = true
+  look.shownOld = old
   await update($, countA, () => n)
-  if (hint() === 'status') $.ui.status(n ? `${line(n)} · /${COMMAND}` : undefined)
+  if (hint() === 'status') $.ui.status(n || old ? `${bandLine(n, old)} · /${COMMAND}` : undefined)
+}
+
+const bandLine = (n: number, old: boolean) => (!old ? line(n) : n ? `${line(n)} · ${OUT_OF_DATE}` : `Signoff: ${OUT_OF_DATE}`)
+
+const VERSION = /^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$/
+const numbers = (v: unknown) => (typeof v === 'string' && VERSION.test(v) ? v.split('.').map(Number) : undefined)
+
+// Whether the inbox runs an older plugin than this session's: its inbox.json (schema 1) has no version key, as
+// before 0.6.2, or a lower version. null or another shape is unknown, never older; so is a plugin.json of its own
+// it cannot read. Only an older inbox is offered a restart: a session never stops a newer one.
+async function isOlder($: Engine, home: string): Promise<boolean> {
+  const info = (await readJSON($, `${home}/inbox.json`).catch(() => undefined)) as Record<string, unknown> | undefined
+  if (!info || typeof info !== 'object' || info.schema !== 1) return false
+  if (look.own === undefined) {
+    const own = (await readJSON($, `${$.plugin.root}/.claude-plugin/plugin.json`).catch(() => undefined)) as { version?: unknown } | undefined
+    look.own = numbers(own?.version) ?? null
+  }
+  const mine = look.own
+  if (!mine) return false
+  if (!('version' in info)) return true
+  const theirs = numbers(info.version)
+  if (!theirs) return false
+  const at = theirs.findIndex((part, i) => part !== mine[i])
+  return at >= 0 && (theirs[at] as number) < (mine[at] as number)
+}
+
+// At each live look: inbox.json is read again only when its time or size changed. isOld goes to $.state on a change.
+async function lookVersion($: Engine, home: string | undefined) {
+  const stat = home ? await $.fs.stat(`${home}/inbox.json`).catch(() => undefined) : undefined
+  const key = home && stat?.kind === 'file' ? `${stat.mtimeMs}:${stat.size}` : ''
+  if (key === look.inboxKey) return
+  look.inboxKey = key
+  const old = !!home && key !== '' && (await isOlder($, home))
+  if (old === look.isOld) return
+  look.isOld = old
+  await update($, oldA, () => old)
 }
 
 // The one way this mod puts text before the model, one submit out at a time: deliver waits while a wake is out and
@@ -451,7 +501,9 @@ async function poll($: Engine) {
   let n: number | undefined
   try {
     const home = await findHome($)
-    if (home && (await alive($, home))) {
+    const isAlive = !!home && (await alive($, home))
+    await lookVersion($, isAlive ? home : undefined) // no live inbox: nothing to restart
+    if (home && isAlive) {
       const project = await findProject($, home)
       if (project) {
         void deliver($, home, project, look.root) // the root it was found for, kept with it
@@ -920,7 +972,7 @@ async function openInbox($: Engine, target?: Target): Promise<string> {
   try {
     const ran = await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'open', ...to], { timeoutMs: 30_000 })
     // Exit 0 also when no browser opened (SSH, no desktop): then the link is on stderr, which a terminal shows.
-    if (ran.exitCode === 0) return 'Signoff: the inbox is open; no browser window? Run signoff inbox open in a terminal'
+    if (ran.exitCode === 0) return OPENED
   } catch {
     // could not start, or ran past its time: the same line
   }
@@ -1000,6 +1052,28 @@ async function goInbox($: Engine, target?: Target) {
   }
 }
 
+// Restart the inbox, from the panel: `signoff inbox stop`, then `signoff inbox open`, whose inbox is this session's
+// plugin's. One at a time with the rows' opens, exit codes only. A fresh look first: when another session restarted
+// it meanwhile, it only opens.
+async function restartInbox($: Engine) {
+  if (look.isOpening) return
+  look.isOpening = true
+  try {
+    const home = look.home
+    if (!home || !(await isOlder($, home))) {
+      $.ui.toast(await openInbox($))
+      return
+    }
+    // A stop that fails (an inbox stuck, say) still goes on to open, which says what it found.
+    await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'stop'], { timeoutMs: 15_000 }).catch(() => undefined)
+    look.inboxKey = '' // the next look reads the new inbox.json
+    const said = await openInbox($)
+    $.ui.toast(said === OPENED ? RESTARTED : said)
+  } finally {
+    look.isOpening = false
+  }
+}
+
 const isPlacedNow = async ($: Engine) => (await $.ui.panes()).some(p => p.id === PANE && p.isPlaced)
 
 // The panel, in its pane or, when the open was not placed, in the band. There no Button has a hotkey (a key typed
@@ -1052,6 +1126,9 @@ async function drawPanel($: Engine, e: DrawInput, isBand: boolean) {
       )}
       {list}
       <Box marginTop={1} gap={3} flexWrap="wrap">
+        {(await read($, oldA)) ? (
+          <Button key="restart" plain {...(isBand ? {} : { hotkey: 'r' })} label={RESTART} onPress={() => restartInbox($)} />
+        ) : null}
         <Button key="all" plain {...(isBand ? {} : { hotkey: 'a' })} label={rows?.isFailed ? 'Open the inbox' : 'All projects in the inbox'} onPress={go} />
         {isBand ? null : <Button key="close" plain hotkey="q" role="dismiss" label="Close" onPress={() => closePanel($)} />}
       </Box>
@@ -1168,13 +1245,15 @@ async function bandRow($: Engine, e: RenderInput<'AbovePrompt'>) {
   if (hint() !== 'band') return null
   const n = await read($, countA)
   const hiddenFor = await read($, hiddenA)
-  if (!n || hiddenFor === n) return null
+  // An older inbox shows at 0 too: it may be the one that refuses new rounds, and then nothing waits.
+  const old = await read($, oldA)
+  if ((!n && !old) || hiddenFor === n) return null
   // whereA subscribes the band to opens and closes; the pane list says whether it shows now (placed after a widening too).
   if ((await read($, whereA)) !== null && (await $.ui.panes()).some(p => p.id === PANE && p.isShown)) return null
   const { Box, Text, Button } = $.ui.resolve(e)
   return (
     <Box flexDirection="row" gap={2} width={e.props.bodyColumns}>
-      <Text wrap="truncate-end">{line(n)}</Text>
+      <Text wrap="truncate-end">{bandLine(n, old)}</Text>
       <Box flexGrow={1} />
       <Button key="open" plain label="Open" onPress={() => openPanel($, true)} />
       <Button key="hide" plain dimColor label="Hide" onPress={async () => { const shown = await read($, countA); await update($, hiddenA, () => shown) }} />

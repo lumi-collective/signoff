@@ -22,7 +22,7 @@ Instructions for coding agents working on Signoff. The README says what it does 
   `/restart` refuses while one runs). Tests: `test_hooks.py::HooksFile+HookLauncher+HookFastPath+NoMonitor`; the gate
   that keeps `hook.sh` out of Python is in the hooks rule.
 - `plugin/hooks/register.tsx`: the plugin's mod, the hooks module `hooks.json` names under `modules`: the band
-  (`Signoff: N waiting`, Open, Hide), the toast, the status line entry, the hand-over of the inbox's requests, the plan
+  (`Signoff: N waiting`, an older inbox's `inbox out of date`, Open, Hide), the toast, the status line entry, the hand-over of the inbox's requests, the plan
   review, the panel (the `signoff` pane) and the answer to `/signoff:open` (declared by `plugin/commands/open.md`). Its
   session values are declared in `plugin/types/index.d.ts`; the `hint` option (`band`, `status`, `off`) and `plan`
   (`inbox`, `off`; default `off`) list the values the mod accepts. Its test, `tests/register.test.tsx`, stays out of
@@ -260,7 +260,12 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   Then it reads, through `$.fs` only, `inbox.lock`'s
   time, `projects/*.json` (the session's project is the longest `root` holding the session's root: where it
   started, or where `/cd` or a worktree move took it, never a Bash `cd`) and `state.json` (`schema` 1, a whole
-  `waiting` for its project id, files over 64 KiB skipped). Any failure shows nothing. It shows that number,
+  `waiting` for its project id, files over 64 KiB skipped), `inbox.json` (again only when its time or size changed:
+  `schema` 1, its `version`), and once per load the plugin's own `plugin.json` `version`, also with `hint` `off`.
+  An inbox whose `inbox.json` has no `version`, or a lower one than the plugin's, is out of date: the band says so
+  (also at 0; the status line with `status`), and the panel adds Restart the inbox, which runs `signoff inbox stop`,
+  then `signoff inbox open` (one at a time with the rows, exit codes only), unless a fresh read finds it no longer
+  older. It never restarts an inbox of the same or a newer version. Any failure shows nothing. It shows that number,
   fixed text and the panel's titles, nothing else; it writes no file; to the model it sends only the request lines
   (the mod's hand-over rule) and the plan review's fixed denies and messages, each message with the answers path
   at most. Open and `/signoff:open` (also with `hint` `off`) open the panel: one run of
@@ -271,7 +276,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   is one line (no control, format or line-separator character). A test gives `inbox open` and `inbox rows` a link on stderr and terminal escapes in the titles, and
   checks every text the mod shows. Tests: `register.test.tsx` "the band shows the
   project count while the inbox lives", `register.test.tsx` "Open opens the panel: the rounds and their questions",
-  `register.test.tsx` "a toast once per session, when the count rises from 0 for two looks".
+  `register.test.tsx` "a toast once per session, when the count rises from 0 for two looks",
+  `register.test.tsx` "the band says an older inbox is out of date", `register.test.tsx` "Restart the inbox: stop,
+  then open".
 
   Plan review (AD-29): its hooks, registered only with `plan` `inbox` at the load (a change reloads the mod), are
   `tool.call` on `ExitPlanMode`, `classic.UserPromptSubmit` and `classic.PermissionRequest`, which answers that

@@ -97,6 +97,10 @@ type World = {
   isPlaced: boolean
   /** While set, `inbox open` waits for it: a run in flight. */
   openGate: Promise<void> | undefined
+  /** The text of the plugin's own .claude-plugin/plugin.json under $.plugin.root; undefined: not there. */
+  manifest: string | undefined
+  /** What `inbox stop` exits with. */
+  stopExit: number
   /** The session's folder as $.session.cwd() gives it now: a Bash `cd` moves it. */
   cwd: string
   /** The session's project root as $.session.root() gives it: where it started; a `/cd` moves it, a Bash `cd` not. */
@@ -195,6 +199,8 @@ function world(
     isPaneOpen: false,
     isPlaced,
     openGate: undefined,
+    manifest: undefined,
+    stopExit: 0,
     cwd,
     root: cwd,
     state: projects => {
@@ -217,10 +223,13 @@ function world(
   const dirOf = (path: string) => Object.keys(w.files).filter(f => f.startsWith(`${path}/`))
   on('env.get', (_, e) => ({ value: env[e.name] }))
   on('fs.exists', (_, e) => (w.fsCalls++, { value: e.path in w.files || dirOf(e.path).length > 0 }))
+  const MANIFEST = '/.claude-plugin/plugin.json' // under $.plugin.root, wherever the kit puts it
+  const fileAt = (path: string): File | undefined =>
+    w.files[path] ?? (path.endsWith(MANIFEST) && !path.startsWith(home) && w.manifest !== undefined ? { text: w.manifest, mtimeMs: NOW } : undefined)
   on('fs.stat', (_, e) => {
     w.fsCalls++
     w.looked.push(e.path)
-    const file = w.files[e.path]
+    const file = fileAt(e.path)
     const isDir = !file && (dirOf(e.path).length > 0 || e.path.startsWith(ROOT) || e.path === '/work' || e.path in links)
     if (!file && !isDir) return missing
     const mtimeMs = file ? file.mtimeMs : Math.max(0, ...dirOf(e.path).map(f => w.files[f]?.mtimeMs ?? 0))
@@ -231,7 +240,7 @@ function world(
     w.fsCalls++
     w.reads.push(e.path)
     if (w.readFails.has(e.path)) return { deny: 'EACCES: permission denied' }
-    const file = w.files[e.path]
+    const file = fileAt(e.path)
     return file ? { value: file.text } : missing
   })
   on('fs.list', (_, e) => {
@@ -270,6 +279,7 @@ function world(
       const out = w.requestsOut ? w.requestsOut(ids) : answer(w, `${home}/requests/${argv[4]}`, ids)
       return { value: { ...ok(out.stdout, `signoff: ${LINK}\n`, out.exitCode), isStdoutTruncated: out.isStdoutTruncated ?? false } }
     }
+    if (argv.slice(1).join(' ') === 'inbox stop') return { value: ok('', '', w.stopExit) }
     if (argv.slice(1, 3).join(' ') === 'inbox open') {
       if (await held(w.openGate)) return aborted
       return { value: ok('', `signoff: no browser opened; open ${LINK} yourself (it works once)\n`, w.openExit) }
@@ -645,6 +655,144 @@ test('with the app installed the panel has no App button, and the mod looks at n
   // The session folder: a stat of its real path, to find its project.
   expect([...w.looked, ...w.reads, ...exists].map(p => p.replace(/^list:/, '')).filter(p => !homes(p))).toEqual([`${ROOT}/src`])
   expect(w.logs.filter(l => l.startsWith('hasApp'))).toEqual([]) // a stored hasApp is neither read nor written
+})
+
+// The inbox's version: an inbox.json with no version key (an inbox from before 0.6.2) or a lower one than the
+// plugin's own is out of date. null, another shape, the same or a newer version: not.
+const OUT_OF_DATE = 'Signoff: inbox out of date'
+const RESTART = 'Restart the inbox (older than this plugin; open pages close)'
+const RESTARTED = 'Signoff: the inbox restarted; pages open before it are closed'
+const MINE = JSON.stringify({ name: 'signoff', version: '0.6.2' })
+let serves = 0
+function serving(w: World, info: Record<string, unknown>) {
+  w.files[`${SO}/inbox.json`] = { text: JSON.stringify({ schema: 1, server_id: `s${++serves}`, port: 50123, ...info }), mtimeMs: NOW + serves }
+}
+const restarts = (w: World) => w.ran.filter(argv => argv[2] === 'stop' || argv[2] === 'open').map(argv => argv.slice(1).join(' '))
+
+test('the band says an older inbox is out of date, also with nothing waiting, and only an older one', async ($, on) => {
+  const { w, after } = world(on)
+  w.manifest = MINE
+  w.state([{ id: ID, waiting: 0 }])
+  await start($)
+  await after(5000)
+  expect(await bandTexts($)).toEqual(['engine']) // no inbox.json yet: nothing to say
+  const cases: [Record<string, unknown>, boolean][] = [
+    [{}, true], [{ version: '0.6.1' }, true], [{ version: '0.5.9' }, true], [{ version: '0.6.2' }, false],
+    [{ version: '0.6.10' }, false], [{ version: '1.0.0' }, false], [{ version: null }, false], [{ version: '0.6' }, false],
+    [{ version: 6 }, false], [{ version: '0.6.1-rc1' }, false], [{ schema: 2 }, false], [{ schema: 2, version: '0.1.0' }, false],
+  ]
+  for (const [info, isOld] of cases) {
+    serving(w, info)
+    await after(5000)
+    expect([info, (await bandTexts($))[0]]).toEqual([info, isOld ? OUT_OF_DATE : 'engine'])
+  }
+  w.state([{ id: ID, waiting: 2 }])
+  serving(w, { version: '0.6.1' })
+  await after(5000)
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · inbox out of date')
+  await after(20_000, { isAlive: false }) // no live inbox: nothing to restart
+  expect(await bandTexts($)).toEqual(['engine'])
+})
+
+for (const manifest of [undefined, '{', '{"version": "x"}', '{"version": "0.6"}']) {
+  test(`with no version of its own (${manifest}) the mod never says the inbox is out of date`, async ($, on) => {
+    const { w, after } = world(on)
+    w.manifest = manifest
+    w.state([{ id: ID, waiting: 0 }])
+    serving(w, {})
+    await start($)
+    await after(5000)
+    expect(await bandTexts($)).toEqual(['engine'])
+  })
+}
+
+test('inbox.json is read again only when it changed, the plugin.json once per load', async ($, on) => {
+  const { w, after } = world(on)
+  w.manifest = MINE
+  serving(w, { version: '0.6.1' })
+  await start($)
+  await after(30_000)
+  const reads = (end: string) => w.reads.filter(p => p.endsWith(end)).length
+  expect([reads('/inbox.json'), reads('/.claude-plugin/plugin.json')]).toEqual([1, 1])
+  serving(w, { version: '0.6.2' })
+  await after(10_000)
+  expect([reads('/inbox.json'), reads('/.claude-plugin/plugin.json')]).toEqual([2, 1])
+  expect(await bandTexts($)).toEqual(['engine'])
+})
+
+for (const hint of ['status', 'off']) {
+  test(`${hint}: an older inbox ${hint === 'status' ? 'in the status line' : 'shows nothing'}, and the panel offers the restart`, { options: { hint } }, async ($, on) => {
+    const { w, after } = world(on)
+    w.manifest = MINE
+    w.state([{ id: ID, waiting: 0 }])
+    serving(w, {})
+    await start($)
+    await after(5000)
+    expect(await bandTexts($)).toEqual(['engine'])
+    expect(w.statuses.at(-1)).toBe(hint === 'status' ? `${OUT_OF_DATE} · /signoff:open` : undefined)
+    await openCommand($)
+    expect((await paneButtons($)).buttons.map(b => b.key)).toContain('restart')
+  })
+}
+
+test('Restart the inbox: stop, then open, one at a time, with a fixed toast; not when the inbox is no longer older', async ($, on) => {
+  const { w, after } = world(on)
+  w.manifest = MINE
+  w.state([{ id: ID, waiting: 1 }])
+  serving(w, { version: '0.6.1' })
+  await start($)
+  await after(5000)
+  await openCommand($)
+  const { buttons } = await paneButtons($)
+  expect(buttons.slice(-3)).toEqual([
+    { key: 'restart', text: RESTART, hotkey: 'r' },
+    { key: 'all', text: 'All projects in the inbox', hotkey: 'a' },
+    { key: 'close', text: 'Close', hotkey: 'q' },
+  ])
+  // A second press while the first runs does nothing.
+  let release = () => {}
+  w.openGate = new Promise<void>(resolve => (release = resolve))
+  const panel = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  const first = panel.press({ key: 'restart' })
+  await after(1000)
+  await panel.press({ key: 'restart' })
+  release()
+  await first
+  await panel.unmount()
+  w.openGate = undefined
+  expect([restarts(w), w.toasts]).toEqual([['inbox stop', 'inbox open'], [RESTARTED]])
+  // The new inbox: the next look reads its inbox.json, and the row goes.
+  serving(w, { version: '0.6.2' })
+  await after(5000)
+  expect((await paneButtons($)).buttons.map(b => b.key)).not.toContain('restart')
+  // Another session restarted it since the row was drawn: a press opens the inbox, with no stop.
+  serving(w, { version: '0.6.1' })
+  await after(5000)
+  await openCommand($)
+  const again = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  serving(w, { version: '0.6.2' })
+  await again.press({ key: 'restart' })
+  await again.unmount()
+  expect([restarts(w).slice(2), w.toasts.slice(1)]).toEqual([['inbox open'], [OPENED]])
+  // Toasts are fixed text: never the link the command prints on stderr.
+  expect(w.toasts.join('\n')).not.toContain(LINK)
+})
+
+test('Restart the inbox in the band: no hotkey, and a failed open says so', async ($, on) => {
+  const { w, after } = world(on, { isPlaced: false })
+  w.manifest = MINE
+  serving(w, {})
+  await start($)
+  await after(5000)
+  await openCommand($)
+  const ui = await $.ui.mount({ ...band(), surface: 'terminal' })
+  const restart = (await ui.findAll({ type: 'Button' })).find(b => b.key === 'restart')
+  expect([restart?.text, restart?.props.hotkey]).toEqual([RESTART, undefined])
+  w.stopExit = 1
+  w.openExit = 1
+  await ui.press({ key: 'restart' })
+  await ui.unmount()
+  expect([restarts(w), w.toasts]).toEqual([['inbox stop', 'inbox open'], ['Signoff: the inbox did not open; run signoff inbox open in a terminal to see why']])
 })
 
 test('no rounds while the band counts some: the panel says the rest waits in the inbox', async ($, on) => {
@@ -2070,7 +2218,8 @@ const ANSWERED_DENY =
 const DID_NOT_RUN = `${FRAME}the Signoff review did not run, so the plan is not approved. Call ExitPlanMode again.`
 const SAVED_TOAST = 'Signoff: the answer is saved; send any message and the agent gets it'
 const NOT_RUN_TOAST = 'Signoff: the plan review did not run; send any message and the agent learns it'
-const FAILED_TOAST = "Signoff: the plan review did not run, so Claude Code's own dialog asks; after a plugin update, restart the inbox (signoff inbox stop, then signoff inbox open)"
+// The step first and at most 120 characters: a narrow screen cut the end of the older, longer text.
+const FAILED_TOAST = 'Signoff: after a plugin update: /signoff:open, then Restart the inbox. The plan review did not run, so Claude Code asks.'
 
 // The date as the mod's machine has it: the same local getters, whatever the zone.
 const day = new Date(NOW)
