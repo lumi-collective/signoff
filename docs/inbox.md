@@ -13,7 +13,9 @@ python3 -I plugin/signoff/signoff.py inbox stop   # stops it
 
 An inbox keeps running after you update the plugin. When it is older than the plugin, the band says *inbox out
 of date*. Open the Signoff panel (`/signoff:open`) and press Restart the inbox: it stops the old inbox and starts
-the new one. Pages of the old inbox stop saving and say so.
+the new one. Pages of the old inbox stop saving and say so. `/signoff:open` leaves the focus in the prompt, so
+press ctrl+x tab first, then `r`. In the fullscreen view (the `tui` setting `fullscreen`) you can click the row
+instead; the default view takes no clicks.
 
 `signoff inbox open --no-open` prints the start link on stderr instead, as a run does, and so does `open` when
 no browser opened or in an SSH session with no `BROWSER` set. `signoff inbox serve`

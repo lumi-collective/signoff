@@ -32,8 +32,9 @@ Signoff prints what went wrong on stderr, starting with `signoff:`. Its exit cod
   Signoff inbox, or check the setting in `/config`. [Plan review](running.md#plan-review) lists the other cases.
 - **"the Signoff review did not run, so the plan is not approved".** The command the mod starts for a review ended
   without an answer. One cause is an inbox started before you updated the plugin, which does not show the round.
-  Restart it: open the Signoff panel (`/signoff:open`, or Open on the band) and press Restart the inbox. That row
-  shows when the inbox is older than the plugin, and the band then says *inbox out of date*. You can also type
+  Restart it: open the Signoff panel (`/signoff:open`, or Open on the band) and press Restart the inbox (after
+  `/signoff:open`, ctrl+x tab first, then `r`; see [The inbox](inbox.md)). That row shows when the inbox is older
+  than the plugin, and the band then says *inbox out of date*. You can also type
   `! signoff inbox stop`, then `! signoff inbox open` in the prompt, or ask the agent to run them. Until the inbox restarts or the mod loads again,
   plans get Claude Code's own dialog. If after Restart the toast says the inbox did not open, or
   that the old inbox could not be stopped, see [Limits](limits.md).
