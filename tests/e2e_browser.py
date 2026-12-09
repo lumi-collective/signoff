@@ -4128,11 +4128,13 @@ LABELS_HELD = 'This round is open in another Signoff run, so it is shown read on
 LABELS_LOST = ('Signoff lost the inbox: it stopped or restarted, or closed this page after 12 hours unused. This page '
                'no longer saves or updates. Copy any text you have not saved, then open the inbox again (/signoff:open '
                'in Claude Code).')
+LABELS_HISTORY_GONE = 'The inbox has stopped, so pictures no longer load. Open the inbox again.'
 
 
 def run_connection(work):
     """The inbox goes away under open pages: the list says so in its top bar in place of Up to date, and its tab
-    title too."""
+    title too, until a look answers; a 404 ends its looks. A round's page says so in its banner and gives the banner
+    back with the next save; the past-decisions page says so in its notice."""
     sg = _signoff()
     home, root = work / "lost-home", work / "lost-project"
     topic = root / ".signoff" / "2026-01-15-lost"
@@ -4174,6 +4176,19 @@ def run_connection(work):
     shown = "document.dispatchEvent(new Event('visibilitychange'))"  # the tab shown again
     alarm = ("(function () { var b = document.getElementById('banner'); return b.classList.contains('on') && "
              "b.textContent; })()")
+    # A stand-in for the network in the page: `state` asks answer as window.__state says (refuse, 404, or the real
+    # one), and the queued `save/` modes answer the next saves (fail: no connection; stale: another tab's 409).
+    stub = ("(function () { var real = window.fetch; window.__state = 'real'; window.__asks = 0; window.__save = [];"
+            " window.fetch = function (u) { var s = String(u);"
+            " if (/state$/.test(s)) { window.__asks++;"
+            "  if (window.__state === 'refuse') return Promise.reject(new TypeError('refused'));"
+            "  if (window.__state === '404') return Promise.resolve(new Response('', {status: 404})); }"
+            " if (/save\\//.test(s) && window.__save.length) { var m = window.__save.shift();"
+            "  if (m === 'fail') return Promise.reject(new TypeError('refused'));"
+            "  if (m === 'stale') return Promise.resolve(new Response('changed in another tab', {status: 409})); }"
+            " return real.apply(this, arguments); }; return true; })()")
+    banner = ("(function () { var b = document.getElementById('banner'); return [b.classList.contains('on'), "
+              "b.textContent]; })()")
     inboxes = []
     inbox, inbox_err, start = serve()
     inboxes.append((inbox, inbox_err))
@@ -4182,16 +4197,40 @@ def run_connection(work):
         browser.call("Page.enable")
         browser.call("Page.navigate", url=start)
         wait_for("the list", lambda: browser.js("!!document.querySelector('a.ib-main[href*=\"run/\"]')"))
-        end_inbox(inbox, script, env, home)
         lost = ("(function () { var f = document.querySelector('.ib-fresh'), s = document.querySelector('.bar-state');"
                 " return !!f && !f.hidden && [f.innerText.trim(), s.hidden, document.title]; })()")  # no Reload
+        # A refused look says the inbox is lost; the next look that answers puts the list back.
+        browser.js(stub)
+        browser.js("window.__state = 'refuse'")
+        got = wait_for("the list saying the inbox is lost after a refused look", lambda: browser.js(lost), timeout=8)
+        check(got == [LABELS_LOST, True, "Inbox (not connected)"], "a refused look should say the inbox is lost: %r" % got)
+        browser.js("window.__state = 'real'")
+        back = ("(function () { var f = document.querySelector('.ib-fresh'), s = document.querySelector('.bar-state');"
+                " return f.hidden && !s.hidden && document.title !== 'Inbox (not connected)'; })()")
+        wait_for("the list back after a look that answers", lambda: browser.js(back), timeout=8)
+        end_inbox(inbox, script, env, home)
         got = wait_for("the list saying the inbox is lost", lambda: browser.js(lost), timeout=8)
         check(got == [LABELS_LOST, True, "Inbox (not connected)"], "the list should say the inbox is lost: %r" % got)
+        # A 404 (the page's token closed) ends the looks; a refused one did not.
+        browser.js("window.__state = '404'")
+        time.sleep(6)  # one look, every 5 s
+        asked = browser.js("window.__asks")
+        time.sleep(11)  # two more looks' time
+        check(browser.js("window.__asks") == asked, "a 404 should end the list's looks")
         # A round's page under the inbox asks for the list's state when shown again, which keeps its token open.
         inbox = round_page()
         check(browser.js(asks) == 0, "a round's page should not ask for state at its load")
         browser.js(shown)
         wait_for("the round's page asking for state when shown", lambda: browser.js(asks) > 0, timeout=5)
+        # A failed save takes the banner; the next save that goes through gives it back as it was.
+        browser.js(stub)
+        was = browser.js(banner)
+        browser.js("window.__save = ['fail']")
+        browser.click("#r0-free")
+        browser.call("Input.insertText", text="a save that fails")
+        wait_for("the banner after a refused save", lambda: browser.js(banner) == [True, LABELS_LOST], timeout=5)
+        browser.call("Input.insertText", text=", then one that goes through")
+        wait_for("the banner back as it was", lambda: browser.js(banner) == was, timeout=5)
         # The inbox goes: a save says so in the banner, not only in the status line.
         end_inbox(inbox, script, env, home)
         browser.click("#r0-free")
@@ -4204,6 +4243,21 @@ def run_connection(work):
         browser.js(shown)
         got = wait_for("the banner after a failed look", lambda: browser.js(alarm), timeout=5)
         check(got == LABELS_LOST, "a lost inbox should show in the banner with nothing typed: %r" % got)
+        # The past-decisions page under the inbox: a failed look says so in its notice.
+        inbox, err, start = serve()
+        inboxes.append((inbox, err))
+        browser.call("Page.navigate", url=start)
+        base = wait_for("the list", lambda: browser.js(
+            "!!document.querySelector('a.ib-main') && location.href.replace(/[^/]*$/, '')"))
+        browser.call("Page.navigate", url=base + "history/" + pid + "/")
+        wait_for("the past-decisions page", lambda: browser.js(
+            "(function () { var n = document.getElementById('notice'); return !!n && !n.hidden; })()"))
+        end_inbox(inbox, script, env, home)
+        browser.js(shown)
+        notice = "(function () { var n = document.getElementById('notice'); return !n.hidden && n.textContent; })()"
+        got = wait_for("the past-decisions page saying the inbox stopped",
+                       lambda: browser.js(notice) == LABELS_HISTORY_GONE and browser.js(notice), timeout=5)
+        check(got == LABELS_HISTORY_GONE, "the past-decisions page should say the inbox stopped: %r" % got)
     except E2EError:
         sys.stderr.write("--- inbox stderr ---\n" + "".join(e for _, err in inboxes for e in err))
         raise
@@ -4634,9 +4688,11 @@ def main():
              "a panel row's start link opens its item in Focus (a hash naming nothing is ignored); "
              "a round another run holds, opened from the inbox, says so with no Done, and Ctrl+Enter there claims "
              "none and writes nothing; "
-             "an inbox gone under the list: its top bar and tab title say so, with no Reload; a round's page from "
+             "an inbox gone under the list: its top bar and tab title say so, with no Reload, a look that answers "
+             "puts the list back and a 404 ends the looks; a round's page from "
              "the inbox asks for the count when shown again, and its banner says the inbox is lost after a failed "
-             "save or that look; "
+             "save or that look, and comes back as it was with the next save; the past-decisions page says the "
+             "inbox stopped; "
              "a plan round from signoff plan: two options, none preselected, the plan open, Approve and Done, exit 0, "
              "the answers the mod takes as an approval; "
              "a round asked 3 days ago: the 2-day pill on its row (from the file's time, the clock on the run's "
