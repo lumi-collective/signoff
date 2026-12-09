@@ -467,6 +467,9 @@ def _control_socket(path):
     return sock
 
 
+STOPPING = "the inbox is stopping"  # the control socket's reply to a request taken just before a stop
+
+
 def inbox_request(home, op, timeout=5.0, **fields):
     """Ask the running inbox over its control socket: "open" gives {"link": a new start link}, "stop" ends it;
     "rows" (with project=<id>) gives the mod's panel list, and "open" with its run, round, item and inbox numbers
@@ -789,7 +792,7 @@ class InboxServer(_Server):
             except (OSError, ValueError, RecursionError):
                 pass
             if self.stopping:  # a request taken before the stop closed the socket: a link would die at once
-                reply = {"error": "the inbox is stopping"}
+                reply = {"error": STOPPING}
             elif op == "stop":
                 # The socket closes before the answer, so a client asking after it finds no inbox and starts one.
                 self.stopping = True
@@ -1354,21 +1357,25 @@ def _inbox_open(no_open, target=None):
     deadline = time.monotonic() + 15
     while True:
         try:
-            link = inbox_request(home, "open", **(target or {})).get("link")
-            break
+            reply = inbox_request(home, "open", **(target or {}))
+            # A stopping inbox is as good as gone: wait for its inbox.lock, as for a refused connection.
+            if reply.get("error") != STOPPING:
+                link = reply.get("link")
+                break
         except OSError:
-            if child is None and not inbox_alive(home):  # the one it asked has stopped since: start a new one
-                child = start()
-                if isinstance(child, int):
-                    return child
-            # The one it started has ended (a taken SIGNOFF_PORT, say) and none other came up: no use waiting.
-            if child is not None and child.poll() is not None and not inbox_alive(home):
-                print("signoff: the inbox did not start; see %s" % log, file=sys.stderr)
-                return EXIT_ERROR
-            if time.monotonic() > deadline:
-                print("signoff: the inbox does not answer; see %s" % log, file=sys.stderr)
-                return EXIT_ERROR
-            time.sleep(0.1)
+            pass
+        if child is None and not inbox_alive(home):  # the one it asked has stopped since: start a new one
+            child = start()
+            if isinstance(child, int):
+                return child
+        # The one it started has ended (a taken SIGNOFF_PORT, say) and none other came up: no use waiting.
+        if child is not None and child.poll() is not None and not inbox_alive(home):
+            print("signoff: the inbox did not start; see %s" % log, file=sys.stderr)
+            return EXIT_ERROR
+        if time.monotonic() > deadline:
+            print("signoff: the inbox does not answer; see %s" % log, file=sys.stderr)
+            return EXIT_ERROR
+        time.sleep(0.1)
     if not isinstance(link, str) or not link.startswith("http://127.0.0.1:"):
         print("signoff: the inbox gave no link", file=sys.stderr)
         return EXIT_ERROR

@@ -3667,6 +3667,30 @@ class InboxStopping(InboxTest):
         self.assertEqual((code, out.getvalue(), len(started)), (1, "", 1), err.getvalue())
         self.assertIn("did not start", err.getvalue())
 
+    def test_open_that_meets_a_stopping_inbox_waits_and_starts_a_new_one(self):
+        # A connection the old inbox took before its stop gets the stopping reply: no OSError, yet no link either.
+        class Child:
+            def poll(self):
+                return None
+        alive = iter([True, True, True])  # the first look, then the old inbox still holding inbox.lock twice
+        replies = iter([{"error": "the inbox is stopping"}, ConnectionRefusedError(), ConnectionRefusedError(),
+                        {"link": "http://127.0.0.1:50123/b/x/"}])
+
+        def ask(home, op, **fields):
+            reply = next(replies)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        started = []
+        err = io.StringIO()
+        with patch_all("inbox_alive", lambda home: next(alive, False)), patch_all("inbox_request", ask), \
+                mock.patch.object(subprocess, "Popen", side_effect=lambda *a, **k: started.append(a) or Child()), \
+                mock.patch.dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home)), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = signoff.main(["inbox", "open", "--no-open"])
+        self.assertEqual((code, len(started)), (0, 1), err.getvalue())
+        self.assertNotIn("gave no link", err.getvalue())
+
 
 @unittest.skipUnless(POSIX, "the control socket is a Unix socket; the inbox does not run on Windows yet")
 class InboxCli(unittest.TestCase):
