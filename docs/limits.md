@@ -75,8 +75,8 @@ The band and the messages from the inbox:
 - A project that the session root moves into gets its older requests at a later session start with no other live
   session of the project.
 - A root move while `inbox requests` runs, which no look saw, still has that reply sent for the old root.
-- Restart the inbox cannot stop an old inbox that is stuck and does not answer `stop`. That inbox stays, and the
-  restart then opens it again. The toast says that the inbox could not be stopped, and the band still says
+- Restart the inbox cannot stop an old inbox that is stuck and does not answer. Both steps then fail: the stop
+  after 5 seconds and the open after 15. The toast says the inbox did not open, and the band still says
   *inbox out of date*. Stop that inbox's process yourself, then press Restart again.
 - A message whose send was still waiting when the mod reloaded, and that an Esc then dropped, goes again at your
   second turn after the reload. A `/cd` into another project between the reload and the Esc leaves it to a later

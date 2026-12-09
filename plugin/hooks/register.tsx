@@ -1052,7 +1052,7 @@ async function goInbox($: Engine, target?: Target) {
 }
 
 // Restart the inbox, from the panel: `signoff inbox stop`, then `signoff inbox open`, whose inbox is this session's
-// plugin's. One at a time with the rows' opens, exit codes only. A fresh look first: when another session restarted
+// plugin's. One at a time with the rows' opens, exit codes and inbox.json's server_id only. A fresh look first: when another session restarted
 // it meanwhile, it only opens.
 async function restartInbox($: Engine) {
   if (look.isOpening) return
@@ -1063,11 +1063,13 @@ async function restartInbox($: Engine) {
       $.ui.toast(await openInbox($))
       return
     }
-    // A stop that fails (an inbox stuck, say) still goes on to open, which then opens that old inbox: no restart.
-    const stop = await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'stop'], { timeoutMs: 15_000 }).catch(() => undefined)
+    // Whether it restarted is the inbox's server_id, not the stop's exit code: stop exits 1 when no inbox answered,
+    // and the open then starts a new one. The same id after the open is the old inbox, still running.
+    const before = await serverId($)
+    await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'stop'], { timeoutMs: 15_000 }).catch(() => undefined)
     look.inboxKey = null // the next look reads the new inbox.json
     const said = await openInbox($)
-    $.ui.toast(said !== OPENED ? said : stop?.exitCode === 0 ? RESTARTED : NOT_STOPPED)
+    $.ui.toast(said !== OPENED ? said : before !== undefined && (await serverId($)) === before ? NOT_STOPPED : RESTARTED)
   } finally {
     look.isOpening = false
   }

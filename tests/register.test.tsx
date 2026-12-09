@@ -101,6 +101,8 @@ type World = {
   manifest: string | undefined
   /** What `inbox stop` exits with. */
   stopExit: number
+  /** Whether the next `inbox open` (exit 0) is a new inbox with inbox.json of its own; undefined: when a stop exited 0. */
+  opensNew: boolean | undefined
   /** The session's folder as $.session.cwd() gives it now: a Bash `cd` moves it. */
   cwd: string
   /** The session's project root as $.session.root() gives it: where it started; a `/cd` moves it, a Bash `cd` not. */
@@ -201,6 +203,7 @@ function world(
     openGate: undefined,
     manifest: undefined,
     stopExit: 0,
+    opensNew: undefined,
     cwd,
     root: cwd,
     state: projects => {
@@ -256,6 +259,7 @@ function world(
   // As measured: an abort of a dispatch rejects the process.run it started. The kit hands that abort to no hook
   // beneath, so the plugin that interrupts a call says when the call begins and when it is interrupted.
   let callRuns: (() => void)[] | undefined
+  let stopped = false // the last `inbox stop` exited 0: the next open starts a new inbox
   on('process.run', async (_, e) => {
     const argv = [...e.argv]
     w.ran.push(argv)
@@ -279,9 +283,15 @@ function world(
       const out = w.requestsOut ? w.requestsOut(ids) : answer(w, `${home}/requests/${argv[4]}`, ids)
       return { value: { ...ok(out.stdout, `signoff: ${LINK}\n`, out.exitCode), isStdoutTruncated: out.isStdoutTruncated ?? false } }
     }
-    if (argv.slice(1).join(' ') === 'inbox stop') return { value: ok('', '', w.stopExit) }
+    if (argv.slice(1).join(' ') === 'inbox stop') {
+      stopped = w.stopExit === 0
+      return { value: ok('', '', w.stopExit) }
+    }
     if (argv.slice(1, 3).join(' ') === 'inbox open') {
       if (await held(w.openGate)) return aborted
+      // The inbox it opens: a new one writes its own inbox.json, of this plugin's version.
+      if (w.openExit === 0 && (w.opensNew ?? stopped)) serving(w, { version: '0.6.2' })
+      stopped = false
       return { value: ok('', `signoff: no browser opened; open ${LINK} yourself (it works once)\n`, w.openExit) }
     }
     if (argv.slice(1).join(' ') === `inbox rows ${cwd}`)
@@ -840,22 +850,31 @@ test('Restart the inbox in the band: no hotkey, and a failed open says so', asyn
   expect([restarts(w), w.toasts]).toEqual([['inbox stop', 'inbox open'], ['Signoff: the inbox did not open; run signoff inbox open in a terminal to see why']])
 })
 
-// A stuck old inbox that does not answer stop stays; the open then opens it, which is no restart.
+// Whether Restart restarted is inbox.json's server_id before the stop and after the open, never the stop's exit
+// code: stop exits 1 when no inbox answered, and the open then starts a new one, a real restart.
 const NOT_STOPPED = 'Signoff: the old inbox could not be stopped. It still runs, and Restart opened it.'
-test('Restart the inbox when the stop fails: the toast never says it restarted', async ($, on) => {
-  const { w, after } = world(on)
-  w.manifest = MINE
-  serving(w, { version: '0.6.1' })
-  await start($)
-  await after(5000)
-  await openCommand($)
-  w.stopExit = 1
-  const panel = await $.ui.mount({ ...pane(), surface: 'terminal' })
-  await panel.press({ key: 'restart' })
-  await panel.unmount()
-  expect([restarts(w), w.toasts]).toEqual([['inbox stop', 'inbox open'], [NOT_STOPPED]])
-  expect(NOT_STOPPED.length).toBeLessThanOrEqual(120)
-})
+const stopCases: [string, number, boolean, string][] = [
+  ['stop exits 1 (no inbox answered) and the open starts a new one', 1, true, RESTARTED],
+  ['stop exits 0 yet the open finds the same inbox', 0, false, NOT_STOPPED],
+  ['stop exits 1 and the open finds the same inbox', 1, false, NOT_STOPPED],
+]
+for (const [name, stopExit, opensNew, toast] of stopCases) {
+  test(`Restart the inbox: the toast follows inbox.json's server_id: ${name}`, async ($, on) => {
+    const { w, after } = world(on)
+    w.manifest = MINE
+    serving(w, { version: '0.6.1' })
+    await start($)
+    await after(5000)
+    await openCommand($)
+    w.stopExit = stopExit
+    w.opensNew = opensNew
+    const panel = await $.ui.mount({ ...pane(), surface: 'terminal' })
+    await panel.press({ key: 'restart' })
+    await panel.unmount()
+    expect([restarts(w), w.toasts]).toEqual([['inbox stop', 'inbox open'], [toast]])
+    expect(toast.length).toBeLessThanOrEqual(120)
+  })
+}
 
 test('no rounds while the band counts some: the panel says the rest waits in the inbox', async ($, on) => {
   const { w, after } = world(on)

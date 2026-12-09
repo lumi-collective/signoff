@@ -35,8 +35,8 @@ Signoff prints what went wrong on stderr, starting with `signoff:`. Its exit cod
   Restart it: open the Signoff panel (`/signoff:open`, or Open on the band) and press Restart the inbox. That row
   shows when the inbox is older than the plugin, and the band then says *inbox out of date*. You can also ask the
   agent to run `signoff inbox stop`, then `signoff inbox open`. Until the inbox restarts or the mod loads again,
-  plans get Claude Code's own dialog. If the toast says the old inbox could not be stopped, see
-  [Limits](limits.md).
+  plans get Claude Code's own dialog. If after Restart the toast says the inbox did not open, or
+  that the old inbox could not be stopped, see [Limits](limits.md).
 - **Claude Code asked once more after you approved in Signoff.** The mod answers only the one permission request it
   expects for that plan. The dialog asks in three cases. The mod was reloaded while the call waited. A permission
   hook of yours or another mod blocked the request (a decision of theirs goes as they gave it). Or an
