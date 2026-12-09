@@ -115,7 +115,7 @@ a run that answered no prompt, so an ask was not told from a deny. Claude Code's
 with no ask. Other installed plugins' mods are trusted.
 
 After an Esc, the message waits for your next turn, and a notice says so. The mod stops that command at /clear, at
-/resume, when you turn the Plan review setting off and when you approve a plan in Claude Code's own dialog. Quitting
+/resume, at a prompt you send outside plan mode, when you turn the Plan review setting off and when you approve a plan in Claude Code's own dialog. Quitting
 or restarting Claude Code ends it too. The mod keeps the plan's text in Claude Code's session state until the review
 is over and an approved plan went to that dialog. It sends one message at a time, so a message from the inbox waits
 while the plan review's message does. Only the main conversation's plan is reviewed, and a subagent's goes to Claude

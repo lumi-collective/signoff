@@ -42,11 +42,11 @@ hands it over. Whoever can write the home's `requests/` folder can put such a li
 the user's own, in the 0700 home, as before.
 
 A plan review needs the `plan` setting at `inbox` and a living inbox. It is off by default, and while it is off
-these hooks pass every call on. With it on, the mod has three hooks more:
+these hooks are not registered at all. With it on, the mod has three hooks more:
 - a tool hook on `ExitPlanMode`,
 - a permission hook (Claude Code's `PermissionRequest`), which answers only the request described below,
-- a prompt hook (`UserPromptSubmit`), which reads only the prompt's permission mode, to end a kept approval when
-  you left plan mode, and passes the prompt on unchanged.
+- a prompt hook (`UserPromptSubmit`), which reads only the prompt's permission mode, to end a kept approval and
+  stop a running review's process when you left plan mode, and passes the prompt on unchanged.
 
 The tool hook refuses a main conversation's `ExitPlanMode` call with fixed text. It runs
 `signoff plan --topic <date>-plan-<session> --folder <folder> [--resume]` in the session's root, with the plan on
@@ -55,7 +55,7 @@ with `--resume` in the root the review began in. If what it finds is an answer o
 no answer from it and starts a new round. Older is judged by the round's number, the file's time or its `saved`.
 For the round's number, the mod lists the topic folder when the review begins. It finds the folder as the command
 does: from the session's root up to the nearest folder with a `.git` or a `.signoff` folder. `/clear`, `/resume`,
-turning the Plan review setting off, or an approval in Claude Code's own dialog stops the process. It ends when you
+a prompt you send outside plan mode, turning the Plan review setting off, or an approval in Claude Code's own dialog stops the process. It ends when you
 quit or restart Claude Code. A root or folder setting with a control, format or separator character gets no plan
 review.
 
@@ -68,7 +68,7 @@ the mod kept, which is what you saw. To the session the mod sends fixed text and
 
 An approval lets that exact plan text through once, in the session root the review began in. It is used up before
 Claude Code's dialog opens. The mod then answers that dialog's permission request itself: `allow`, with the
-request's own input and no mode, so Claude Code picks the mode. The request names no tool call, so the mod binds it
+request's own input less `allowedPrompts` (a Bash grant you never saw in Signoff) and no mode, so Claude Code picks the mode. The request names no tool call, so the mod binds it
 by time. It answers only the one request that is for that exact plan, from the main conversation, with only the
 tool's known keys, and that comes while the passing call waits. It does so only when no hook beneath it (your own
 settings hooks, other mods) gives a decision or a block. A decision or block of theirs goes back unchanged, and

@@ -34,13 +34,11 @@ Plan review (how it works, and every case that gets Claude Code's own dialog: [P
   Claude Code by default leaves a Bash write to its auto mode classifier. See [the security model](security.md#what-runs-and-what-leaves-your-machine).
 - Under an organization's managed guard that runs no `classic` hooks of a mod, Claude Code's dialog asks once more
   after an approval. How plan review behaves there was not measured.
-- A Done that lands while the mod reloads (its waiting command gone, the next one not started yet) can reach the
-  agent twice: as a message from the inbox and as the review's own message.
 - When a review ends without an answer (the session ends, or the plan goes through another way), its round leaves
   the inbox at its next look. The round's files stay until the topic's next plan replaces it. A review that an
   older plugin (before 0.6.2) started still waits in the inbox for up to 14 days, as before.
 - A look of the inbox while a reload restarts the review can drop its round for a moment. A save on the open page
-  then asks for a reload, and the answers saved before stay.
+  then fails (404). Open the round again from the inbox's list; the answers saved before stay.
 - A `/rewind` does not end an approval that waits. Leaving plan mode with no prompt before the next plan does not
   end it either, because no event says so.
 - A prompt outside plan mode ends an open review only when its command runs in this load of the mod. After a load
