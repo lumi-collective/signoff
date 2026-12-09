@@ -45,8 +45,9 @@ Plan review (how it works, and every case that gets Claude Code's own dialog: [P
   with no inbox running, the review waits until the next plan resumes it.
 - A message the engine already holds cannot be taken back. So a message can follow a plan that went through, a
   `/clear` or a new review.
-- A call has 10 seconds in the hook, and that includes its wait for another call's decision. Past that, Claude Code's
-  own dialog takes the call.
+- A call has a time budget in the hook, and that includes its wait for another call's decision. Past that, Claude
+  Code's own dialog takes the call. In Claude Code's test kit the budget was 10 seconds up to 2.1.337 and 40 seconds
+  from 2.1.339; this was not checked in a live session.
 - An interrupt after the approval was used up loses the approval. It is never restored.
 - A second call at the same time as a pass opens a round. The pass leaves that round in the inbox.
 - Two calls of the same plan text whose windows overlap cannot be told apart (seen once in three runs on 2.1.323).
