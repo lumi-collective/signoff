@@ -47,6 +47,34 @@ Code session, and it does not run on macOS in CI.
 python3 -I -B tests/e2e_browser.py
 ```
 
+`tests/test_contract_http.py` checks the security and run contract against the command line as a separate process
+(`AGENTS.md` says what another implementation must do to run it). Its inbox classes:
+
+- `Inbox` starts `<command> inbox serve` and takes start links from the control socket.
+- `InboxOldOps` starts another for a `runs/` entry it writes by hand (a waiter with the suite's own pid). It checks
+  that `offer`, `accept`, `app_target`, `app_open` and `elsewhere` get the unknown-request reply and write nothing,
+  and that a plain `open` with an `offer` key gives the list's link.
+- `InboxRows` starts a third for a project's `runs/` entry. It asks it for `rows`, on the socket and through
+  `<command> inbox rows <folder>`, and for `open` with a row's target, on the socket and through
+  `<command> inbox open --run <n> --focus <round>/<item> --inbox <k>`.
+- `InboxTodoPath` starts a fourth for projects whose `todo` key names a file inside the root, or one out of it
+  (`..`, an absolute path, a link), too big or not a file. It checks the list page and messages.
+- `InboxPastAndParked` starts a fifth for a project with past rounds and a waiter's round (a picture and a board).
+  It checks the history route's rules (Host, tokens, 405 on every POST, pictures and boards by number, a link
+  swapped in not followed, the board CSP) and the park route's (every save rule, the body's shape, `parked.json`'s
+  mode and keys, the count down and back).
+- `InboxRequests` writes request files into the home by hand and runs `<command> inbox requests <folder> <project>
+  <id>…` with no inbox: its JSON line, the ids gone, its refusals, a folder in another project, a nested one too.
+- `InboxWaiter` runs `<command> <folder>` as a waiter three times. Beside a stand-in inbox that holds `inbox.lock`,
+  touches it and locks no round: exit 1, nothing on stdout, no lock file made. Beside one whose look locks the round
+  1.5 s after its touch: still waiting. Beside `<command> inbox serve`: still waiting after several looks, the
+  round's lock held.
+- `Exits` checks that `<command> elsewhere …` is a usage error and that an answers file with
+  `source: "elsewhere"` still saves.
+- `Plan` runs `<command> plan` with no live inbox (exit 1, nothing written) and beside `<command> inbox serve`. There
+  an Approve saved with Done through the inbox's page ends it with exit 0 and the one answers path, and an approval
+  left at the next number (no round beside it) never ends it.
+
 Everything in `media/` is synthetic. The screenshots come from `examples/demo/` and `examples/history/` in
 headless Chrome, en-US, UTC. They and the two demos are made from the repository root:
 
