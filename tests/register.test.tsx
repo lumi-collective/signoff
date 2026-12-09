@@ -1642,6 +1642,20 @@ test('a hand-over while the last load\'s batch is still unsettled keeps that bat
   expect(w.marks?.out).toEqual([R(1)]) // the new batch entered; the last load's is still for a turn to settle
 })
 
+test('a dropped hand-over while the last load\'s batch is still unsettled keeps that batch in out', async ($, on) => {
+  const { w, after, clock } = world(on)
+  request(w, 1, NOW - 1000)
+  w.marks = { since: NOW - 20_000, sent: [R(1)], project: ID, out: [R(1)] }
+  await start($)
+  await after(10_000)
+  w.drop = STOP
+  request(w, 2, clock.now())
+  await after(5000)
+  expect(w.outAtSubmit).toEqual([[R(1), R(2)]])
+  expect(w.marks?.sent).toEqual([R(1)]) // the dropped batch unmarked, the last load's still marked
+  expect(w.marks?.out).toEqual([R(1)]) // and still for a turn to settle, after a reload too
+})
+
 test('what was marked done since the drop is left out at the turn; with all done, a turn then costs nothing', async ($, on) => {
   const { w, after, clock } = world(on)
   w.drop = STOP
