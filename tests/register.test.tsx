@@ -1626,6 +1626,22 @@ test('a submit left out by the last load that entered is let go at its own turn,
   expect([requestRuns(w), w.submits]).toEqual([[], []])
 })
 
+test('a hand-over while the last load\'s batch is still unsettled keeps that batch in out, for a load after this one', async ($, on) => {
+  const { w, after, clock } = world(on)
+  request(w, 1, NOW - 1000)
+  w.marks = { since: NOW - 20_000, sent: [R(1)], project: ID, out: [R(1)] }
+  await start($)
+  await after(10_000)
+  let release = () => {}
+  w.submitGate = new Promise(resolve => (release = resolve))
+  request(w, 2, clock.now())
+  await after(5000)
+  expect(w.outAtSubmit).toEqual([[R(1), R(2)]]) // a reload now: the next load still knows both
+  release()
+  await after(5000)
+  expect(w.marks?.out).toEqual([R(1)]) // the new batch entered; the last load's is still for a turn to settle
+})
+
 test('what was marked done since the drop is left out at the turn; with all done, a turn then costs nothing', async ($, on) => {
   const { w, after, clock } = world(on)
   w.drop = STOP

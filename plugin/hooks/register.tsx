@@ -410,18 +410,20 @@ async function deliver($: Engine, home: string, project: string, root: string) {
     // Marked before it goes, so a reload while the engine holds the submit does not send it again; out says which, so
     // the next load can unmark a batch an Esc dropped after this load ended.
     const marked = [...sent, ...named].slice(-MAX_SENT)
-    await keep(marked, lines.length ? lines.map(l => l.id) : undefined)
+    // The last load's batch, which no turn settled yet, stays in out beside this one, for a load after this.
+    const left = () => (look.leftIds.length ? look.leftIds : null)
+    await keep(marked, lines.length ? [...look.leftIds, ...lines.map(l => l.id)] : undefined)
     if (clears !== look.clears) return
     if (lines.length && !(await submit($, lines.map(l => l.line).join('\n')))) {
       // A /clear while the engine held the submit: writing the mark back would bring its batch into the new conversation.
       if (clears !== look.clears) return
-      await keep(marked.filter(id => !lines.some(l => l.id === id)), null)
+      await keep(marked.filter(id => !lines.some(l => l.id === id)), left())
       // Kept only for the root the command checked: after a move, the next look asks it again.
       if (look.project === project && look.root === root) look.dropped = lines
       else look.listedAt = -1
       return failed($, now)
     }
-    if (lines.length && clears === look.clears) await keep(marked, null) // entered: nothing of it is out
+    if (lines.length && clears === look.clears) await keep(marked, left()) // entered: only the last load's stays out
     look.failures = 0
     look.dropped = []
   } catch (err) {
