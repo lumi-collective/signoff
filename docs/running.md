@@ -115,8 +115,8 @@ details: [the security model](security.md#what-runs-and-what-leaves-your-machine
 
 A plan you approve in Claude Code's own dialog instead (the inbox had stopped, say) ends the review. So do
 `/clear`, `/resume`, quitting or restarting Claude Code, and turning the Plan review setting off (which reloads the
-mod). The round then stays in the inbox and no longer approves anything. When you answer it then, the answer
-reaches the project's sessions as a message from the inbox and approves nothing. An approval is good for one call.
+mod). The round then leaves the inbox at its next look, and nothing approves it any more. Its files stay until the
+topic's next plan replaces it. An approval is good for one call.
 If Claude Code's own dialog rejects it, or it is interrupted, it is used up. A review that could not run says so to
 the agent, and plans then get Claude Code's own dialog until the mod loads again or the inbox restarts. Claude
 Code's own dialog is also what you get in these cases:

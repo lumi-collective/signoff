@@ -1064,10 +1064,11 @@ class InboxServer(_Server):
 
     def _scan(self):
         """Match the groups to the runs that live now: a new run's rounds are read in (and locked), a run that ended
-        or died lets go of its rounds' locks. Orphan rounds (AD-24: open, listed by a recent project run that is gone
-        and by no live run) stay in the group they were in, else go in a group of the newest gone run listing them;
+        or died lets go of its rounds' locks. Orphan rounds (AD-24: open, listed by a recent project run that is gone,
+        no plan review's, and by no live run) stay in the group they were in, else go in a group of the newest gone run listing them;
         a parked round no recent run lists is an orphan round of its own. Returns the projects."""
         live, gone = {}, []  # (folder, rounds) -> the live runs on them, oldest first; the project runs gone
+        planned = set()  # (folder, round) of the plan reviews gone: the mod's wake is their only way back
         folder = self.home / "runs"
         for path in sorted(folder.glob("[!.]*.json")) if folder.is_dir() else ():
             e = _read_json(path) if _recent(path, RUNS_MAX_AGE) else None
@@ -1077,6 +1078,8 @@ class InboxServer(_Server):
             # until its entry is RUNS_MAX_AGE old. Compare `started` with the process's start time if that bites.
             if "ended" not in e and _alive(e["pid"]):
                 live.setdefault((e["folder"], tuple(e["rounds"])), []).append(e)
+            elif e["project"] is not None and e.get("mode") == "plan":
+                planned.update((e["folder"], n) for n in e["rounds"])
             elif e["project"] is not None:
                 gone.append(e)
         for runs in live.values():
@@ -1096,7 +1099,7 @@ class InboxServer(_Server):
             # Put back, it waits as one for RUNS_MAX_AGE after Back, as a gone run's orphan round would.
             if back is not None and time.time() - (_epoch(back) or 0) > RUNS_MAX_AGE:
                 continue
-            if (f, n) not in listed and (f, n) not in owner and self._open_round(Path(p)):
+            if (f, n) not in listed and (f, n) not in owner and (f, n) not in planned and self._open_round(Path(p)):
                 owner[f, n] = {"run": "parked:" + p, "project": pid, "folder": f, "rounds": [n],
                                "started": back or at or "1970-01-01T00:00:00Z"}
         for key, n in list(self.group_index.items()):

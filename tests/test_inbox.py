@@ -2083,13 +2083,57 @@ class InboxPlan(InboxTest):
 
     ctl = InboxControl.ctl
 
-    def plan_topic(self, data):
+    def plan_topic(self, data, **kw):
         topic = self.root / ".signoff" / "2026-11-15-plan-abcd1234"
         topic.mkdir(parents=True)
         (topic / "plan-01.md").write_bytes(b"# Plan\n\n1. Do the thing\n")
         (topic / "round-01.json").write_text(json.dumps(data), encoding="utf-8")
-        e = entry(topic, ["round-01.json"], project=self.pid)
+        e = entry(topic, ["round-01.json"], project=self.pid, mode="plan", **kw)
         self.write(self.home / "runs" / (e["run"] + ".json"), e)
+        return topic, e
+
+    def counts_nowhere(self, topic):
+        """No row of the round in the list (Parked too), in rows or in state.json, and its lock is free."""
+        data, _ = self.view(self.open()[1])
+        self.assertEqual([w for w in data["waiting"] if w["kind"] == "round"], [])
+        self.assertEqual(data["parked"], [])
+        self.assertEqual(self.ctl("rows", project=self.pid)["rounds"], [])
+        state = json.loads((self.home / "state.json").read_text(encoding="utf-8"))
+        self.assertEqual(state["projects"], [{"id": self.pid, "monogram": "PR", "waiting": 1}])  # the todo item
+        fd = signoff.try_lock(topic / "round-01.json.lock")
+        self.assertIsNotNone(fd)
+        signoff.unlock(fd)
+
+    def test_a_plan_round_whose_run_ended_counts_nowhere(self):
+        # The mod stopped its review (a native success, /clear, a prompt outside plan mode): no orphan round.
+        topic, _ = self.plan_topic(signoff.plan_round(1), ended=signoff.utc_now(), exit=130)
+        self.start()
+        self.counts_nowhere(topic)
+
+    def test_a_plan_round_whose_run_died_counts_nowhere(self):
+        topic, _ = self.plan_topic(signoff.plan_round(1), pid=dead_pid())  # Claude Code quit: the child died
+        self.start()
+        self.counts_nowhere(topic)
+
+    def test_a_parked_plan_round_whose_run_ended_is_not_parked_either(self):
+        topic, _ = self.plan_topic(signoff.plan_round(1), ended=signoff.utc_now(), exit=130)
+        self.write(self.home / "parked.json", {"schema": 1, "rounds": [
+            {"path": str(topic / "round-01.json"), "at": signoff.utc_now()}]})
+        self.start()
+        self.counts_nowhere(topic)
+
+    def test_a_plan_round_done_after_its_run_ended_hands_nothing_over(self):
+        topic, e = self.plan_topic(signoff.plan_round(1))
+        self.start()
+        start, page = self.open()
+        answer = {"answers": {"plan": {"choice": "approve", "comment": "", "source": "user"}}, "free_text": "",
+                  "done": True}
+        resp, out = self.save(page, answer)
+        self.assertEqual(resp.status, 200, out)
+        with self.server.scan_lock:  # the child stopped before its next look: the mod's wake is the way back
+            self.write(self.home / "runs" / (e["run"] + ".json"), dict(e, ended=signoff.utc_now(), exit=130))
+        self.server._look()
+        self.assertFalse((self.home / "requests").exists())
 
     def test_the_plan_round_waits_on_you_and_is_listed(self):
         self.assertNotIn("recommended", signoff.plan_round(1)["items"][0])

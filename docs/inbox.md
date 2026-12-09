@@ -28,7 +28,8 @@ asked has ended and the answer goes to the project's sessions. Once its rounds a
 message about them (see below). An agent can withdraw a round that is no longer needed. It writes the round's
 outcome file, with a line that starts with `Withdrawn:`, and stops its run. The round then leaves the inbox at its
 next look. A round another Signoff run has open on its own page shows read only. A plan
-review's round ([Plan review](running.md#plan-review)) waits here like any other. It has no recommendation.
+review's round ([Plan review](running.md#plan-review)) waits here like any other. It has no recommendation. Once
+its review ends, it leaves at the next look: it never waits as **Run ended**.
 A Claude Code session that waits on you for a permission or an answer to its
 question (from about six seconds after it asks) is a row too, with its project and how long it has waited; the
 inbox does not answer it for you. Its row says to go to its terminal, or, for a background session (`claude

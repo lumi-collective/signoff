@@ -895,7 +895,7 @@ class CliPlan(unittest.TestCase):
         return [json.loads(p.read_text(encoding="utf-8")) for p in sorted((self.home / "runs").glob("[!.]*.json"))]
 
     def waiting(self, proc, n, topic=None):
-        """Once the command waits on round n: its runs/ entry lists that round, as a waiter."""
+        """Once the command waits on round n: its runs/ entry lists that round, as a plan review's waiter."""
         topic = topic or self.topic
         deadline = time.monotonic() + 20
         while True:
@@ -906,7 +906,7 @@ class CliPlan(unittest.TestCase):
             self.assertLess(time.monotonic(), deadline, "the command did not start waiting")
             time.sleep(0.05)
         self.assertEqual((mine[0]["mode"], mine[0]["folder"], mine[0]["rounds"]),
-                         ("waiter", str(topic), ["round-%02d.json" % n]))
+                         ("plan", str(topic), ["round-%02d.json" % n]))
 
     def handed_over(self, proc, n, topic=None):
         out, err = proc.communicate(timeout=20)

@@ -332,12 +332,12 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   run's rounds are shown read only and saves get 409 until a look takes the lock, never for good (a file system
   that cannot lock: one stderr line, best effort, as for a run; no test). It lets go at its
   next look after the run ended or died, unless the open rounds are orphan rounds (open rounds in a regular file of
-  the user's own, with no outcome file), which stay (an orphan row has
+  the user's own, with no outcome file, of no plan review's run), which stay (an orphan row has
   `orphan: true`, its page says the run that asked has ended and the answer goes to the project's sessions, and
   once every round of the group is done the inbox writes its answer request: see the request rule). Saves go
   through `check_answers` and the run's own writer, so a waiter wakes on the answers file. One inbox per home: it
   holds `inbox.lock` while it lives, trying for about half a second first (no test). Tests:
-  `test_inbox.py::InboxHeld+InboxOrphan+InboxLife`,
+  `test_inbox.py::InboxHeld+InboxOrphan+InboxLife+InboxPlan`,
   `test_cli.py::CliInbox`.
 - **The inbox reads a project's todo file and never writes it.** The first of `_bmad-output/todo.md`, `TODO.md`,
   `todo.md` under the root in `projects/<id>.json` that is a file inside the root, at most `MAX_TODO` bytes; or,
@@ -533,7 +533,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   round with a key it does not know), it prints one stderr line saying to restart the inbox
   and run the command again, and exits 1 with nothing on stdout.
   Every run and waiter writes `runs/<run>.json`
-  (`schema, run, project, folder, rounds, mode, pid, started`; never a token or a link) at start and adds
+  (`schema, run, project, folder, rounds, mode, pid, started`; `mode` `page`, `waiter` or `plan`; never a token or a
+  link) at start and adds
   `ended` when it exits by itself, on Ctrl+C, SIGTERM or SIGHUP, with `exit`, its exit code (1 start link reused
   or rounds not taken in;
   2 timeout; 130 stopped; 0 Done, written only once its answers paths are on stdout), unless an unexpected error
@@ -565,7 +566,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   Without `--resume` it always writes a new round, so no approval is ever reused. With it, only the newest round
   is looked at, and reused only when its `round-NN.json` holds the bytes `plan_round` gives for its number and its
   `plan-NN.md` the cut bytes: done, its answers path at once (exit 0); open, waited on; anything else: a new
-  round. It waits as a waiter on that one round, never a page run. When the inbox does not take the round in, it closes it (`not shown: the inbox is older than this plugin;
+  round. It waits as a waiter on that one round, never a page run, its `runs/` entry's `mode` `plan`: once
+  that run ended or died, its round counts nowhere, parked too, gets no answer request (the mod's wake is its way
+  back) and stays until the topic's next plan replaces it. When the inbox does not take the round in, it closes it (`not shown: the inbox is older than this plugin;
   restart it`) and exits 1. Tests: `test_cli.py::CliPlan`, `test_contract_http.py::Plan`, `test_inbox.py::InboxPlan`,
   `e2e_browser.py::run_plan`.
 - **The hooks cost a session nothing.** They run in every Claude Code session of everyone who installs the

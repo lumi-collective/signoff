@@ -2203,7 +2203,7 @@ def _plan(argv):
             return EXIT_DONE
         if r is not None and not closed(newest):
             return _run(argparse.Namespace(decisions=str(newest)), waiter=True,
-                        on_refused=lambda: refused(newest))
+                        on_refused=lambda: refused(newest), mode="plan")
     n = max(nums) + 1
     if n > 9999:
         return say("%s has no round number left" % topic)
@@ -2230,13 +2230,13 @@ def _plan(argv):
     finally:
         if fd is not None:
             os.close(fd)
-    return _run(argparse.Namespace(decisions=str(path)), waiter=True, on_refused=lambda: refused(path))
+    return _run(argparse.Namespace(decisions=str(path)), waiter=True, on_refused=lambda: refused(path), mode="plan")
 
 
-def _run(args, waiter=False, on_refused=None):
+def _run(args, waiter=False, on_refused=None, mode=None):
     """A run on args.decisions: a page run, or a waiter while the inbox lives. waiter=True (signoff plan, which
     checked the inbox) is a waiter even if the inbox stops meanwhile, never a page run; on_refused is called when the
-    inbox did not take the rounds in."""
+    inbox did not take the rounds in. mode, when given, is the runs/ entry's mode (signoff plan's "plan")."""
     home = inbox_home()
     inbox = inbox_on(home)
     locks = []
@@ -2274,7 +2274,7 @@ def _run(args, waiter=False, on_refused=None):
               "out of git" % (e, folder), file=sys.stderr)
     end, noted = (lambda code=None: None), False
     if inbox:
-        end, noted = register_run(home, rounds, "waiter" if waiter else "page")
+        end, noted = register_run(home, rounds, mode or ("waiter" if waiter else "page"))
     previous, stopping = _stop_on_signals()
     result = None  # an unexpected error ends the entry with no exit code, as before the key came
     try:
