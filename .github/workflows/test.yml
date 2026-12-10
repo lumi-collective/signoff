@@ -4,7 +4,8 @@ on:
   push:
   pull_request:
   # Daily, so a new Claude Code on the latest channel that breaks the mod shows up without a push: only the plugin
-  # job runs then. scripts/release.py reads only the release branch's runs, so these never count for a release.
+  # job runs then. A break on the next channel shows only on the run's page, as that leg cannot fail the run.
+  # scripts/release.py reads only the release branch's runs, so these never count for a release.
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
@@ -61,10 +62,13 @@ jobs:
     name: plugin (claude plugin validate + test, claude-code ${{ matrix.channel }})
     runs-on: ubuntu-latest
     timeout-minutes: 10 # it took under 2 minutes; the mod test alone takes about 3 minutes locally with the 40 s hook budget of 2.1.339 and later
+    # The next channel shows a Claude Code change before it reaches latest. Its failure leaves the run green, so it
+    # never holds back scripts/release.py, which reads the run's conclusion.
+    continue-on-error: ${{ matrix.channel == 'next' }}
     strategy:
       fail-fast: false
       matrix:
-        channel: [stable, latest]
+        channel: [stable, latest, next]
     env:
       DISABLE_AUTOUPDATER: "1" # the stable leg must not update itself to latest before the tests
     steps:
@@ -79,6 +83,8 @@ jobs:
       - run: claude plugin validate plugin
       - run: claude plugin validate .claude-plugin/marketplace.json
       - run: python3 -I -B tests/mod_test.py
+        # Below the job's 10, so a hang fails this step rather than having the job cancelled.
+        timeout-minutes: 8
 
   app:
     name: app (go vet + test, build.sh, macOS)

@@ -27,7 +27,7 @@ Instructions for coding agents working on Signoff. The README says what it does 
   session values are declared in `plugin/types/index.d.ts`; the `hint` option (`band`, `status`, `off`) and `plan`
   (`inbox`, `off`; default `off`) list the values the mod accepts. Its test, `tests/register.test.tsx`, stays out of
   `plugin/`: `tests/mod_test.py` runs it with a copy of `plugin/`. It runs in CI on Claude Code's stable and latest
-  channels.
+  channels, and on next, whose failure leaves the run green.
 - `plugin/commands/demo.md`: `/signoff:demo`, typed only (`disable-model-invocation: true`); its body asks the model
   to write one synthetic round in a `mktemp -d` folder, run Signoff on it, and give the user the `rm -r` command
   without running it.
