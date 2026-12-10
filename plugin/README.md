@@ -8,6 +8,20 @@ comments before you finish. The agent reads your answers from a file next to the
 Earlier rounds stay on the page, read only, and a past-decisions view lists every round in a
 project, with a search over the answers. Ask the agent to look back at earlier rounds, and it opens that view.
 
+## At a glance
+
+1. The agent writes its open questions to a file, as a round.
+2. You answer them on a page in your browser and press Done.
+3. The agent reads your answers and carries on.
+
+A round's page shows its own labels in English, or in Hungarian when the agent sets the round's language to hu.
+
+| Mode | Use it when | How to turn it on | What changes |
+|---|---|---|---|
+| A round | An agent has a batch too big for Claude Code's own question prompt, or one with a picture. | Nothing. The skill tells the agent when to write one. | A page opens in your browser, and Signoff stops at Done. |
+| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. The inbox does not run on Windows yet. |
+| Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in /config to inbox, and keep the inbox running. | When Claude leaves plan mode, its plan waits in the inbox as a round. Plan review does not run on Windows yet. |
+
 ## Where it works
 
 Claude Code on your own computer only. Use Claude Code from the stable channel or newer. Signoff needs Python
