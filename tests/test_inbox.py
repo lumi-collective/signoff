@@ -2281,6 +2281,29 @@ class InboxTarget(InboxTest):
         self.assertEqual(self.landing(run=0, round=1, item=second["item"], inbox=k), "0/#focus=1/t")
 
 
+class OpenFilesLimit(unittest.TestCase):
+    """inbox serve raises the soft open-file limit to OPEN_FILES within the hard one, and never lowers it."""
+
+    def serve(self, soft, hard):
+        try:
+            import resource  # POSIX only: a module-level import would break the suite on Windows
+        except ImportError:
+            self.skipTest("no resource module (Windows)")
+        calls = []
+        with mock.patch.object(resource, "getrlimit", lambda which: (soft, hard)), \
+                mock.patch.object(resource, "setrlimit", lambda which, limits: calls.append(limits)), \
+                patch_all("InboxServer", mock.Mock(side_effect=signoff.DecisionsError("stop before the bind"))), \
+                mock.patch.object(sys, "stderr", io.StringIO()):
+            self.assertEqual(signoff._inbox_serve(), signoff.EXIT_ERROR)
+        return calls
+
+    def test_a_low_soft_limit_is_raised(self):
+        self.assertEqual(self.serve(256, 10 ** 6), [(signoff.OPEN_FILES, 10 ** 6)])
+
+    def test_a_soft_limit_above_open_files_is_kept(self):
+        self.assertEqual(self.serve(2 * signoff.OPEN_FILES, 10 ** 6), [])
+
+
 class InboxLife(InboxTest):
     def test_a_new_inbox_knows_no_parked_round_before_its_first_look(self):
         with mock.patch.object(signoff.InboxServer, "refresh_state", lambda self, back=False: None):
@@ -3575,6 +3598,16 @@ class InboxLook(InboxTest):
         real = time.time
         with mock.patch.object(time, "time", lambda: real() - 30):  # still well after the folders' time
             self.assertEqual(self.listings(server.refresh_state), ["runs", "sessions"])
+
+    def test_a_listing_within_the_clocks_grain_of_the_folders_time_lists_again(self):
+        server = self.start()
+        stamp = time.time() - 1
+        os.utime(str(self.runs), (stamp, stamp))  # changed a second before this listing
+        self.assertNotIn("e000000000000000.json", self.recent(server))
+        # A coarse clock gives a write just after the listing the folder's same time.
+        (self.runs / "e000000000000000.json").write_text("{}", encoding="utf-8")
+        os.utime(str(self.runs), (stamp, stamp))
+        self.assertIn("e000000000000000.json", self.recent(server))
 
 
 class InboxHistory(InboxTest):
