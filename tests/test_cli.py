@@ -706,6 +706,54 @@ class CliInbox(unittest.TestCase):
         self.assertEqual(self.entries()[0]["exit"], signoff.EXIT_TIMEOUT)  # the code it ended with, not 130
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
 
+    @unittest.skipIf(sys.platform == "win32", "the inbox does not run on Windows")
+    def test_the_inbox_raises_a_low_open_file_limit_so_every_round_shows(self):
+        # Each open round holds its lock file open. launchd gives a soft limit of 256; past it rounds were left off
+        # the count and rows failed. Under a soft limit of 64 the inbox raises its own, and all 80 rounds show.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve() / "project"
+        (root / ".git").mkdir(parents=True)
+        pid = signoff.project_id(root)
+        for sub in ("projects", "runs"):
+            (self.home / sub).mkdir(mode=0o700)
+        (self.home / "projects" / (pid + ".json")).write_text(json.dumps(
+            {"schema": 1, "id": pid, "root": str(root), "name": "project"}), encoding="utf-8")
+        question = {"version": 1, "title": "Pick", "items": [{"id": "a", "title": "Which?", "select": "one",
+                                                              "options": [{"id": "x", "label": "X"},
+                                                                          {"id": "y", "label": "Y"}],
+                                                              "recommended": "x"}]}
+        for k in range(80):  # each the round of a run that timed out: an orphan round
+            topic = root / ".signoff" / ("topic-%02d" % k)
+            topic.mkdir(parents=True)
+            (topic / "round-01.json").write_text(json.dumps(question), encoding="utf-8")
+            run = "%016x" % k
+            (self.home / "runs" / (run + ".json")).write_text(json.dumps(
+                {"schema": 1, "run": run, "project": pid, "folder": str(topic), "rounds": ["round-01.json"],
+                 "mode": "waiter", "pid": os.getpid(), "started": signoff.utc_now(), "ended": signoff.utc_now(),
+                 "exit": signoff.EXIT_TIMEOUT}), encoding="utf-8")
+        with open(os.path.join(tmp.name, "inbox.log"), "w") as log:
+            proc = track(subprocess.Popen(["sh", "-c", 'ulimit -Sn 64 && exec "$0" -I -B "$1" inbox serve',
+                                           sys.executable, SCRIPT], stdout=log, stderr=log, env=self.env))
+        waiting, deadline = None, time.monotonic() + 15
+        while waiting != 80 and time.monotonic() < deadline:
+            time.sleep(0.2)
+            try:
+                waiting = json.loads((self.home / "state.json").read_text(encoding="utf-8"))["waiting"]
+            except (OSError, ValueError):
+                pass
+        rows = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "inbox", "rows", str(root)], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, env=self.env, timeout=30)
+        subprocess.run([sys.executable, "-I", "-B", SCRIPT, "inbox", "stop"], env=self.env, timeout=30)
+        proc.wait(30)
+        log = Path(tmp.name, "inbox.log").read_text(encoding="utf-8")
+        self.assertEqual(waiting, 80, log)
+        self.assertEqual(rows.returncode, 0, rows.stderr)
+        reply = json.loads(rows.stdout)
+        # Every round and its one question: in the reply or counted in more.
+        self.assertEqual(sum(1 + len(r["items"]) for r in reply["rounds"]) + reply["more"], 160)
+        self.assertNotIn("Too many open files", log)
+
     def test_an_unexpected_error_ends_the_entry_without_an_exit_code(self):
         # As before the key came: the inbox then takes the run as one that handed over, and writes no request.
         def boom(*args):

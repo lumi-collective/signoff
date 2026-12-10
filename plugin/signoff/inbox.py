@@ -235,6 +235,7 @@ STATE_EVERY = 2.0  # seconds between the inbox's own looks at runs, answers and 
 RUN_ROUTE = re.compile(r"^run/(0|[1-9][0-9]{0,8})/(.*)$", re.S)
 MAX_HISTORY_RUNS = 1000  # newest runs/ files a project's past-decisions page reads for its decisions folders
 MAX_PARKED = 200  # rounds in parked.json
+OPEN_FILES = 4096  # the soft open-file limit inbox serve raises itself to, within the hard one
 MAX_PARKED_FILE = 256 * 1024
 MAX_SOCKET_PATH = 100  # macOS takes 104 bytes for a Unix socket's path, Linux 108
 MAX_CONTROL = 4096
@@ -1271,6 +1272,16 @@ def _inbox_serve():
     if port is None:
         print(BAD_ENV_PORT, file=sys.stderr)
         return EXIT_ERROR
+    # Each open round holds its lock file open, and launchd's soft limit is 256: raise it to OPEN_FILES when the hard
+    # one allows. shortcut: past that, rounds are left off until some close; keep the last count if that bites.
+    try:
+        import resource  # POSIX only, so imported here: the tests import this file on Windows too
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        want = OPEN_FILES if hard == resource.RLIM_INFINITY else min(hard, OPEN_FILES)
+        if soft != resource.RLIM_INFINITY and soft < want:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (want, hard))
+    except (ImportError, OSError, ValueError):
+        pass  # the limit stays as it was
     try:
         server = InboxServer(home, port)
     except DecisionsError as e:
