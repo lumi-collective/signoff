@@ -1439,6 +1439,33 @@ class WaiterVerdict(unittest.TestCase):
         lock = self.rounds.path / "round-01.json.lock"
         self.assertEqual(self.wait(finish_at=6, at={2: lambda: self.inbox(2), 3: lambda: self.hold(lock)}), "done")
 
+    def test_a_long_wait_keeps_its_runs_entry_recent(self):
+        # The inbox reads a runs/ entry only while its file is under RUNS_MAX_AGE old: a waiter touches it every hour.
+        rounds = signoff.load_rounds(self.rounds.target)
+        end, noted = signoff.register_run(self.home, rounds, "waiter")
+        (path,) = (self.home / "runs").glob("*.json")
+        os.utime(str(path), (time.time() - 13 * 86400,) * 2)
+        clock, polls, real = [time.time()], [0], time.time
+
+        def tick():  # each look at the clock an hour on, as over a long wait
+            clock[0] += 3600
+            return clock[0]
+
+        def reread(r):
+            if polls[0] >= 3:
+                r.finished = True
+
+        def sleep(_):
+            polls[0] += 1
+
+        with patch_all("_lock_time", lambda home: None), patch_all("_reread", reread), \
+                mock.patch.object(time, "sleep", sleep), mock.patch.object(time, "time", tick):
+            self.assertEqual(signoff._wait(rounds, self.home, getattr(end, "touch", None)), "done")
+        self.assertLess(real() - path.stat().st_mtime, 60)
+        # A day past RUNS_MAX_AGE after it started, the inbox still reads the entry of the waiter, which lives on.
+        with mock.patch.object(time, "time", lambda: real() + 86400):
+            self.assertTrue(signoff._recent(path, signoff.RUNS_MAX_AGE))
+
     def test_an_inbox_started_again_that_never_locks_is_still_judged(self):
         self.hold(self.home / "inbox.lock")
         self.assertEqual(self.wait(finish_at=10, at={2: lambda: self.inbox(2)}), "refused")

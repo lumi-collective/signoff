@@ -534,7 +534,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   ended it; an entry without `exit` (that, or an older plugin) counts as handed over. One killed some other way,
   or whose paths could not reach stdout (no reader: `BrokenPipeError`), leaves none, and so does a Done run that
   gets SIGTERM or SIGHUP while it prints its paths (its handlers are back to the defaults by then, so the signal
-  kills it: the inbox may then hand over answers the agent got, never lose them). Readers check
+  kills it: the inbox may then hand over answers the agent got, never lose them). A waiter touches its entry
+  every hour, so a long wait stays recent. Readers check
   `pid` and `started`, and skip `.tmp-*` files. Tests: `test_cli.py::CliInbox+WaiterVerdict`,
   `test_contract_http.py::InboxWaiter`, `test_hooks.py::Home`.
 - **`signoff plan` puts a plan on one fixed round and waits on it beside the inbox.** The mod runs it (AD-29),

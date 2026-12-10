@@ -1863,6 +1863,7 @@ class SignoffServer(_Rounds, _Server):
     def __init__(self, target, port=0):
         self._read_media(load_rounds(target))
         self._listen(port)
+TOUCH_EVERY = 3600  # seconds between a waiter's touches of its runs/ entry
 HISTORY_ROUTE = re.compile(r"^history/([0-9a-f]{16})/(.*)$", re.S)
 MAX_PARK_BODY = 256  # {"run", "round", "park"} as the page sends it
 MAX_REQUEST_BODY = 32 * 1024  # a message on a todo item, as the page sends it
@@ -1975,18 +1976,22 @@ def _inbox_refused(rounds, home):
     return bool(rounds) and inbox_alive(home)
 
 
-def _wait(rounds, home):
+def _wait(rounds, home, touch=None):
     """Waiter mode: the inbox serves the page and writes the answers, so this run only looks at its answers files,
     once a second, with no idle timeout. With the inbox's home (None when the run's entry could not be written, which
     no inbox can see), once inbox.lock's time has changed twice since the run noted itself, with the same inbox in
     inbox.json (the inbox touches it at each look, before it reads runs/, so a whole look has seen the entry), it
-    checks once that the inbox took the rounds in. No look, no verdict: a slow inbox only makes it later. Returns
-    'done', 'refused' or 'stopped'."""
+    checks once that the inbox took the rounds in. No look, no verdict: a slow inbox only makes it later. touch,
+    every TOUCH_EVERY seconds, keeps the run's entry recent. Returns 'done', 'refused' or 'stopped'."""
     stamp, looks = (_lock_time(home), 0) if home else (None, None)
     owner = _server_id(home) if home else None
+    touched = time.time()
     try:
         while not all(r.finished for r in rounds):
             time.sleep(1.0)
+            if touch and time.time() - touched >= TOUCH_EVERY:  # by the wall clock: the first poll after a sleep
+                touch()
+                touched = time.time()
             for r in rounds:
                 _reread(r)
             if looks is not None:
@@ -2054,6 +2059,13 @@ def register_run(home, rounds, mode):
             entry["exit"] = code
         write()
 
+    def touch():  # a reader takes an entry only while its file is under RUNS_MAX_AGE old
+        try:
+            os.utime(str(path))
+        except OSError:
+            pass
+
+    end.touch = touch  # an attribute, so the callers that take (end, written) stay as they are
     return end, write()
 
 
@@ -2280,7 +2292,8 @@ def _run(args, waiter=False, on_refused=None, mode=None):
         if waiter:
             print("signoff: the inbox is open, so the questions are there; waiting for the answers in %s (Ctrl+C "
                   "stops it)" % folder, file=sys.stderr, flush=True)
-            result = _wait(rounds, home if noted else None)  # no inbox sees an entry never written: no verdict
+            # No inbox sees an entry never written: no verdict, nothing to touch.
+            result = _wait(rounds, home if noted else None, getattr(end, "touch", None) if noted else None)
         else:
             def poll():  # an answers file another program finished with Done ends the run, as a Done on the page does
                 while not server.finished.wait(1.0):
