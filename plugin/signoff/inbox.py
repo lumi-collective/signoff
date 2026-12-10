@@ -532,7 +532,8 @@ class InboxServer(_Server):
             # gives this number with them and an open's target sends it back, so an old row opens the list.
             self.number = secrets.randbelow(MAX_NUMBER - 1) + 1
             self.done_cache = {}  # answers path -> (stat key, whether it says done), for the orphan look
-            self.listings = {}  # folder -> (its time, when listed, the names recent then): see _recent_files            self.parked = {}  # parked.json's rounds as of the last look: real path -> parked at
+            self.listings = {}  # folder -> (its time, when listed, the names recent then): see _recent_files
+            self.parked = {}  # parked.json's rounds as of the last look: real path -> parked at
             # Each project's last past-decisions page, for its pictures and boards by number; one built at a time.
             self.histories, self.history_lock = {}, threading.Lock()
             self.round_locks = _RoundLocks()

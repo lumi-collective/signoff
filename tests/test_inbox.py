@@ -2282,6 +2282,11 @@ class InboxTarget(InboxTest):
 
 
 class InboxLife(InboxTest):
+    def test_a_new_inbox_knows_no_parked_round_before_its_first_look(self):
+        with mock.patch.object(signoff.InboxServer, "refresh_state", lambda self, back=False: None):
+            self.start()
+        self.assertEqual(self.server.parked, {})
+
     def test_one_inbox_per_home(self):
         self.start()
         with self.assertRaises(signoff.DecisionsError):
