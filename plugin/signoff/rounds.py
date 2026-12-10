@@ -1742,13 +1742,17 @@ class _Rounds:
         self.project = project_name(self.folder)
         # Pictures and boards are read once, here, and served from memory.
         self.image_data, self.board_data = [], []
+        held = {}  # resolved path -> its bytes: a file listed many times is read and held once
         for r in self.rounds:
             boards = []
             for path in r.images:
-                if path.suffix.lower() in BOARD_TYPES:
-                    boards.append(read_board(path))
+                board = path.suffix.lower() in BOARD_TYPES
+                if path not in held:
+                    held[path] = read_board(path) if board else read_image(path)
+                if board:
+                    boards.append(held[path])
                 else:
-                    self.image_data.append((IMAGE_TYPES[path.suffix.lower()], read_image(path)))
+                    self.image_data.append((IMAGE_TYPES[path.suffix.lower()], held[path]))
             self.board_data.append(boards)
 
     def picture(self, n):

@@ -517,6 +517,24 @@ class Images(ServerTest):
         self.assertNotIn(b"SECRET", body)
         self.assertEqual(body, png_bytes())
 
+    def test_one_file_listed_three_times_is_held_once(self):
+        data = sample_decisions()
+        data["items"][0]["images"] = [{"src": "mockups/a.png"}, {"src": "./mockups/a.png"}]
+        data["items"][1]["images"] = [{"src": "mockups/a.png"}]
+        self.folder.write(data)
+        server = signoff.make_server(self.folder.decisions)
+        try:
+            self.assertEqual(len(server.image_data), 3)
+            self.assertEqual(len({id(d) for _, d in server.image_data}), 1)
+        finally:
+            server.server_close()
+        other = Running(self.folder)
+        try:
+            for n in range(3):
+                self.assertEqual(other.request("GET", "/%s/img/%d" % (other.token, n))[1], png_bytes())
+        finally:
+            other.stop()
+
     def test_svg_never_served(self):
         (self.folder.path / "mockups" / "a.svg").write_text("<svg/>", encoding="utf-8")
         data = sample_decisions()
