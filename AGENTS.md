@@ -77,15 +77,11 @@ Instructions for coding agents working on Signoff. The README says what it does 
   stdout only; `SIGNOFF_CONTRACT_CMD` (POSIX shell words: forward slashes in a Windows path) swaps in another
   implementation. It must take the same arguments (`--no-open`, `--timeout`, `--history`, `--port`,
   and `plan --topic <t> --folder <f>` with the plan on stdin), print its
-  `http://` start link on stderr, and honour `SIGNOFF_INBOX_HOME` and `SIGNOFF_PORT`. Its inbox must touch `inbox.lock` at each look, as the mod reads that time. It must be the
+  `http://` start link on stderr, and honour `SIGNOFF_INBOX_HOME` and `SIGNOFF_PORT`. It must be the
   server process itself (a
   launcher that execs, as `plugin/bin/signoff` does): the suite stops it with kill, SIGINT, SIGTERM and SIGHUP.
   `docs/development.md` says what each of its classes checks. `test_cli.py` (`Cli*`, `WaiterVerdict`, `FixedPort`, `NoBrowser`), `test_inbox.py` (the inbox in
-  process, with the process starters and the browser stubbed) and `test_hooks.py` cover the rest. `test_hooks.py`
-  also runs the mod's case table of project roots (the strict JSON between the two `project_root cases` lines of
-  `register.test.tsx`, which the kit runs against the mod's `projectRoot`) against `project_root()`, so the copy
-  and the original stay in step: a change to one needs the same change to the other and to the table. The top
-  folder's row pins only Python (in the kit's file table the mod would ask for `//.git` there).
+  process, with the process starters and the browser stubbed) and `test_hooks.py` cover the rest.
 - `examples/demo/`: synthetic decisions with mockups: `decisions.json` as one round, and the same questions as
   `round-01.json` to `round-04.json`, the source of the screenshots in the README and `docs/`; `boards/` holds a board.
 - `examples/history/`: a synthetic project for `--history`, its answers and outcome files committed.
