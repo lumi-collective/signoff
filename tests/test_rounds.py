@@ -69,6 +69,16 @@ class Loading(unittest.TestCase):
         self.assertLess(time.monotonic() - began, 0.5)
         self.assertIn("cannot resume", str(ctx.exception))
 
+    @unittest.skipIf(os.name == "nt", "symlinks need extra rights on Windows")
+    def test_a_round_file_that_links_to_itself_is_a_load_error(self):
+        # Before 3.13, resolve() raises RuntimeError on a link loop: a traceback, not one line.
+        self.rounds.round(2).unlink()
+        self.rounds.round(2).symlink_to("round-02.json")
+        for target in (self.rounds.path, self.rounds.round(2)):
+            with self.assertRaises(signoff.DecisionsError) as ctx:
+                signoff.load_rounds(target)
+            self.assertIn("round-02.json", str(ctx.exception))
+
     def test_an_answers_file_that_is_not_an_object_is_refused(self):
         for text in ("null", "[]", "3"):
             self.rounds.answers(1).write_text(text, encoding="utf-8")

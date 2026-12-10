@@ -1489,8 +1489,13 @@ class Round:
     def __init__(self, path):
         # The answers, their Markdown copy and the lock go beside the resolved file, and runs/ names its folder: a
         # link out of the folder would put them, and the round's project, elsewhere. The history page has this rule.
-        self.path = Path(path).resolve()  # resolved once: a link swapped in after the check changes nothing
-        if self.path.parent != Path(path).parent.resolve():
+        # Resolved once: a link swapped in after the check moves no write (answers, Markdown copy, lock, .gitignore,
+        # runs/) out of the folder, though reading the round then follows it.
+        try:
+            self.path, folder = Path(path).resolve(), Path(path).parent.resolve()
+        except RuntimeError:  # a link loop, on Python before 3.13 (later ones fail the read below)
+            raise DecisionsError("%s: a link loop" % Path(path).name)
+        if self.path.parent != folder:
             raise DecisionsError("%s: a link to a file in another folder; put the round file itself in this folder"
                                  % Path(path).name)
         try:
