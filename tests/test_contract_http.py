@@ -1381,8 +1381,8 @@ class InboxPastAndParked(unittest.TestCase):
         # After test_park_keeps_todays_rules... (the names sort so): the round is open and not parked.
         start, page = self.open()
         self.data(page)
-        gone = [{"path": str(self.root.path / ".signoff" / ("gone-%03d" % k) / "round-01.json"),
-                 "at": "2026-01-02T03:04:05Z"} for k in range(200)]  # MAX_PARKED entries, their rounds gone
+        # MAX_PARKED entries, their rounds gone from a folder that is there (gone for sure)
+        gone = [{"path": str(self.topic / ("gone-%03d.json" % k)), "at": "2026-01-02T03:04:05Z"} for k in range(200)]
         path = os.path.join(self.home, "parked.json")
         with open(path, "w", encoding="utf-8") as f:
             json.dump({"schema": 1, "rounds": gone}, f)

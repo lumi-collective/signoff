@@ -3262,8 +3262,10 @@ class InboxParked(InboxTest):
 
     def test_a_park_drops_the_entries_of_rounds_gone(self):
         self.register()
-        self.parked_by_hand(*[self.root / ".signoff" / ("gone-%03d" % k) / "round-01.json"
-                              for k in range(signoff.MAX_PARKED)])
+        gone = [self.root / ".signoff" / ("gone-%03d" % k) / "round-01.json" for k in range(signoff.MAX_PARKED)]
+        for p in gone:
+            p.parent.mkdir()  # the folder is there, the round file is not: gone for sure
+        self.parked_by_hand(*gone)
         self.start()
         start, page = self.open()
         self.view(page)
@@ -3287,6 +3289,39 @@ class InboxParked(InboxTest):
         self.assertEqual(self.park(page)[0].status, 200)
         self.assertEqual([e["path"] for e in json.loads(self.stored())["rounds"]],
                          [str(kept / "round-01.json"), str(self.topic / "round-01.json")])
+
+    def another_parked_orphan(self):
+        """A copy of the topic whose round-01 is parked and listed by no run, beside a live run on the topic."""
+        other = self.root / ".signoff" / "other"
+        shutil.copytree(str(self.topic), str(other))
+        self.register()
+        self.parked_by_hand(other / "round-01.json")
+        self.start()
+        start, page = self.open()
+        self.assertEqual(self.lists(page)[1], [("Round 1", 1, 0, True)])  # group 0 is the live run
+        return other, page
+
+    def parks_round_2_while(self, other, page, restore):
+        try:
+            self.assertEqual(self.park(page, run=0, round_=1)[0].status, 200)
+            self.assertEqual([e["path"] for e in json.loads(self.stored())["rounds"]],
+                             [str(other / "round-01.json"), str(self.topic / "round-02.json")])
+        finally:
+            restore()
+        # Back in Parked once its folder is back (read in again, so under a new group number).
+        self.assertEqual([(p[0], p[3]) for p in self.lists(page)[1]], [("Round 1", True), ("Round 2", False)])
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "POSIX file modes, not root")
+    def test_a_park_keeps_a_parked_round_whose_folder_cannot_be_read_for_a_while(self):
+        other, page = self.another_parked_orphan()
+        other.chmod(0)  # a moment the folder cannot be read
+        self.parks_round_2_while(other, page, lambda: other.chmod(0o755))
+
+    def test_a_park_keeps_a_parked_round_whose_folder_is_away_for_a_while(self):
+        other, page = self.another_parked_orphan()
+        away = other.with_name("away")
+        other.rename(away)  # a branch switch, an unmounted disk
+        self.parks_round_2_while(other, page, lambda: away.rename(other))
 
     def test_a_round_written_again_at_a_parked_path_is_not_parked(self):
         self.register()

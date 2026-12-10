@@ -50,7 +50,9 @@ sidebar, the mod's band and panel, and the app's badge, until you press **Back**
 **Parked** says how many an agent still waits on (**Agent waiting**: the run that asked is still running). Parking
 does not stop that run or change its timeout. A parked round still opens, saves and takes Done on its page. If
 the agent writes the round's file again, it comes back to Waiting on you. Each Park or Back also drops the rounds
-that are done or gone from `parked.json`.
+that are done or gone from `parked.json`. Gone means the round file is missing from a folder that is there and
+readable. A round whose folder is away for now (a branch switch, a disk not mounted) or cannot be read keeps its
+entry and comes back to Parked with its folder.
 **Back** puts it back in Waiting on you. A round whose run has ended waits there as **Run ended** for 14 days after
 Back, as a round of an ended run does. **Idle**, dimmer, lists the open
 sessions idle for a minute or more, waiting for your next prompt; they do not count as waiting on

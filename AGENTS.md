@@ -235,7 +235,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   [{path, at, back?, mtime?}]`, paths and times only), atomically, 0600, under the look's lock, so two posts keep both. A
   round is parked while its entry has no `back`: Back keeps the entry and sets `back` to its time, a Park after it
   takes `back` off and sets `at` anew; a repeat Park, or a Back on a round not parked, is a 200 with no write. A
-  Park or a Back first drops the entries of rounds no longer open or put back over `RUNS_MAX_AGE` ago. A Park keeps
+  Park or a Back first drops the entries of rounds no longer open (gone: no file in a folder it can read; a folder
+  away keeps its entries, toward `MAX_PARKED`) or put back over `RUNS_MAX_AGE` ago. A Park keeps
   the round file's `mtime`; an entry whose `mtime` no longer matches is not parked, and goes too. It leaves the file alone (409) when it is a link,
   not that JSON, or over `MAX_PARKED_FILE` bytes (such a file reads as nothing parked), and refuses (409) a write
   that would make it hold more than `MAX_PARKED_FILE` bytes (a Back too, as it adds a time) or a new Park past

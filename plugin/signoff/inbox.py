@@ -1078,14 +1078,22 @@ class InboxServer(_Server):
                                                    saved=r.saved_at)
 
     def _parked_still(self, e):
-        """Whether a Park or a Back keeps a parked.json entry: its round still open, the same file it parked (no
-        mtime: an entry from before 0.6.2), and not put back over RUNS_MAX_AGE ago."""
+        """Whether a Park or a Back keeps a parked.json entry: it goes only when its round is closed or gone for
+        sure: done, not the same file it parked (no mtime: an entry from before 0.6.2), put back over RUNS_MAX_AGE
+        ago, or its file missing from a folder that is there and readable. A file it cannot reach now stays."""
         p = e["path"]
-        if not os.path.isabs(p) or CONTROL_CHARS.search(p) or not self._open_round(Path(p)):
+        if not os.path.isabs(p) or CONTROL_CHARS.search(p):
             return False
-        if "mtime" in e and e["mtime"] != _mtime(Path(p)):
+        if "back" in e and time.time() - (_epoch(e["back"]) or 0) > RUNS_MAX_AGE:
             return False
-        return "back" not in e or time.time() - (_epoch(e["back"]) or 0) <= RUNS_MAX_AGE
+        path = Path(p)
+        try:
+            st = path.stat()
+        except FileNotFoundError:  # a folder away (a branch switch, a disk) may come back with the round
+            return not (os.path.isdir(path.parent) and os.access(str(path.parent), os.R_OK | os.X_OK))
+        except OSError:
+            return True
+        return ("mtime" not in e or e["mtime"] == st.st_mtime_ns) and self._open_round(path)
 
     def _open_round(self, path):
         """Whether a round file is there with no outcome file and no answers file that says done: an orphan round
