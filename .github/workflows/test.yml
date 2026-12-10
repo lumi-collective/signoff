@@ -79,11 +79,15 @@ jobs:
         with:
           node-version: "22"
       - run: npm install -g --no-fund --no-audit @anthropic-ai/claude-code@${{ matrix.channel }}
+      # Each step that runs Claude Code has its own timeout, so a hang fails that step before the job's 10 minutes
+      # run out. continue-on-error covers a failed job. GitHub's docs do not say that it covers a cancelled one.
       - run: claude --version
+        timeout-minutes: 2
       - run: claude plugin validate plugin
+        timeout-minutes: 2
       - run: claude plugin validate .claude-plugin/marketplace.json
+        timeout-minutes: 2
       - run: python3 -I -B tests/mod_test.py
-        # Below the job's 10, so a hang fails this step rather than having the job cancelled.
         timeout-minutes: 8
 
   app:
