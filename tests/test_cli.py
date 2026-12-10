@@ -1593,6 +1593,36 @@ class Launcher(unittest.TestCase):
                     self.assertEqual((args[:2], args[-1]), (["-3", "-I"], "--help"))
                     self.assertTrue(args[2].endswith("signoff.py"), args)
 
+    PY_LINE = r'py -3 -I "%~dp0..\signoff\signoff.py" %*'
+
+    def test_cmd_sets_the_variable_before_py(self):
+        # cmd.exe looks for a bare name in the working folder first unless NoDefaultCurrentDirectoryInExePath exists.
+        lines = (ROOT / "plugin" / "bin" / "signoff.cmd").read_text().splitlines()
+        self.assertEqual((lines[0], lines[-1]), ("@echo off", self.PY_LINE))
+        self.assertEqual(sum(line.split()[:1] == ["py"] for line in lines), 1, lines)
+        setting = [i for i, line in enumerate(lines) if line == 'set "NoDefaultCurrentDirectoryInExePath=1"']
+        self.assertEqual(len(setting), 1, lines)
+        self.assertLess(lines.index("setlocal"), setting[0])
+
+    @unittest.skipUnless(sys.platform == "win32", "cmd.exe runs signoff.cmd on Windows only")
+    def test_cmd_does_not_run_py_from_the_working_folder(self):
+        marker = "marker-%s" % os.urandom(8).hex()
+        with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as stand_in, \
+                tempfile.TemporaryDirectory() as home:
+            # cmd tries every PATHEXT extension in the working folder before PATH: a .bat needs no compiler.
+            Path(work, "py.bat").write_text("@echo %s\n" % marker)
+            # The py on PATH: this Python, so the test does not depend on the runner's py launcher; -3 is checked.
+            Path(stand_in, "py.cmd").write_text(
+                '@if not "%%1"=="-3" exit /b 99\n@"%s" %%2 %%3 %%4 %%5 %%6 %%7 %%8 %%9\n' % sys.executable)
+            dropped = ("NODEFAULTCURRENTDIRECTORYINEXEPATH", "PATH")
+            env = {k: v for k, v in os.environ.items() if k.upper() not in dropped}
+            env["PATH"] = stand_in + os.pathsep + os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32")
+            env["SIGNOFF_INBOX_HOME"] = home
+            done = subprocess.run([str(ROOT / "plugin" / "bin" / "signoff.cmd"), "inbox", "home"], cwd=work, env=env,
+                                  capture_output=True, universal_newlines=True, timeout=30)
+            self.assertNotIn(marker, done.stdout + done.stderr)
+            self.assertEqual((done.returncode, done.stdout), (0, home + "\n"), done.stderr)
+
 
 class WriteAtomic(unittest.TestCase):
     """The answers file and its Markdown copy go out through a temporary file, synced, then renamed."""

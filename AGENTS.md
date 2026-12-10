@@ -10,7 +10,8 @@ Instructions for coding agents working on Signoff. The README says what it does 
 - `plugin/README.md`: the directory listing's text: where it works, what it runs, reads and sends. Text
   only: no images, and no file of the plugin named in a code block. Keep it in step with the main README.
 - `plugin/bin/signoff`, `plugin/bin/signoff.cmd`: launchers that run `signoff.py` with the given arguments
-  (`signoff` with `py -3` in Git Bash when `py` is there, else `python3`). The `bin/` folder also keeps the
+  (`signoff` with `py -3` in Git Bash when `py` is there, else `python3`; `signoff.cmd` with `py -3` from `PATH`,
+  never the working folder). The `bin/` folder also keeps the
   directory listing to Claude Code.
 - `plugin/hooks/hooks.json`, `plugin/hooks/hook.sh`: the plugin's hooks for the inbox, run by Claude Code in every
   session (SessionStart, UserPromptSubmit, Notification with the matcher `permission_prompt`, PostToolUse,

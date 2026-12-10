@@ -116,3 +116,10 @@ Parking, past decisions and the app:
   table cells took 0.35 s on Python 3.13 and 0.51 s on 3.9.
 - The app's `backs` count counts the rise of a Back, not the fall of a Park. A new round that lands in the same read
   as a Park and its Back sends no notification. The badge still shows the count.
+
+On Windows:
+
+- Without Git Bash, an agent's `signoff` command runs in PowerShell, which starts `signoff.cmd` in cmd. There, a
+  folder name with `&`, `%`, `^` or `|` can act as a command. Git Bash is the safe way.
+- `signoff.cmd` tells cmd to look for `py` on `PATH` only, not in the working folder first. A `PATH` that holds `.`
+  or an empty element still gives the working folder.
