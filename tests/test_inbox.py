@@ -3376,6 +3376,52 @@ class InboxParked(InboxTest):
         (e,) = json.loads(self.stored())["rounds"]
         self.assertEqual((e["path"], e["mtime"]), (str(path), path.stat().st_mtime_ns))
 
+    def parked_before_a_change(self, path, changed=None):
+        """path parked by hand with a file time one second off its file's: the round was written since its Park.
+        changed, when given, is when the file was written (seconds ago)."""
+        if changed is not None:
+            os.utime(str(path), (time.time() - changed,) * 2)
+        self.write(self.home / "parked.json", {"schema": 1, "rounds": [
+            {"path": str(path), "at": "2026-01-02T03:04:05Z", "mtime": path.stat().st_mtime_ns - 10 ** 9}]})
+
+    def test_a_parked_round_no_run_lists_comes_back_once_its_file_changed_and_parks_again(self):
+        path = self.topic / "round-01.json"
+        self.parked_before_a_change(path)
+        self.start()
+        start, page = self.open()
+        waiting, parked, data = self.lists(page)
+        self.assertEqual((waiting, parked, self.count()), (["Round 1"], [], 2))  # as put back when it changed
+        (row,) = [w for w in data["waiting"] if w["kind"] == "round"]
+        self.assertEqual(self.park(page, run=row["group"], round_=row["round"])[0].status, 200)
+        self.assertEqual([(p[0], p[3]) for p in self.lists(page)[1]], [("Round 1", True)])
+        (e,) = json.loads(self.stored())["rounds"]
+        self.assertEqual((sorted(e), e["mtime"]), (["at", "mtime", "path"], path.stat().st_mtime_ns))
+
+    def test_a_park_elsewhere_keeps_a_changed_round_as_put_back(self):
+        other = self.root / ".signoff" / "other"
+        shutil.copytree(str(self.topic), str(other))
+        self.parked_before_a_change(other / "round-01.json")
+        self.register()
+        self.start()
+        start, page = self.open()
+        self.assertEqual(self.park(page, run=0, round_=1)[0].status, 200)
+        self.assertEqual([e["path"] for e in json.loads(self.stored())["rounds"]],
+                         [str(other / "round-01.json"), str(self.topic / "round-02.json")])
+        self.assertEqual(self.lists(page)[0], ["Round 1", "Round 1"])  # the topic's and the changed one
+        self.assertEqual(self.count(), 3)
+
+    def test_a_round_changed_over_runs_max_age_ago_shows_nowhere_and_a_park_drops_it(self):
+        # Known limit (docs/limits.md): put back at its file's time, it is past RUNS_MAX_AGE already.
+        other = self.root / ".signoff" / "other"
+        shutil.copytree(str(self.topic), str(other))
+        self.parked_before_a_change(other / "round-01.json", changed=signoff.RUNS_MAX_AGE + 86400)
+        self.register()
+        self.start()
+        start, page = self.open()
+        self.assertEqual(self.lists(page)[:2], (["Round 1", "Round 2"], []))
+        self.assertEqual(self.park(page, run=0, round_=1)[0].status, 200)
+        self.assertEqual([e["path"] for e in json.loads(self.stored())["rounds"]], [str(self.topic / "round-02.json")])
+
     def test_back_still_works_on_a_file_past_the_cap(self):
         self.register()
         self.parked_by_hand(self.topic / "round-01.json", self.topic / "round-02.json")

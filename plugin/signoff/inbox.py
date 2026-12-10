@@ -269,6 +269,17 @@ def _epoch(stamp):
         return None
 
 
+def _put_back(e, mtime):
+    """A parked.json entry's back time: its own, or, once its round file changed since the Park (mtime, the file's
+    time now, None when its stat failed), the file's time when later, as if Back came then (D2 a)."""
+    back = e.get("back")
+    if mtime is None or "mtime" not in e or e["mtime"] == mtime:
+        return back
+    if back is not None and (_epoch(back) or 0) >= mtime // 10 ** 9:
+        return back
+    return datetime.datetime.fromtimestamp(mtime // 10 ** 9, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def _typed_line(text):
     """Whether text is one line as a person types it: no control, line-separator or lone surrogate character."""
     return not any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in text)
@@ -1011,13 +1022,11 @@ class InboxServer(_Server):
                     continue
             except (OSError, ValueError):
                 continue
-            if "mtime" in e and e["mtime"] != _mtime(Path(p)):  # a round written there since its Park: a new one
-                continue
             if roots is None:  # read only when something is parked
                 roots = _roots(projects)
             pid = _project_in(p, roots)
             if pid is not None:
-                found[p] = (e["at"] if SAVED_PATTERN.fullmatch(e["at"]) else None, e.get("back"), pid)
+                found[p] = (e["at"] if SAVED_PATTERN.fullmatch(e["at"]) else None, _put_back(e, _mtime(Path(p))), pid)
         return found
 
     def park(self, raw):
@@ -1044,17 +1053,17 @@ class InboxServer(_Server):
             data = self._parked_file()
             if data is None:
                 return 409, b"parked.json in the Signoff home is not the inbox's; move it away\n"
-            # A write drops what no look would show: rounds done or gone, written anew since their Park, or put back
-            # over RUNS_MAX_AGE ago. The look itself never writes.
+            # A write drops what no look would show: rounds done or gone, or put back (or written anew since their
+            # Park) over RUNS_MAX_AGE ago. The look itself never writes.
             rounds = [e for e in data.get("rounds", []) if self._parked_still(e)]
             path = str(r.path)
-            # Parked while its entry has no back time. Back keeps the entry and adds one: a round no live run lists
-            # then waits as a Run ended row for RUNS_MAX_AGE after it; a Park again takes it off.
+            mtime = _mtime(r.path)  # this round's file, so a round written at its path later is not parked
+            # Parked while it has no back time (_put_back). Back keeps the entry and adds one: a round no live run
+            # lists then waits as a Run ended row for RUNS_MAX_AGE after it; a Park again takes it off.
             entry = next((e for e in rounds if e["path"] == path), None)
-            if body["park"] == (entry is not None and "back" not in entry):
+            if body["park"] == (entry is not None and _put_back(entry, mtime) is None):
                 return 200, b'{"ok": true}'  # as asked already: nothing to write
             now = utc_now()
-            mtime = _mtime(r.path)  # this round's file, so a round written at its path later is not parked
             stamp = {"mtime": mtime} if mtime is not None else {}
             if entry is None:
                 rounds = rounds + [dict({"path": path, "at": now}, **stamp)]
@@ -1080,21 +1089,24 @@ class InboxServer(_Server):
 
     def _parked_still(self, e):
         """Whether a Park or a Back keeps a parked.json entry: it goes only when its round is closed or gone for
-        sure: done, not the same file it parked (no mtime: an entry from before 0.6.2), put back over RUNS_MAX_AGE
-        ago, or its file missing from a folder that is there and readable. A file it cannot reach now stays."""
+        sure: done, put back over RUNS_MAX_AGE ago (a file written since its Park counts as put back then), or its
+        file missing from a folder that is there and readable. A file it cannot reach now stays."""
         p = e["path"]
         if not os.path.isabs(p) or CONTROL_CHARS.search(p):
             return False
-        if "back" in e and time.time() - (_epoch(e["back"]) or 0) > RUNS_MAX_AGE:
-            return False
         path = Path(p)
         try:
-            st = path.stat()
+            mtime = path.stat().st_mtime_ns
         except FileNotFoundError:  # a folder away (a branch switch, a disk) may come back with the round
-            return not (os.path.isdir(path.parent) and os.access(str(path.parent), os.R_OK | os.X_OK))
+            if os.path.isdir(path.parent) and os.access(str(path.parent), os.R_OK | os.X_OK):
+                return False
+            mtime = None
         except OSError:
-            return True
-        return ("mtime" not in e or e["mtime"] == st.st_mtime_ns) and self._open_round(path)
+            mtime = None
+        back = _put_back(e, mtime)
+        if back is not None and time.time() - (_epoch(back) or 0) > RUNS_MAX_AGE:
+            return False
+        return mtime is None or self._open_round(path)
 
     def _open_round(self, path):
         """Whether a round file is there with no outcome file and no answers file that says done: an orphan round
