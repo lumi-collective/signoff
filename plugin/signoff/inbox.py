@@ -16,7 +16,7 @@ from common import (BAD_ENV_PORT, CONTROL_CHARS, DEFAULT_FOLDER, DENSITIES, EXIT
                     MAX_REF, MAX_REQUEST_TEXT, PALETTES, SAVED_PATTERN, SESSIONS_MAX_AGE, SORTS, THEMES, _alive,
                     _entry_ok, _json_object, _mtime, _one_line, _read_file, _read_json, _recent, env_port, inbox_alive,
                     inbox_home, plugin_version, port_in_use, project_id, project_name, project_root, read_prefs, read_regular,
-                    read_request, request_ids, taken_port, try_lock, unlock, utc_now, write_atomic)
+                    read_request, taken_port, try_lock, unlock, utc_now, write_atomic)
 from history import _History
 from rounds import (DecisionsError, HISTORY_ROUTE, MAX_CONTEXT, MAX_ROUND_BODY, RUNS_MAX_AGE, Round, _Rounds, _Server,
                     _closes, _fence, _indent, _inline, _inside, _leading_tabs, _marker, _open_browser, _who,
@@ -236,6 +236,7 @@ RUN_ROUTE = re.compile(r"^run/(0|[1-9][0-9]{0,8})/(.*)$", re.S)
 MAX_HISTORY_RUNS = 1000  # newest runs/ files a project's past-decisions page reads for its decisions folders
 MAX_PARKED = 200  # rounds in parked.json
 OPEN_FILES = 4096  # the soft open-file limit inbox serve raises itself to, within the hard one
+LIST_AGAIN = 60.0  # seconds after which a look lists runs/, sessions/ and requests/ again though they did not change
 MAX_PARKED_FILE = 256 * 1024
 MAX_SOCKET_PATH = 100  # macOS takes 104 bytes for a Unix socket's path, Linux 108
 MAX_CONTROL = 4096
@@ -531,7 +532,7 @@ class InboxServer(_Server):
             # gives this number with them and an open's target sends it back, so an old row opens the list.
             self.number = secrets.randbelow(MAX_NUMBER - 1) + 1
             self.done_cache = {}  # answers path -> (stat key, whether it says done), for the orphan look
-            self.parked = {}  # parked.json's rounds as of the last look: real path -> parked at
+            self.listings = {}  # folder -> (its time, when listed, the names recent then): see _recent_files            self.parked = {}  # parked.json's rounds as of the last look: real path -> parked at
             # Each project's last past-decisions page, for its pictures and boards by number; one built at a time.
             self.histories, self.history_lock = {}, threading.Lock()
             self.round_locks = _RoundLocks()
@@ -835,12 +836,32 @@ class InboxServer(_Server):
                 found[p["id"]] = p
         return found
 
+    def _recent_files(self, folder, max_age):
+        """The files of folder (not .tmp-* or another dot name, .json) under max_age old, by name. runs/, sessions/
+        and requests/ are never pruned, so a listing grows with them: a folder whose time stayed since its last
+        listing is not listed again, only the names recent then are looked at. A file made, renamed in or removed
+        changes the folder's time (write_atomic renames). It is listed again LIST_AGAIN seconds on, to see an old
+        file touched back (a waiter's entry), while that listing was within 2 seconds of the folder's time (a coarse
+        clock gives a write just after it the same time), and when the clock went back."""
+        now = time.time()
+        try:
+            stamp = folder.stat().st_mtime_ns
+        except OSError:
+            return []
+        known = self.listings.get(folder)
+        if known and known[0] == stamp and known[1] - stamp / 1e9 >= 2 and 0 <= now - known[1] < LIST_AGAIN:
+            names, listed = known[2], known[1]
+        else:
+            names, listed = sorted(p.name for p in folder.glob("[!.]*.json")), now
+        names = [n for n in names if _recent(folder / n, max_age)]
+        self.listings[folder] = (stamp, listed, names)
+        return [folder / n for n in names]
+
     def _sessions(self):
         """The hooks' session files, recent and well formed ones only."""
         found = []
-        folder = self.home / "sessions"
-        for path in folder.glob("[!.]*.json") if folder.is_dir() else ():
-            s = _read_json(path, 4096) if _recent(path, SESSIONS_MAX_AGE) else None
+        for path in self._recent_files(self.home / "sessions", SESSIONS_MAX_AGE):
+            s = _read_json(path, 4096)
             if (s and s.get("schema") == 1 and isinstance(s.get("project"), str) and isinstance(s.get("state"), str)
                     and isinstance(s.get("at"), str) and SAVED_PATTERN.fullmatch(s["at"])
                     and isinstance(s.get("session"), str)):
@@ -910,15 +931,14 @@ class InboxServer(_Server):
         agent wrote <id>.done. shortcut: each look reads up to MAX_SHOWN_REQUESTS small files per project; cache
         them by id (they never change) if a project gathers many."""
         folder = self.home / "requests" / project
-        ids, done = request_ids(folder)
-        cutoff = (time.time() - RUNS_MAX_AGE) * 1e9
-        recent = sorted(((_mtime(folder / (i + ".json")) or 0, i) for i in ids), reverse=True)
+        recent = sorted(((_mtime(p) or 0, p) for p in self._recent_files(folder, RUNS_MAX_AGE)
+                         if HEX16.fullmatch(p.stem)), reverse=True)
         found = {}
-        for mtime, i in recent[:MAX_SHOWN_REQUESTS]:
-            r = read_request(folder / (i + ".json")) if mtime >= cutoff else None
+        for _, path in recent[:MAX_SHOWN_REQUESTS]:
+            r = read_request(path)
             if r:
                 found.setdefault((r["kind"], r["ref"]), []).append({"text": r["text"], "at": r["at"],
-                                                                    "done": i in done})
+                                                                    "done": path.with_suffix(".done").exists()})
         for shown in found.values():
             shown.sort(key=lambda r: r["at"])
         return found
@@ -1098,9 +1118,8 @@ class InboxServer(_Server):
         a parked round no recent run lists is an orphan round of its own. Returns the projects."""
         live, gone = {}, []  # (folder, rounds) -> the live runs on them, oldest first; the project runs gone
         planned = set()  # (folder, round) of the plan reviews gone: the mod's wake is their only way back
-        folder = self.home / "runs"
-        for path in sorted(folder.glob("[!.]*.json")) if folder.is_dir() else ():
-            e = _read_json(path) if _recent(path, RUNS_MAX_AGE) else None
+        for path in self._recent_files(self.home / "runs", RUNS_MAX_AGE):
+            e = _read_json(path)
             if not _entry_ok(e):
                 continue
             # shortcut: a live pid is taken as the run's; a pid reused by another process keeps a killed run listed

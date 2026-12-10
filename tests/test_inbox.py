@@ -3456,6 +3456,74 @@ class InboxParked(InboxTest):
             self.assertNotIn(text.encode(), body)
 
 
+class InboxLook(InboxTest):
+    """The look lists runs/, sessions/ and a project's requests/ again only when the folder changed, or a minute on:
+    in between it looks only at the names it found recent. runs/ and sessions/ are never pruned."""
+
+    def setUp(self):
+        super().setUp()
+        self.runs, self.sessions = self.home / "runs", self.home / "sessions"
+        old = time.time() - 30 * 86400
+        for folder, count in ((self.runs, 1000), (self.sessions, 2000)):
+            for k in range(count):
+                path = folder / ("%016x.json" % k)
+                path.write_text("{}", encoding="utf-8")
+                os.utime(str(path), (old, old))
+        for k in range(20):
+            (self.runs / ("f%015x.json" % k)).write_text("{}", encoding="utf-8")
+        self.settle()
+
+    def settle(self):
+        """A folder last changed a while ago: a listing then is no longer within the clock's grain of its time."""
+        for folder in (self.runs, self.sessions):
+            os.utime(str(folder), (time.time() - 3600,) * 2)
+
+    def listings(self, look):
+        """The folders a look lists, by name."""
+        found, glob = [], Path.glob
+
+        def counted(folder, pattern):
+            found.append(folder.name)
+            return glob(folder, pattern)
+        with mock.patch.object(Path, "glob", counted):
+            look()
+        return sorted(n for n in found if n in ("runs", "sessions"))
+
+    def recent(self, server):
+        return sorted(p.name for p in server._recent_files(self.runs, signoff.RUNS_MAX_AGE))
+
+    def test_a_folder_that_did_not_change_is_not_listed_again(self):
+        server = self.start()
+        real = time.time
+        with mock.patch.object(time, "time", lambda: real() + 3):
+            self.assertEqual(self.listings(server.refresh_state), [])
+        self.assertEqual(self.recent(server), ["f%015x.json" % k for k in range(20)])
+        # A new entry changes the folder: listed again.
+        (self.runs / "e000000000000000.json").write_text("{}", encoding="utf-8")
+        os.utime(str(self.runs), (time.time() + 5,) * 2)
+        self.assertEqual(self.listings(server.refresh_state), ["runs"])
+        self.assertIn("e000000000000000.json", self.recent(server))
+        self.settle()
+        self.listings(server.refresh_state)  # the listing that sees the settled time
+        # A recent entry gone old, the folder as it was: out at the next look, with no listing.
+        os.utime(str(self.runs / "f000000000000000.json"), (time.time() - 15 * 86400,) * 2)
+        os.utime(str(self.runs / "0000000000000000.json"), (time.time(),) * 2)  # an old one touched (a waiter)
+        self.assertEqual(self.listings(server.refresh_state), [])
+        names = self.recent(server)
+        self.assertNotIn("f000000000000000.json", names)
+        self.assertNotIn("0000000000000000.json", names)
+        # A minute on, the folder is listed again, and the touched entry is back.
+        with mock.patch.object(time, "time", lambda: real() + signoff.LIST_AGAIN + 1):
+            self.assertEqual(self.listings(server.refresh_state), ["runs", "sessions"])
+            self.assertIn("0000000000000000.json", self.recent(server))
+
+    def test_a_clock_set_back_lists_again(self):
+        server = self.start()
+        real = time.time
+        with mock.patch.object(time, "time", lambda: real() - 30):  # still well after the folders' time
+            self.assertEqual(self.listings(server.refresh_state), ["runs", "sessions"])
+
+
 class InboxHistory(InboxTest):
     """GET /<page>/history/<project id>/: the past-decisions page of one project, read only, inside the inbox."""
 
