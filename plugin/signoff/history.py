@@ -68,7 +68,14 @@ class _History:
         def rounds():
             for date, name, folder in sorted(topics, reverse=True):
                 files = []
-                for p in folder.iterdir():
+                try:
+                    found = list(folder.iterdir())
+                except OSError as e:  # one line, no path: the page goes on with the other topics
+                    print("%s: cannot read the topic %s (%s); it is left out"
+                          % ("signoff inbox" if self.inbox else "signoff", name, e.strerror or e),
+                          file=sys.stderr, flush=True)
+                    continue
+                for p in found:
                     if p.suffix == ".json" and not p.name.endswith((".answers.json", ".outcome.json")) and p.is_file():
                         m = ROUND_FILE.fullmatch(p.name)
                         files.append((int(m.group(1)) if m else 0, p.name, p))

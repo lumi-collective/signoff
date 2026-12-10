@@ -1,5 +1,6 @@
 """HTML boards, user-drawn marks, and the read-only page of past decisions."""
 import hashlib
+import io
 import json
 import os
 import re
@@ -302,6 +303,21 @@ class History(unittest.TestCase):
         self.assertIn("not valid JSON", broken["error"])
         self.assertNotIn(str(self.root.path), broken["error"])
         self.assertIsNone(broken["decisions"])
+
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "POSIX file modes, not root")
+    def test_a_topic_it_cannot_read_is_left_out_with_one_line(self):
+        topic = self.root.path / ".signoff" / "2026-02-01-export"
+        topic.chmod(0)
+        try:
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                listed = sorted(self.entries())
+        finally:
+            topic.chmod(0o755)
+        self.assertEqual(listed, ["2026-01-05-settings/round-01.json", "2026-01-05-settings/round-02.json"])
+        lines = err.getvalue().splitlines()
+        self.assertEqual(len(lines), 1, lines)
+        self.assertIn("cannot read the topic 2026-02-01-export", lines[0])
+        self.assertNotIn(str(self.root.path), lines[0])
 
     def test_since(self):
         self.assertEqual(sorted(self.entries(since="2026-01-10")), ["2026-02-01-export/decisions.json",

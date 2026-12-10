@@ -10,7 +10,7 @@ Filter by text or from a date, and open a round to see it as it was answered, ma
 search also covers your answers (chosen options, comments, Other text, mark comments, free text), never the text
 of a Private answer. A round whose
 decisions changed after it was answered carries a warning; a missing picture shows a placeholder; a broken file
-is listed with its error. Pictures are read when you open a round, up to 200 MiB for the whole list; past that,
+is listed with its error. A topic folder Signoff cannot read is left out, with one line on stderr. Pictures are read when you open a round, up to 200 MiB for the whole list; past that,
 narrow it with `--since`. The rounds' own text (decisions, answers, outcome) takes up to 32 MiB of the page,
 counted as sent, where `<`, `>` and `&` take 6 bytes each; the newest topics come first, and a round past that is
 listed with an error that says to narrow the list.

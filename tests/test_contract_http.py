@@ -780,6 +780,21 @@ class History(unittest.TestCase):
         self.assertEqual(resp.status, 405)  # the theme is kept by the inbox alone
         self.assertEqual(contents(root.path), before)
 
+    @unittest.skipIf(sys.platform == "win32" or os.geteuid() == 0, "POSIX file modes, not root")
+    def test_a_topic_it_cannot_read_is_left_out_and_the_page_starts(self):
+        root = HistoryRoot()
+        self.addCleanup(root.cleanup)
+        topic = root.path / ".signoff" / "2026-02-01-export"
+        topic.chmod(0)
+        self.addCleanup(topic.chmod, 0o755)
+        run = Run("--history", root.path)
+        self.addCleanup(run.stop)
+        run.open()
+        resp, body = run.request("GET", run.page)
+        self.assertEqual(resp.status, 200)
+        self.assertIn(b"2026-01-05-settings", body)
+        self.assertNotIn(b"2026-02-01-export", body)
+
     def test_the_past_decisions_page_reads_listed_pictures_inside_their_folder_only(self):
         root = HistoryRoot()
         self.addCleanup(root.cleanup)

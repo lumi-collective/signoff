@@ -3808,14 +3808,31 @@ class InboxHistory(InboxTest):
     def test_a_folder_it_cannot_read_gives_404_and_the_inbox_goes_on(self):
         self.start()
         start, page = self.open()
-        self.topic.chmod(0)
+        self.topic.parent.chmod(0)  # the decisions folder; a topic it cannot read is only left out
         try:
             with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
                 self.assertEqual(self.request("GET", page + "history/%s/" % self.pid)[0].status, 404)
         finally:
-            self.topic.chmod(0o755)
+            self.topic.parent.chmod(0o755)
         self.assertIn("cannot list the past decisions of project", err.getvalue())
         self.assertEqual(self.request("GET", page + "history/%s/" % self.pid)[0].status, 200)
+
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "POSIX file modes, not root")
+    def test_a_topic_it_cannot_read_is_left_out_and_the_page_shows_the_rest(self):
+        self.topic_in(".signoff", "2026-11-07-other", "Other")
+        self.start()
+        start, page = self.open()
+        self.topic.chmod(0)
+        try:
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                data, _ = self.history(page)
+        finally:
+            self.topic.chmod(0o755)
+        self.assertEqual([e["title"] for e in data["entries"]], ["Other"])
+        lines = err.getvalue().splitlines()
+        self.assertEqual(len(lines), 1, lines)
+        self.assertTrue(lines[0].startswith("signoff inbox: cannot read the topic 2026-11-06-inbox"), lines[0])
+        self.assertNotIn(str(self.root), lines[0])
 
     def test_a_non_default_folder_of_old_runs_is_still_listed(self):
         topic = self.topic_in("docs/decisions", "2026-03-01-custom", "Custom")

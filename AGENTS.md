@@ -433,8 +433,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   `--history` uses. It keeps only folders strictly inside the project's root (a `.signoff` linked out of it is not
   listed) and reads no round past `HISTORY_DATA_BUDGET` (listed by name, its text not read). One listing is built at a
   time, however many tabs load it (no test). Pictures and boards are
-  read on request with the same checks, its boards under that project's own board token. A folder it cannot read,
-  or a link loop in its place, gives 404 and one stderr line. The page data gets `inbox: true`, `prefs` with `keep`
+  read on request with the same checks, its boards under that project's own board token. A decisions folder it cannot
+  read, or a link loop in its place, gives 404 and one stderr line; a topic it cannot read is left out, with one
+  stderr line, on both pages. The page data gets `inbox: true`, `prefs` with `keep`
   false, and `mono`, nothing more than `--history` sends. Tests: `test_contract_http.py::History+InboxPastAndParked`,
   `test_inbox.py::InboxHistory`, `test_extras.py::History`, `test_cli.py::CliHistory`, `e2e_browser.py::run_history`.
 - **Agent text is never HTML.** The page uses `textContent` and DOM methods only: no `innerHTML`, no inline
