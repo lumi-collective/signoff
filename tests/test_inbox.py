@@ -3335,6 +3335,19 @@ class InboxParked(InboxTest):
         self.server.refresh_state()  # the inbox's own look, which writes state.json
         self.assertEqual(self.count(), 3)
 
+    def test_a_park_after_the_round_was_written_again_parks_it_again(self):
+        self.register()
+        self.start()
+        start, page = self.open()
+        self.assertEqual(self.park(page)[0].status, 200)
+        path = self.topic / "round-01.json"
+        os.utime(str(path), ns=(path.stat().st_mtime_ns + 10 ** 9,) * 2)  # the agent wrote the round anew
+        self.assertEqual(self.lists(page)[:2], (["Round 1", "Round 2"], []))
+        self.assertEqual(self.park(page)[0].status, 200)  # the old entry is not taken for "parked already"
+        self.assertEqual(self.lists(page)[:2], (["Round 2"], [("Round 1", 0, 0, False)]))
+        (e,) = json.loads(self.stored())["rounds"]
+        self.assertEqual((e["path"], e["mtime"]), (str(path), path.stat().st_mtime_ns))
+
     def test_back_still_works_on_a_file_past_the_cap(self):
         self.register()
         self.parked_by_hand(self.topic / "round-01.json", self.topic / "round-02.json")
