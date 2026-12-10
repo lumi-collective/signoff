@@ -49,6 +49,25 @@ class Loading(unittest.TestCase):
         self.assertEqual(view["rounds"][0]["decisions"]["tab"], "R1")
         self.assertNotIn("tab", view["rounds"][2]["decisions"])
 
+    def test_a_number_of_a_million_digits_fails_fast(self):
+        # Python before 3.11 turns a long digit run into an int in quadratic time: seconds for this one.
+        digits = "7" * 1000000
+        text = json.dumps(sample_decisions())[:-1] + ', "n": %s}' % digits
+        self.rounds.round(1).write_text(text, encoding="utf-8")
+        began = time.monotonic()
+        with self.assertRaises(signoff.DecisionsError) as ctx:
+            signoff.Round(self.rounds.round(1))
+        self.assertLess(time.monotonic() - began, 0.5)
+        self.assertIn("not valid JSON", str(ctx.exception))
+        self.rounds.write(1, sample_decisions())
+        self.rounds.answers(1).write_text('{"version": 1, "done": false, "saved": "2026-01-01T12:00:00Z", '
+                                          '"answers": {}, "free_text": "", "n": %s}' % digits, encoding="utf-8")
+        began = time.monotonic()
+        with self.assertRaises(signoff.DecisionsError) as ctx:
+            signoff.Round(self.rounds.round(1))
+        self.assertLess(time.monotonic() - began, 0.5)
+        self.assertIn("cannot resume", str(ctx.exception))
+
     def test_tab_must_be_text(self):
         data = sample_decisions()
         data["tab"] = 3

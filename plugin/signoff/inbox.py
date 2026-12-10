@@ -15,8 +15,8 @@ from pathlib import Path
 from common import (BAD_ENV_PORT, CONTROL_CHARS, DEFAULT_FOLDER, DENSITIES, EXIT_DONE, EXIT_ERROR, EXIT_TIMEOUT, HEX16,
                     MAX_REF, MAX_REQUEST_TEXT, PALETTES, SAVED_PATTERN, SESSIONS_MAX_AGE, SORTS, THEMES, _alive,
                     _entry_ok, _json_object, _mtime, _one_line, _read_file, _read_json, _recent, env_port, inbox_alive,
-                    inbox_home, plugin_version, port_in_use, project_id, project_name, project_root, read_prefs, read_regular,
-                    read_request, taken_port, try_lock, unlock, utc_now, write_atomic)
+                    inbox_home, json_loads, plugin_version, port_in_use, project_id, project_name, project_root,
+                    read_prefs, read_regular, read_request, taken_port, try_lock, unlock, utc_now, write_atomic)
 from history import _History
 from rounds import (DecisionsError, HISTORY_ROUTE, MAX_CONTEXT, MAX_ROUND_BODY, RUNS_MAX_AGE, Round, _Rounds, _Server,
                     _closes, _fence, _indent, _inline, _inside, _leading_tabs, _marker, _open_browser, _who,
@@ -493,7 +493,7 @@ def inbox_request(home, op, timeout=5.0, **fields):
         s.sendall((json.dumps(dict(fields, op=op)) + "\n").encode("utf-8"))
         line = s.makefile("rb").readline(65536)
     try:
-        reply = json.loads(line.decode("utf-8"))
+        reply = json_loads(line.decode("utf-8"))
     except ValueError:
         reply = None
     if not isinstance(reply, dict):
@@ -802,7 +802,7 @@ class InboxServer(_Server):
                         break
                     data += chunk
                 if len(data) <= MAX_CONTROL:
-                    req = json.loads(data.split(b"\n")[0].decode("utf-8"))
+                    req = json_loads(data.split(b"\n")[0].decode("utf-8"))
                     op = req.get("op") if isinstance(req, dict) else None
             except (OSError, ValueError, RecursionError):
                 pass
@@ -921,7 +921,7 @@ class InboxServer(_Server):
         stored one, and likewise a body without sort; a body of only density and/or sort keeps the stored theme and
         palette. Returns (status, body)."""
         try:
-            body = json.loads(raw.decode("utf-8"))
+            body = json_loads(raw.decode("utf-8"))
         except (ValueError, RecursionError):
             return 400, b"bad request: not JSON\n"
         if (not isinstance(body, dict) or not body or not set(body) <= {"theme", "palette", "density", "sort"}
@@ -960,7 +960,7 @@ class InboxServer(_Server):
         requests/<project>/<id>.json in the home, for the project's session (its mod, or the next SessionStart
         hook). The todo file is never written. The text of Later is the server's own. Returns (status, body)."""
         try:
-            body = json.loads(raw.decode("utf-8"))
+            body = json_loads(raw.decode("utf-8"))
         except (ValueError, RecursionError):
             return 400, b"bad request: not JSON\n"
         shape = sorted(body) if isinstance(body, dict) and all(isinstance(v, str) for v in body.values()) else None
@@ -1034,7 +1034,7 @@ class InboxServer(_Server):
         maps them to the round file's real path and keeps it in parked.json in the home, with the time; the round's
         files, its lock and its run are left as they were. Returns (status, body)."""
         try:
-            body = json.loads(raw.decode("utf-8"))
+            body = json_loads(raw.decode("utf-8"))
         except (ValueError, RecursionError):
             return 400, b"bad request: not JSON\n"
         if (not isinstance(body, dict) or sorted(body) != ["park", "round", "run"] or not _whole(body["run"])

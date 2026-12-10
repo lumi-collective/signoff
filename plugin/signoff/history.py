@@ -1,14 +1,13 @@
 """The past-decisions page: --history, and the listing the inbox serves."""
 import datetime
 import hashlib
-import json
 import os
 import re
 import secrets
 import sys
 from pathlib import Path
 
-from common import DEFAULT_FOLDER, EXIT_ERROR, EXIT_TIMEOUT, read_regular
+from common import DEFAULT_FOLDER, EXIT_ERROR, EXIT_TIMEOUT, json_loads, read_regular
 from rounds import (DecisionsError, IMAGE_TYPES, MAX_DECISIONS, MAX_MD_INPUT, MAX_MD_TREES, MAX_ROUND_BODY, ROUND_FILE,
                     _Server, _md_trees, _media_view, _page_size, _serve, answers_path_for, check_answers,
                     load_decisions, load_outcome, read_board, read_image)
@@ -182,7 +181,7 @@ class _History:
         answers = answers_path_for(path)
         if answers.exists() and inside(answers):
             try:
-                stored = json.loads(read_regular(answers, MAX_ROUND_BODY).decode("utf-8"))
+                stored = json_loads(read_regular(answers, MAX_ROUND_BODY).decode("utf-8"))
                 e["answers"] = check_answers(stored, decisions, stored=True)
                 e["saved"] = stored["saved"]
                 e["status"] = "done" if e["answers"]["done"] else "open"

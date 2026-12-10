@@ -195,9 +195,24 @@ def _read_file(path, limit):
         return None
 
 
+MAX_INT_DIGITS = 4300  # Python 3.11's own cap on int(str)
+
+
+def _int(text):
+    if len(text.lstrip("-")) > MAX_INT_DIGITS:
+        raise ValueError("Exceeds the limit (%d digits) for integer string conversion" % MAX_INT_DIGITS)
+    return int(text)
+
+
+def json_loads(text):
+    """json.loads, with a JSON integer of more than MAX_INT_DIGITS digits a ValueError on every Python: before 3.11,
+    int() on a long digit run takes quadratic time, minutes for a file within our limits."""
+    return json.loads(text, parse_int=_int)
+
+
 def _json_object(raw):
     try:
-        data = json.loads(raw.decode("utf-8")) if raw is not None else None
+        data = json_loads(raw.decode("utf-8")) if raw is not None else None
     except (ValueError, RecursionError):
         return None
     return data if isinstance(data, dict) else None

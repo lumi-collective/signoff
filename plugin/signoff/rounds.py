@@ -20,8 +20,8 @@ from pathlib import Path, PureWindowsPath
 
 from common import (CONTROL_CHARS, EXIT_DONE, EXIT_ERROR, EXIT_TIMEOUT, RUNS_MAX_AGE, SAVED_PATTERN, _alive, _entry_ok,
                     _json_object, _mtime, _read_file, _read_json, _recent, _same, inbox_alive, inbox_home, inbox_on,
-                    port_in_use, project_id, project_name, project_root, read_prefs, read_regular, taken_port, try_lock,
-                    unlock, utc_now, write_atomic)
+                    json_loads, port_in_use, project_id, project_name, project_root, read_prefs, read_regular,
+                    taken_port, try_lock, unlock, utc_now, write_atomic)
 
 
 HERE = Path(__file__).resolve().parent
@@ -537,7 +537,7 @@ def load_decisions(path, lenient=False):
     if size > MAX_DECISIONS:
         raise DecisionsError("%s: larger than %d bytes" % (path, MAX_DECISIONS))
     try:
-        data = json.loads(read_regular(path, MAX_DECISIONS).decode("utf-8"))
+        data = json_loads(read_regular(path, MAX_DECISIONS).decode("utf-8"))
     except OSError as e:
         raise DecisionsError("%s: cannot read it (%s)" % (path, e.strerror or e))
     except ValueError as e:
@@ -721,7 +721,7 @@ def _check_lines(notes, item, key, old):
 
 def load_outcome(path):
     """The agent's note of what a round led to: {log, line, date}, all text."""
-    data = json.loads(read_regular(path, MAX_DECISIONS).decode("utf-8"))
+    data = json_loads(read_regular(path, MAX_DECISIONS).decode("utf-8"))
     if not (isinstance(data, dict) and set(data) == set(OUTCOME_KEYS)
             and all(isinstance(data[k], str) and len(data[k]) <= MAX_TEXT for k in OUTCOME_KEYS)):
         raise ValueError("must be {log, line, date}, all text")
@@ -1461,7 +1461,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._send(code, reply, "application/json" if code == 200 else "text/plain; charset=utf-8")
         round_ = target.rounds[index]
         try:
-            body = json.loads(self.rfile.read(int(length)).decode("utf-8"))
+            body = json_loads(self.rfile.read(int(length)).decode("utf-8"))
             # rev: how many saves of this round the page has seen. The page always sends it; absent, nothing is checked.
             rev = body.pop("rev", None) if isinstance(body, dict) else None
             if rev is not None and (not isinstance(rev, int) or isinstance(rev, bool) or rev < 0):
@@ -1511,7 +1511,7 @@ class Round:
             try:
                 raw = read_regular(self.answers_path, MAX_ROUND_BODY)
                 self.disk = hashlib.sha256(raw).digest()
-                stored = json.loads(raw.decode("utf-8"))
+                stored = json_loads(raw.decode("utf-8"))
                 self.saved = check_answers(stored, self.decisions, stored=True)
                 self.saved_at = stored["saved"]
                 self.meta = {k: stored[k] for k in ("accepted", "accepted_at", "changed_after_accept") if k in stored}
@@ -1555,7 +1555,7 @@ def _reread(r):
     if digest in (r.disk, r.bad):  # unchanged, or already found invalid: not parsed again
         return
     try:
-        stored = json.loads(raw.decode("utf-8"))
+        stored = json_loads(raw.decode("utf-8"))
         saved = check_answers(stored, r.decisions, stored=True)
         link = stored.get("decisions")
         if saved["done"] and link and link != {"file": r.path.name, "sha256": r.sha256}:

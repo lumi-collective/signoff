@@ -6,8 +6,8 @@ import sys
 import time
 
 from common import (EXIT_DONE, EXIT_ERROR, HEX16, RUNS_MAX_AGE, SAVED_PATTERN, SESSIONS_MAX_AGE, _alive, _mtime,
-                    _read_json, _recent, inbox_home, inbox_on, project_id, project_root, read_request, request_ids,
-                    request_line, utc_now, write_atomic)
+                    _read_json, _recent, inbox_home, inbox_on, json_loads, project_id, project_root, read_request,
+                    request_ids, request_line, utc_now, write_atomic)
 
 
 MAX_HANDOVER = 10  # pending requests a SessionStart hands over, and the mod asks `inbox requests` for at once
@@ -79,7 +79,7 @@ def inbox_hook():
     if not inbox_on(home):
         return
     try:
-        event = json.loads(sys.stdin.buffer.read())
+        event = json_loads(sys.stdin.buffer.read())
     except ValueError:
         return
     if not isinstance(event, dict):

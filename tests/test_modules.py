@@ -48,6 +48,12 @@ class Modules(unittest.TestCase):
             self.assertNotIn(name, sys.stdlib_module_names)
             self.assertFalse((ROOT / "tests" / (name + ".py")).exists(), name)
 
+    def test_json_is_parsed_in_common_only(self):
+        # common.json_loads caps an integer's digits on every Python, as 3.11 and later do on their own.
+        for name in GRAPH:
+            if name != "common":
+                self.assertFalse("json.loads(" in (FOLDER / (name + ".py")).read_text(encoding="utf-8"), name)
+
     def test_the_import_graph(self):
         for name in GRAPH:
             tree = parse(name)
