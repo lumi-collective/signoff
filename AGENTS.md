@@ -366,7 +366,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   "answer"` (400): the inbox alone writes one, once every round of an orphan group is done (by Done, `accept`, or
   an answers file another program wrote that it takes in), one per group; and at a look that lets go of a group
   that has every round done and handed over none yet, when the newest (by `started`) gone `runs/` entry listing
-  exactly its rounds stopped (a dead pid without `ended`, or `ended` with `exit` 2 or 130, never 1, 0, another value
+  exactly the rounds of the run it came from stopped (a dead pid without `ended`, or `ended` with `exit` 2 or 130, never 1, 0, another value
   or none) and no entry on them `ended` with `exit` 0 at or after that entry's `started`. `ref` `<topic folder> / <round>, <round>` (cut to `MAX_REF`),
   the text the server's own `ANSWER_TEXT` (tell the user first; no answer, path, link or token), the file
   ASCII-escaped. It writes it after the round's Markdown copy and before its answers JSON, so a request that cannot

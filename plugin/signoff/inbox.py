@@ -1132,7 +1132,8 @@ class InboxServer(_Server):
                 if not g.writable and not self.closed.is_set():  # a request still running at close() locks nothing
                     g.take_locks()
                 continue
-            runs = [e for e in gone if (e["folder"], tuple(e["rounds"])) == key]
+            # The runs on the rounds of the run the group came from: an orphan group's key may lack one done before.
+            runs = [e for e in gone if (e["folder"], e["rounds"]) == (g.entry["folder"], g.entry["rounds"])]
             ran = max(runs, key=lambda e: e["started"], default=None)
             # A run that handed over while the newest lived (two waiters at once) did it for these answers too; one
             # that ended before the newest started handed over other ones (the times compare as text: one format).

@@ -2864,6 +2864,23 @@ class InboxOrphan(InboxTest):
         self.done_then(ended=signoff.utc_now())  # an older plugin's run: it may have handed over
         self.assertFalse((self.home / "requests").exists())
 
+    def test_a_group_of_the_runs_last_round_hands_over_at_the_let_go_after_a_failed_try(self):
+        # Round 1 was done before the inbox made the group, so its key is round-02 alone; the run timed out. Another
+        # program answers round 2, taken in at a page load whose request write fails: a later look hands over, once.
+        (self.topic / "round-01.answers.json").write_text(json.dumps(done_record()), encoding="utf-8")
+        self.register(ended=signoff.utc_now(), exit=signoff.EXIT_TIMEOUT)
+        server = self.start()
+        (g,) = [g for g in server.groups if g]
+        self.assertEqual([r.path.name for r in g.rounds], ["round-02.json"])
+        write_outside(self.topic / "round-02.answers.json", done_record())
+        with mock.patch.object(sys, "stderr", io.StringIO()), \
+                patch_all("write_request", side_effect=OSError(28, "No space left on device")):
+            g.check_disk()
+        self.assertTrue(g.rounds[0].finished)
+        for _ in range(3):
+            server.refresh_state()
+        self.assert_one_answer()
+
     def outside_after_the_end(self, code, look_first):
         """Another program finishes both rounds after the run ended with code: before the inbox's next look, or
         after that look made the group orphan."""
