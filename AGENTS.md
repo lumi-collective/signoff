@@ -232,12 +232,14 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   `{run, round, park}`: `run` and `round` whole numbers below 2^31 (never a bool) that name a round open on the
   list now (`run/<run>/`, its index there; 409 otherwise), `park` a bool; the client never sends a path. The
   server maps the numbers to the round file's real path and writes `parked.json` in the home (`schema, rounds:
-  [{path, at, back?}]`, paths and times only), atomically, 0600, under the look's lock, so two posts keep both. A
+  [{path, at, back?, mtime?}]`, paths and times only), atomically, 0600, under the look's lock, so two posts keep both. A
   round is parked while its entry has no `back`: Back keeps the entry and sets `back` to its time, a Park after it
-  takes `back` off and sets `at` anew; a repeat Park, or a Back on a round not parked, is a 200 with no write. It leaves the file alone (409) when it is a link,
+  takes `back` off and sets `at` anew; a repeat Park, or a Back on a round not parked, is a 200 with no write. A
+  Park or a Back first drops the entries of rounds no longer open or put back over `RUNS_MAX_AGE` ago. A Park keeps
+  the round file's `mtime`; an entry whose `mtime` no longer matches is not parked, and goes too. It leaves the file alone (409) when it is a link,
   not that JSON, or over `MAX_PARKED_FILE` bytes (such a file reads as nothing parked), and refuses (409) a write
   that would make it hold more than `MAX_PARKED_FILE` bytes (a Back too, as it adds a time) or a new Park past
-  `MAX_PARKED` rounds, entries of rounds done or gone since included: its text says to move the file out of the
+  `MAX_PARKED` rounds: its text says to move the file out of the
   home. A Park of a round inside no known project's
   root is 409 too (a look would drop it). Each look reads the file again and takes an entry only when its path
   passes the checks of a round (absolute, real, no control character, a `.json` name that is no answers or outcome
@@ -245,7 +247,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   user's own); anything else counts as
   nothing parked. A parked round no recent run lists is read in as an orphan round of its own, so it still opens,
   saves and takes Done. The list shows it in Parked, never in Waiting on you, `state.json`, `rows` or the tab
-  title, until Back, which always puts it back. Nothing prunes the file. A Park or a Back writes `state.json` at
+  title, until Back, which always puts it back. A Park or a Back writes `state.json` at
   once. Tests: `test_inbox.py::InboxParked`, `test_contract_http.py::InboxPastAndParked`.
 - **The mod costs a session nothing and shows no link.** It runs in every interactive session of everyone who
   installs the plugin, so it starts no process to look (the one it starts for a request it found new is the
@@ -507,7 +509,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   writes, in the home, `inbox.lock` (empty; its time touched at each look), `inbox.json` (`schema, server_id, port, control, version`: the
   version of the plugin that started it, `null` when its manifest gave none; 0600, no token),
   `state.json` (see the state rule), `inbox.sock`, `requests/<project>/<id>.json` (see the request rule),
-  `prefs.json` (see the theme rule), `parked.json` (see the parking rule; no entry is ever removed, Back adds its
+  `prefs.json` (see the theme rule), `parked.json` (see the parking rule; an entry goes only at a Park or a Back, Back adds its
   time, and a round's own files are never touched by it), and
   `logs/inbox.log` when `signoff inbox open` or the app starts it (the app makes the home and `logs/` for it,
   0700, when absent); `signoff inbox done` writes `<id>.done`. The one thing Signoff removes is a

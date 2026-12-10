@@ -1355,7 +1355,7 @@ class InboxPastAndParked(unittest.TestCase):
         self.assertEqual(resp.status, 200, out)
         saved = json.loads(self.parked())
         self.assertEqual((sorted(saved), saved["schema"]), (["rounds", "schema"], 1))
-        self.assertEqual([sorted(e) for e in saved["rounds"]], [["at", "path"]])
+        self.assertEqual([sorted(e) for e in saved["rounds"]], [["at", "mtime", "path"]])
         self.assertEqual(saved["rounds"][0]["path"], str(self.topic / "round-01.json"))
         self.assertEqual(os.stat(os.path.join(self.home, "parked.json")).st_mode & 0o777, 0o600)
         for text in (page.strip("/"), start.split("/")[2], "http", "Second round"):
@@ -1369,13 +1369,28 @@ class InboxPastAndParked(unittest.TestCase):
         resp, out = self.post(page + "park", dict(good, park=False))
         self.assertEqual(resp.status, 200, out)
         (kept,) = json.loads(self.parked())["rounds"]  # Back keeps the entry and adds when
-        self.assertEqual(sorted(kept), ["at", "back", "path"])
+        self.assertEqual(sorted(kept), ["at", "back", "mtime", "path"])
         self.assertEqual(json.loads(self.request("GET", page + "state")[1])["waiting"], state)
         self.assertEqual(self.request("GET", start)[0].status, 410)
         before = self.parked()
         resp, _ = self.post(page + "park", good)
         self.assertEqual(resp.status, 404)  # a closed pair writes nothing more
         self.assertEqual(self.parked(), before)
+
+    def test_parked_json_full_of_rounds_gone_still_takes_a_park(self):
+        # After test_park_keeps_todays_rules... (the names sort so): the round is open and not parked.
+        start, page = self.open()
+        self.data(page)
+        gone = [{"path": str(self.root.path / ".signoff" / ("gone-%03d" % k) / "round-01.json"),
+                 "at": "2026-01-02T03:04:05Z"} for k in range(200)]  # MAX_PARKED entries, their rounds gone
+        path = os.path.join(self.home, "parked.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"schema": 1, "rounds": gone}, f)
+        os.chmod(path, 0o600)
+        resp, out = self.post(page + "park", {"run": 0, "round": 0, "park": True})
+        self.assertEqual(resp.status, 200, out)
+        self.assertEqual([e["path"] for e in json.loads(self.parked())["rounds"]], [str(self.topic / "round-01.json")])
+        self.assertEqual(self.post(page + "park", {"run": 0, "round": 0, "park": False})[0].status, 200)
 
 
 @unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")

@@ -48,7 +48,9 @@ project's rounds. **Parked**, under it and closed the same way, lists the rounds
 **Park**, and its open row has it too, for Focus. Park takes the round out of Waiting on you, the tab title, the
 sidebar, the mod's band and panel, and the app's badge, until you press **Back** on its row there. The heading of
 **Parked** says how many an agent still waits on (**Agent waiting**: the run that asked is still running). Parking
-does not stop that run or change its timeout. A parked round still opens, saves and takes Done on its page.
+does not stop that run or change its timeout. A parked round still opens, saves and takes Done on its page. If
+the agent writes the round's file again, it comes back to Waiting on you. Each Park or Back also drops the rounds
+that are done or gone from `parked.json`.
 **Back** puts it back in Waiting on you. A round whose run has ended waits there as **Run ended** for 14 days after
 Back, as a round of an ended run does. **Idle**, dimmer, lists the open
 sessions idle for a minute or more, waiting for your next prompt; they do not count as waiting on
@@ -190,7 +192,7 @@ which closes after 12 hours without use (an open tab asks for the count, so it s
 socket, and the version of the plugin that started it, no token), `state.json` (how many rows wait on you, in all and per project, with each project's id and
 two letters, and how many times your own Back raised it; no text), `prefs.json` (the palette, light or dark, the density and the order of Waiting on you you kept; see [Light, dark, phone,
 language](page.md#light-dark-phone-language)), `parked.json` (the rounds you parked: each round file's path and
-when, and when you put it back), the socket and the requests in the home, and the answers files and round locks a
+time, when you parked it, and when you put it back), the socket and the requests in the home, and the answers files and round locks a
 run would write.
 
 ## The macOS app

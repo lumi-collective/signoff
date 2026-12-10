@@ -990,6 +990,8 @@ class InboxServer(_Server):
                     continue
             except (OSError, ValueError):
                 continue
+            if "mtime" in e and e["mtime"] != _mtime(Path(p)):  # a round written there since its Park: a new one
+                continue
             if roots is None:  # read only when something is parked
                 roots = _roots(projects)
             pid = _project_in(p, roots)
@@ -1021,7 +1023,9 @@ class InboxServer(_Server):
             data = self._parked_file()
             if data is None:
                 return 409, b"parked.json in the Signoff home is not the inbox's; move it away\n"
-            rounds = data.get("rounds", [])
+            # A write drops what no look would show: rounds done or gone, written anew since their Park, or put back
+            # over RUNS_MAX_AGE ago. The look itself never writes.
+            rounds = [e for e in data.get("rounds", []) if self._parked_still(e)]
             path = str(r.path)
             # Parked while its entry has no back time. Back keeps the entry and adds one: a round no live run lists
             # then waits as a Run ended row for RUNS_MAX_AGE after it; a Park again takes it off.
@@ -1029,18 +1033,18 @@ class InboxServer(_Server):
             if body["park"] == (entry is not None and "back" not in entry):
                 return 200, b'{"ok": true}'  # as asked already: nothing to write
             now = utc_now()
+            mtime = _mtime(r.path)  # this round's file, so a round written at its path later is not parked
+            stamp = {"mtime": mtime} if mtime is not None else {}
             if entry is None:
-                rounds = rounds + [{"path": path, "at": now}]
+                rounds = rounds + [dict({"path": path, "at": now}, **stamp)]
             else:
                 kept = {k: v for k, v in entry.items() if k != "back"}
-                rounds = [(dict(kept, at=now) if body["park"] else dict(entry, back=now)) if e is entry else e
-                          for e in rounds]
+                rounds = [(dict(kept, at=now, **stamp) if body["park"] else dict(entry, back=now)) if e is entry
+                          else e for e in rounds]
             text = json.dumps(dict(data, schema=1, rounds=rounds), indent=2) + "\n"
-            # Entries of rounds done or gone count too (nothing prunes the file yet), so the text says how to start
-            # over. Back adds no entry, so only the size can refuse it.
+            # Back adds no entry, so only the size can refuse it.
             if len(rounds) > MAX_PARKED and entry is None or len(text) > MAX_PARKED_FILE:
-                return 409, (b"parked.json is full (rounds answered or gone since stay in it); move it out of the "
-                             b"Signoff home to start over\n")
+                return 409, b"parked.json is full; move it out of the Signoff home to start over\n"
             try:
                 write_atomic(self.home / "parked.json", text)
             except OSError as e:
@@ -1052,6 +1056,16 @@ class InboxServer(_Server):
         if r.saved_at:
             self.sent[str(r.answers_path)] = dict(_who(g.entry.get("project"), g.name), title=r.decisions["title"],
                                                    saved=r.saved_at)
+
+    def _parked_still(self, e):
+        """Whether a Park or a Back keeps a parked.json entry: its round still open, the same file it parked (no
+        mtime: an entry from before 0.6.2), and not put back over RUNS_MAX_AGE ago."""
+        p = e["path"]
+        if not os.path.isabs(p) or CONTROL_CHARS.search(p) or not self._open_round(Path(p)):
+            return False
+        if "mtime" in e and e["mtime"] != _mtime(Path(p)):
+            return False
+        return "back" not in e or time.time() - (_epoch(e["back"]) or 0) <= RUNS_MAX_AGE
 
     def _open_round(self, path):
         """Whether a round file is there with no outcome file and no answers file that says done: an orphan round

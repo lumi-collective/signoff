@@ -101,8 +101,8 @@ Sessions and the hooks:
 
 Parking, past decisions and the app:
 
-- An entry in `parked.json` for a round that is done stays in the file. A later round written at the same path with
-  no answers file is parked at once.
+- An entry in `parked.json` for a round that is done stays in the file until your next Park or Back. A round
+  parked before 0.6.2 has no file time there, so a later round written at its path is parked at once.
 - Text heavy in `<`, `>` or `&`, or long lists of small numbers, can take 6 times its size on the past-decisions
   page. Such a round passes the size estimate, is read, and is then dropped by the exact check.
 - The past-decisions page finds a folder only through a run file. It misses a folder that only older runs used (past

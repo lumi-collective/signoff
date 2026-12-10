@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+import shutil
 import socket
 import stat
 import subprocess
@@ -3093,9 +3094,10 @@ class InboxParked(InboxTest):
         saved = json.loads(self.stored())
         self.assertEqual(sorted(saved), ["rounds", "schema"])
         self.assertEqual(saved["schema"], 1)
-        self.assertEqual([sorted(e) for e in saved["rounds"]], [["at", "path"]])
+        self.assertEqual([sorted(e) for e in saved["rounds"]], [["at", "mtime", "path"]])
         self.assertEqual(saved["rounds"][0]["path"], str(self.topic / "round-01.json"))
         self.assertTrue(signoff.SAVED_PATTERN.fullmatch(saved["rounds"][0]["at"]))
+        self.assertEqual(saved["rounds"][0]["mtime"], (self.topic / "round-01.json").stat().st_mtime_ns)
         self.assertEqual(os.stat(str(self.home / "parked.json")).st_mode & 0o777, 0o600)
         waiting, parked, data = self.lists(page)
         self.assertEqual((waiting, parked), (["Round 2"], [("Round 1", 0, 0, False)]))  # its run lives: agent waiting
@@ -3114,7 +3116,8 @@ class InboxParked(InboxTest):
         self.assertEqual(self.park(page, park=False)[0].status, 200)
         self.assertEqual((self.lists(page)[:2], self.count()), ((["Round 1", "Round 2"], []), 3))
         (kept,) = json.loads(self.stored())["rounds"]  # Back keeps the entry, with its back time
-        self.assertEqual((sorted(kept), kept["path"]), (["at", "back", "path"], str(self.topic / "round-01.json")))
+        self.assertEqual((sorted(kept), kept["path"]),
+                         (["at", "back", "mtime", "path"], str(self.topic / "round-01.json")))
         self.assertEqual([r["title"] for r in self.rows()["rounds"]], ["R1", "R2"])
 
     def test_state_counts_the_rises_the_users_own_backs_made(self):
@@ -3256,6 +3259,46 @@ class InboxParked(InboxTest):
             self.assertEqual(resp.status, 409, out)
             self.assertIn(b"move it out of the Signoff home", out)
         self.assertEqual(len(json.loads(self.stored())["rounds"]), 1)
+
+    def test_a_park_drops_the_entries_of_rounds_gone(self):
+        self.register()
+        self.parked_by_hand(*[self.root / ".signoff" / ("gone-%03d" % k) / "round-01.json"
+                              for k in range(signoff.MAX_PARKED)])
+        self.start()
+        start, page = self.open()
+        self.view(page)
+        resp, out = self.park(page)
+        self.assertEqual(resp.status, 200, out)
+        self.assertEqual([e["path"] for e in json.loads(self.stored())["rounds"]], [str(self.topic / "round-01.json")])
+
+    def test_a_park_drops_done_rounds_and_rounds_back_long_ago_and_keeps_parked_ones(self):
+        long_back, kept = self.root / ".signoff" / "long-back", self.root / ".signoff" / "kept"
+        for folder in (long_back, kept):
+            shutil.copytree(str(self.topic), str(folder))
+        (self.topic / "round-02.answers.json").write_text(json.dumps(done_record()), encoding="utf-8")
+        self.register()
+        self.write(self.home / "parked.json", {"schema": 1, "rounds": [
+            {"path": str(self.topic / "round-02.json"), "at": "2026-01-02T03:04:05Z"},  # done
+            {"path": str(long_back / "round-01.json"), "at": "2026-01-02T03:04:05Z", "back": stamp(15 * 86400)},
+            {"path": str(kept / "round-01.json"), "at": "2026-01-02T03:04:05Z"}]})
+        self.start()
+        start, page = self.open()
+        self.view(page)
+        self.assertEqual(self.park(page)[0].status, 200)
+        self.assertEqual([e["path"] for e in json.loads(self.stored())["rounds"]],
+                         [str(kept / "round-01.json"), str(self.topic / "round-01.json")])
+
+    def test_a_round_written_again_at_a_parked_path_is_not_parked(self):
+        self.register()
+        self.start()
+        start, page = self.open()
+        self.assertEqual(self.park(page)[0].status, 200)
+        self.assertEqual((self.lists(page)[:2], self.count()), ((["Round 2"], [("Round 1", 0, 0, False)]), 2))
+        path = self.topic / "round-01.json"
+        os.utime(str(path), ns=(path.stat().st_mtime_ns + 10 ** 9,) * 2)  # the agent wrote the round anew
+        self.assertEqual(self.lists(page)[:2], (["Round 1", "Round 2"], []))
+        self.server.refresh_state()  # the inbox's own look, which writes state.json
+        self.assertEqual(self.count(), 3)
 
     def test_back_still_works_on_a_file_past_the_cap(self):
         self.register()
