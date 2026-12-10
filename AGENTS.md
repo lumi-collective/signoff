@@ -595,8 +595,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   no such gate. Known limits of the hooks are in `docs/limits.md`.
   The hand-over: at SessionStart (not a compaction), with the inbox on and no other live session of the project (a
   `sessions/` file no older than `SESSIONS_MAX_AGE`, not `ended`, its `pid` alive and not this Claude Code's), the
-  hook prints the project's pending requests (no `<id>.done`, written within `RUNS_MAX_AGE`), the newest, oldest
-  first: one head line (`HANDOVER_HEAD`: tell
+  hook prints the project's pending requests (no `<id>.done`, written within `RUNS_MAX_AGE`), the newest `MAX_HANDOVER`, printed
+  oldest first: one head line (`HANDOVER_HEAD`: tell
   the user first, act once the user says so; a model takes hook output for someone else's words), at most
   `MAX_HANDOVER` request lines and `MAX_HANDOVER_TEXT` characters of them, then one line with how many older wait.
   Nothing else: no path, no token, no other

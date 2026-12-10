@@ -47,7 +47,8 @@ so. Find the item in the todo file by
 its first line. When you have handled it (done it, answered it, or told the user why not), run
 `signoff inbox done <id>` with the id at the end of the line, so it does not come back (where `signoff` is not
 found: `python3 -I "${CLAUDE_PLUGIN_ROOT}/signoff/signoff.py" inbox done <id>`). Do not mark it done
-before that; one left open comes back at a later session start. The user's Later button sends the fixed message
+before that; one left open comes back at a later session start, within 14 days of when it was sent and at most
+the newest ten at a time. The user's Later button sends the fixed message
 "The owner asks to park this item for later: remove its waiting marker and keep it open.": take the
 `(waiting on you: ...)` marker off that item, leave its checkbox open, and mark the message done.
 

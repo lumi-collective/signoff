@@ -40,7 +40,7 @@ checks is in that project, and the project's and the requests' 16 hex digit ids.
 command prints is one line in the fixed frame, ending with its own id. It hands those lines to the session as one
 prompt from the plugin. A line is not sent when it is too long or holds a control, format, line separator,
 paragraph separator or lone surrogate character. A later session start with no other live session of the project
-hands it over. Whoever can write the home's `requests/` folder can put such a line before the agent. That folder is
+hands it over, when it is no older than 14 days and among the newest ten. Whoever can write the home's `requests/` folder can put such a line before the agent. That folder is
 the user's own, in the 0700 home, as before.
 
 A plan review needs the `plan` setting at `inbox` and a living inbox. It is off by default, and while it is off

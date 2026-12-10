@@ -63,7 +63,7 @@ python3 -I -B tests/e2e_browser.py
 - `InboxPastAndParked` starts a fifth for a project with past rounds and a waiter's round (a picture and a board).
   It checks the history route's rules (Host, tokens, 405 on every POST, pictures and boards by number, a link
   swapped in not followed, the board CSP) and the park route's (every save rule, the body's shape, `parked.json`'s
-  mode and keys, the count down and back).
+  mode and keys, the count down and back), and that a Park drops a full file's entries of rounds gone.
 - `InboxRequests` writes request files into the home by hand and runs `<command> inbox requests <folder> <project>
   <id>…` with no inbox: its JSON line, the ids gone, its refusals, a folder in another project, a nested one too.
 - `InboxWaiter` runs `<command> <folder>` as a waiter three times. Beside a stand-in inbox that holds `inbox.lock`,
