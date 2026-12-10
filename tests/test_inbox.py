@@ -860,10 +860,10 @@ class InboxReview(InboxTest):
         start, page = self.open()
         data, _ = self.view(page)
         rounds = [w for w in data["waiting"] if w["kind"] == "round"]
-        # Each run's own rows: the round both wait on shows under each, writable in both.
-        self.assertEqual(sorted((w["title"], w["held"]) for w in rounds),
-                         [("Round 1", False), ("Round 1", False), ("Round 2", False)])
-        for group in sorted({w["group"] for w in rounds}):
+        # The round both wait on is one row (InboxState counts it once), and writable on each run's page.
+        self.assertEqual(sorted((w["title"], w["held"]) for w in rounds), [("Round 1", False), ("Round 2", False)])
+        self.assertEqual([self.view(page + "run/%d/" % n)[0]["held"] for n in (0, 1)], [False, False])
+        for group in (0, 1):  # round 0 of each run is round-01
             resp, body = self.save(page, ANSWER, group=group)
             # The second group has not read the file the first just wrote: a stale write, refused; never a lock.
             self.assertEqual((resp.status, b"another tab" in body), (409, True) if group else (200, False), body)
@@ -890,8 +890,8 @@ class InboxReview(InboxTest):
         self.run_on("round-01.json", started="2026-11-06T00:00:01Z")
         self.start()
         start, page = self.open()
-        rows = [w for w in self.view(page)[0]["waiting"] if w["title"] == "Round 1"]
-        mine = max(w["group"] for w in rows)  # the later run's page
+        self.view(page)
+        mine = 1  # the later run's page, open in a tab: the list shows the round once, in the older run's row
         self.write(self.home / "runs" / (a["run"] + ".json"), dict(a, ended=signoff.utc_now()))
         self.view(page)
         self.assertEqual(self.request("GET", page + "run/%d/" % mine)[0].status, 200)
@@ -1541,6 +1541,21 @@ class InboxState(InboxTest):
             self.wait_state(2)
             self.assertEqual(json.loads(self.request("GET", page + "state")[1])["waiting"], 2)
 
+    def two_live_runs_on_one_round(self):
+        """Run A waits on round-01, the newer run B on round-01 and round-02: two groups, one round in both."""
+        for names, ago in ((["round-01.json"], 600), (["round-01.json", "round-02.json"], 60)):
+            e = entry(self.topic, names, project=self.pid, started=stamp(ago))
+            self.write(self.home / "runs" / (e["run"] + ".json"), e)
+
+    def test_a_round_two_live_runs_wait_on_counts_once(self):
+        self.two_live_runs_on_one_round()
+        self.start()
+        start, page = self.open()
+        rows = [(w["group"], w["title"]) for w in self.view(page)[0]["waiting"] if w["kind"] == "round"]
+        self.assertEqual(rows, [(0, "Round 1"), (1, "Round 2")])  # in the older run's row, once
+        self.assertEqual(self.state()["waiting"], 3)  # the two rounds and the todo item
+        self.assertEqual(len(self.view(page + "run/1/")[0]["rounds"]), 2)  # the newer run's page still shows both
+
     def test_state_json_holds_no_text(self):
         e = self.register()
         self.start()
@@ -1961,6 +1976,12 @@ class InboxRows(InboxTest):
         self.assertEqual(self.rows("0" * 16), empty)  # a project with no run
         self.end(e)
         self.assertEqual(self.rows(), empty)  # a run that ended is gone
+
+    def test_a_round_two_live_runs_wait_on_is_listed_once(self):
+        InboxState.two_live_runs_on_one_round(self)
+        self.start()
+        self.assertEqual([(r["run"], r["round"], r["title"]) for r in self.rows()["rounds"]],
+                         [(0, 0, "R1"), (1, 1, "R2")])
 
     def test_a_settled_item_is_listed_only_once_it_holds_another_choice(self):
         self.case([one_round(question("s", settled="round-01"), question("q"), question("t", settled="round-01"))],

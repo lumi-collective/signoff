@@ -640,7 +640,7 @@ class InboxServer(_Server):
         are the decisions file's own, one line each, capped, with the project's folder and the user's home replaced
         (a URL in them stays); at most MAX_ROWS rounds and items in all, so the reply fits the control socket's line,
         and `more` counts the rest."""
-        rounds, left, more = [], MAX_ROWS, 0
+        rounds, left, more, seen = [], MAX_ROWS, 0, set()
         with self.scan_lock:
             if self.closed.is_set():
                 return {"rounds": [], "more": 0, "inbox": self.number}
@@ -650,8 +650,9 @@ class InboxServer(_Server):
                     continue
                 with g.lock:
                     for ri, r in enumerate(g.rounds):
-                        if r.finished or str(r.path) in self.parked:  # the panel lists what waits
+                        if r.finished or str(r.path) in self.parked or str(r.path) in seen:  # what waits, once
                             continue
+                        seen.add(str(r.path))
                         saved = (r.saved or {}).get("answers", {})
                         items = [(k, it["title"]) for k, it in enumerate(r.decisions["items"])
                                  if not _decided(saved.get(it["id"]), it)]
@@ -1203,12 +1204,13 @@ class InboxServer(_Server):
             sessions = {}
             for s in found:
                 sessions.setdefault(s["project"], []).append((s["at"], s["state"]))
-            waiting, listed, opened, parked = [], [], {}, []
+            waiting, listed, opened, parked, seen = [], [], {}, [], set()
             for n, g in sorted([(n, g) for n, g in enumerate(self.groups) if g], key=lambda x: x[1].entry["started"]):
                 for ri, r in enumerate(g.rounds):
                     if r.finished:
                         self._sent(g, r)
-                    else:
+                    elif str(r.path) not in seen:  # a round two live runs wait on: in the older one's row, once
+                        seen.add(str(r.path))
                         row = dict(_who(g.entry.get("project"), g.name), kind="round", group=n, round=ri,
                                    title=r.decisions["title"], tab=r.decisions.get("tab"),
                                    since=g.entry["started"], opened=r.opened, held=not g.writable,
