@@ -1487,7 +1487,12 @@ class Round:
     """One decisions file, its answers file beside it, and whether it is still open."""
 
     def __init__(self, path):
-        self.path = Path(path).resolve()
+        # The answers, their Markdown copy and the lock go beside the resolved file, and runs/ names its folder: a
+        # link out of the folder would put them, and the round's project, elsewhere. The history page has this rule.
+        self.path = Path(path).resolve()  # resolved once: a link swapped in after the check changes nothing
+        if self.path.parent != Path(path).parent.resolve():
+            raise DecisionsError("%s: a link to a file in another folder; put the round file itself in this folder"
+                                 % Path(path).name)
         try:
             self._load()
         except DecisionsError as e:

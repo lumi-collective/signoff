@@ -118,6 +118,29 @@ class Loading(unittest.TestCase):
             self.make()
         self.assertIn("not found", str(ctx.exception))
 
+    @unittest.skipIf(os.name == "nt", "symlinks need extra rights on Windows")
+    def test_a_round_file_linked_from_another_folder_is_refused(self):
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        elsewhere = Path(other.name).resolve()
+        data = sample_decisions()
+        data["items"][0]["images"] = []
+        (elsewhere / "x.json").write_text(json.dumps(data), encoding="utf-8")
+        before = sorted(p.name for p in elsewhere.iterdir())
+        self.rounds.round(2).unlink()
+        self.rounds.round(2).symlink_to(elsewhere / "x.json")
+        for target in (self.rounds.path, self.rounds.round(2)):
+            with self.assertRaises(signoff.DecisionsError) as ctx:
+                signoff.load_rounds(target)
+            self.assertIn("round-02.json: a link to a file in another folder", str(ctx.exception))
+        self.assertEqual(sorted(p.name for p in elsewhere.iterdir()), before)
+        # A linked topic folder still loads: each round file sits beside its answers there.
+        self.rounds.round(2).unlink()
+        self.rounds.write(2, sample_decisions())
+        topic = elsewhere / "topic"
+        topic.symlink_to(self.rounds.path, target_is_directory=True)
+        self.assertEqual(len(signoff.load_rounds(topic)), 2)
+
     def test_tab_must_be_text(self):
         data = sample_decisions()
         data["tab"] = 3

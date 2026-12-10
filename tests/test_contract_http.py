@@ -645,6 +645,25 @@ class Exits(unittest.TestCase):
         self.assertNotIn("http://", done.stderr)
         self.assertIn("cannot write in", done.stderr)
 
+    @unittest.skipIf(sys.platform == "win32", "symlinks need extra rights on Windows")
+    def test_a_round_file_linked_from_another_folder_exits_1_and_writes_nothing_there(self):
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        elsewhere = os.path.realpath(other.name)
+        data = sample_decisions()
+        data["items"][0]["images"] = []
+        with open(os.path.join(elsewhere, "x.json"), "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        folder = Folder()
+        self.addCleanup(folder.cleanup)
+        folder.decisions.unlink()
+        os.symlink(os.path.join(elsewhere, "x.json"), str(folder.decisions))
+        done = subprocess.run(COMMAND + [str(folder.decisions), "--no-open"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True, encoding="utf-8", timeout=30)
+        self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
+        self.assertNotIn("http://", done.stderr)
+        self.assertEqual(os.listdir(elsewhere), ["x.json"])
+
     def test_a_done_round_whose_picture_is_gone_still_runs_the_folder(self):
         rounds = Rounds(2)
         self.addCleanup(rounds.cleanup)

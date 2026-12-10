@@ -665,7 +665,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   line, checked after argparse, without the usage), a port in use (one line that names the port, before any
   `runs/` entry or round lock: something answered a connection to `127.0.0.1:<port>`, or the bind failed; best
   effort, see the security rules), every round already done, a decisions folder it cannot write in (best effort:
-  not on Windows), a round locked by another run, the start link used twice, a waiter whose rounds the running inbox did not take in (see
+  not on Windows), a round file linked from another folder, a round locked by another run, the start link used twice, a waiter whose rounds the running inbox did not take in (see
   the one writer rule), or a Python older than 3.9: one stderr line, from the first
   lines of `main()`; `inbox hook` then exits 0 silently; for that, every file must keep compiling on 3.7, which a
   test checks, and the top of `signoff.py`, `common.py` and `hooks.py`, which load before the check, must run

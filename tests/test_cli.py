@@ -1399,6 +1399,23 @@ class CliRounds(unittest.TestCase):
         self.assertEqual(len(err.splitlines()), 1, err)
         self.assertIn("cannot write in", err)
 
+    @unittest.skipIf(os.name == "nt", "symlinks need extra rights on Windows")
+    def test_a_round_file_linked_from_another_folder_exits_1_and_writes_nothing_there(self):
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        elsewhere = Path(other.name).resolve()
+        (elsewhere / "mockups").mkdir()
+        (elsewhere / "mockups" / "a.png").write_bytes(b"")
+        (elsewhere / "x.json").write_text(json.dumps(sample_decisions()), encoding="utf-8")
+        for n in (1, 2, 3):
+            self.rounds.round(n).unlink()
+        self.rounds.round(1).symlink_to(elsewhere / "x.json")  # the first round: today its folder got the .gitignore
+        proc = start(self.rounds)
+        out, err = self.finish(proc)
+        self.assertEqual((proc.returncode, out), (1, ""), err)
+        self.assertIn("a link to a file in another folder", err)
+        self.assertEqual(sorted(p.name for p in elsewhere.iterdir()), ["mockups", "x.json"])
+
     def test_every_round_done_exits_1(self):
         for n in (1, 2, 3):
             self.rounds.finish(n)
