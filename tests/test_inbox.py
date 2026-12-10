@@ -1694,6 +1694,13 @@ class InboxLive(InboxTest):
         self.assertEqual(data["idle"], [])
         self.assertNotIn(self.BG.encode(), body)  # the short id only, and only for a background session
 
+    def test_a_session_with_a_pid_out_of_range_is_no_row(self):
+        self.waits(self.BG, pid=2 ** 31)
+        self.start()
+        data, body = self.page()
+        self.assertEqual([r for r in data["waiting"] if r["kind"] == "session"], [])
+        self.assertEqual(data["idle"], [])
+
     def test_the_attach_command_only_for_a_background_session_with_a_hex_id(self):
         for name, extra, attach in ((self.BG, {}, None), (self.BG, {"bg": "yes"}, None),
                                     ("ZZZZZZZZ-151b-464f", {"bg": True}, None), ("8D4E0402-aaaa", {"bg": True}, None),
@@ -2273,6 +2280,18 @@ class InboxLife(InboxTest):
         self.assertEqual(os.listdir(str(real)), [])  # no inbox.lock, inbox.sock or inbox.json in the target
         self.assertEqual(stat.S_IMODE(real.stat().st_mode), 0o755)  # no chmod through the link
         self.assertTrue(linked.is_symlink())
+
+    def test_a_bad_runs_entry_does_not_stop_the_look(self):
+        self.register()
+        no_project = entry(self.topic, ["round-01.json"], ended=signoff.utc_now(), exit=0)
+        del no_project["project"]  # register_run always writes the key
+        huge = entry(self.topic, ["round-02.json"], project=self.pid, pid=2 ** 31)  # no such pid: os.kill overflows
+        for e in (no_project, huge):
+            self.write(self.home / "runs" / (e["run"] + ".json"), e)
+        server = self.start()
+        data = server.view()
+        self.assertEqual([w["title"] for w in data["waiting"] if w["kind"] == "round"], ["Round 1", "Round 2"])
+        self.assertEqual(server.state["waiting"], 3)  # the live run's two rounds and the todo item
 
     def test_a_runs_brief_probe_does_not_stop_the_inbox(self):
         self.write(self.home / "inbox.lock", {})

@@ -255,7 +255,7 @@ def _alive(pid):
         os.kill(pid, 0)
     except PermissionError:
         return True
-    except OSError:
+    except (OSError, OverflowError):  # OverflowError: a pid past the C int, so no process has it
         return False
     return True
 
@@ -271,7 +271,7 @@ def _entry_ok(e):
                 and not CONTROL_CHARS.search(n) for n in names)
             and isinstance(e.get("pid"), int) and not isinstance(e["pid"], bool) and e["pid"] > 0
             and isinstance(e.get("started"), str) and SAVED_PATTERN.fullmatch(e["started"]) is not None
-            and (e.get("project") is None or (isinstance(e["project"], str)
+            and "project" in e and (e["project"] is None or (isinstance(e["project"], str)
                                               and re.fullmatch(r"[0-9a-f]{16}", e["project"]) is not None)))
 
 
