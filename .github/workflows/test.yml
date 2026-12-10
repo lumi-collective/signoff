@@ -61,7 +61,9 @@ jobs:
   plugin:
     name: plugin (claude plugin validate + test, claude-code ${{ matrix.channel }})
     runs-on: ubuntu-latest
-    timeout-minutes: 10 # it took under 2 minutes; the mod test alone takes about 3 minutes locally with the 40 s hook budget of 2.1.339 and later
+    # It took under 2 minutes. The mod test alone takes about 3 minutes locally with the 40 s hook budget of 2.1.339
+    # and later. The job's limit sits above the steps' own limits, 14 minutes in all, with room for the install.
+    timeout-minutes: 20
     # The next channel shows a Claude Code change before it reaches latest. Its failure leaves the run green, so it
     # never holds back scripts/release.py, which reads the run's conclusion.
     continue-on-error: ${{ matrix.channel == 'next' }}
@@ -79,8 +81,8 @@ jobs:
         with:
           node-version: "22"
       - run: npm install -g --no-fund --no-audit @anthropic-ai/claude-code@${{ matrix.channel }}
-      # Each step that runs Claude Code has its own timeout, so a hang fails that step before the job's 10 minutes
-      # run out. continue-on-error covers a failed job. GitHub's docs do not say that it covers a cancelled one.
+      # Each step that runs Claude Code has its own timeout, so a hang fails that step before the job's limit.
+      # continue-on-error covers a failed job. GitHub's docs do not say that it covers a cancelled one.
       - run: claude --version
         timeout-minutes: 2
       - run: claude plugin validate plugin
