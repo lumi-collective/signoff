@@ -577,6 +577,17 @@ class CliInbox(unittest.TestCase):
         out, err = self.finish(proc)
         self.assertEqual((proc.returncode, out), (0, self.paths()), err)
 
+    def test_a_waiter_waits_on_a_folder_whose_done_round_lost_its_picture(self):
+        self.hold(self.home / "inbox.lock")
+        self.hold(self.rounds.path / "round-02.json.lock")  # the inbox took the open round in
+        self.rounds.finish(1)
+        (self.rounds.path / "mockups" / "a.png").rename(self.rounds.path / "gone.png")  # round 1's picture
+        proc = self.start()
+        self.assertIn("inbox", proc.stderr.readline())
+        write_outside(self.rounds.answers(2), done_record())
+        out, err = self.finish(proc)
+        self.assertEqual((proc.returncode, out), (0, "%s\n" % self.rounds.answers(2)), err)
+
     def test_a_waiter_checks_its_pictures_and_boards_as_the_inbox_does(self):
         # The inbox refuses a round whose board is not UTF-8 at its look: the waiter says why, up front, as a run does.
         self.hold(self.home / "inbox.lock")

@@ -1495,11 +1495,6 @@ class Round:
             raise DecisionsError(msg if msg.startswith(str(self.path)) else "%s: %s" % (self.path.name, msg))
 
     def _load(self):
-        self.decisions, self.images = load_decisions(self.path)
-        self.sha256 = hashlib.sha256(read_regular(self.path, MAX_DECISIONS)).hexdigest()
-        # When the round was asked: its file's time, which no re-run moves (Signoff never writes a round file).
-        at = (_mtime(self.path) or 0) / 1e9
-        self.opened = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)) if 0 < at <= time.time() else None
         self.answers_path = answers_path_for(self.path)
         self.markdown_path = self.answers_path.with_name(self.answers_path.stem + ".md")
         self.saved = self.saved_at = None
@@ -1507,11 +1502,24 @@ class Round:
         self.rev = 0  # saves stored in this run; a page that saw fewer is out of date
         self.disk = None  # SHA-256 of the answers file as this run last read or wrote it
         self.bad = None  # the last outside content (or read error) reported as not taken in, so it is said once
+        stored = None
         if self.answers_path.exists():
             try:
                 raw = read_regular(self.answers_path, MAX_ROUND_BODY)
                 self.disk = hashlib.sha256(raw).digest()
                 stored = json_loads(raw.decode("utf-8"))
+            except (OSError, ValueError, RecursionError) as e:
+                raise DecisionsError("%s: cannot resume from this answers file (%s); move it away to start fresh"
+                                     % (self.answers_path, e))
+        # A round done is never written again: a picture, board or attachment of it gone since shows as not found.
+        done = isinstance(stored, dict) and stored.get("done") is True
+        self.decisions, self.images = load_decisions(self.path, lenient=done)
+        self.sha256 = hashlib.sha256(read_regular(self.path, MAX_DECISIONS)).hexdigest()
+        # When the round was asked: its file's time, which no re-run moves (Signoff never writes a round file).
+        at = (_mtime(self.path) or 0) / 1e9
+        self.opened = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)) if 0 < at <= time.time() else None
+        if stored is not None:
+            try:
                 self.saved = check_answers(stored, self.decisions, stored=True)
                 self.saved_at = stored["saved"]
                 self.meta = {k: stored[k] for k in ("accepted", "accepted_at", "changed_after_accept") if k in stored}
@@ -1750,10 +1758,18 @@ class _Rounds:
         held = {}  # resolved path -> its bytes: a file listed many times is read and held once
         for r in self.rounds:
             boards = []
-            for path in r.images:
+            for k, path in enumerate(r.images):
+                if path is None:  # gone from a done round: the page says not found
+                    continue
                 board = path.suffix.lower() in BOARD_TYPES
                 if path not in held:
-                    held[path] = read_board(path) if board else read_image(path)
+                    try:
+                        held[path] = read_board(path) if board else read_image(path)
+                    except (DecisionsError, OSError):
+                        if not r.readonly:
+                            raise
+                        r.images[k] = None  # a done round's file that cannot be read now: not found, as gone
+                        continue
                 if board:
                     boards.append(held[path])
                 else:

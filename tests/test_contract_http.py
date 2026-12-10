@@ -645,6 +645,18 @@ class Exits(unittest.TestCase):
         self.assertNotIn("http://", done.stderr)
         self.assertIn("cannot write in", done.stderr)
 
+    def test_a_done_round_whose_picture_is_gone_still_runs_the_folder(self):
+        rounds = Rounds(2)
+        self.addCleanup(rounds.cleanup)
+        rounds.finish(1)
+        (rounds.path / "mockups" / "a.png").rename(rounds.path / "gone.png")  # round 1's picture
+        run = Run(rounds.target)
+        self.addCleanup(run.stop)
+        run.open()
+        self.assertEqual(run.save(1, dict(ANSWER, done=True))[0].status, 200)
+        out, err = run.finish()
+        self.assertEqual((run.proc.returncode, out), (0, "%s\n" % rounds.answers(2)), err)
+
     def test_invalid_input_exits_1(self):
         rounds = Rounds(1)
         self.addCleanup(rounds.cleanup)

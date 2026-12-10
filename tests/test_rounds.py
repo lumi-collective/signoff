@@ -80,6 +80,44 @@ class Loading(unittest.TestCase):
             self.rounds.path.chmod(0o755)
         self.assertEqual(len(signoff.load_rounds(self.rounds.path)), 2)
 
+    def test_a_done_rounds_files_gone_since_show_as_not_found(self):
+        path = self.rounds.path
+        (path / "boards").mkdir()
+        (path / "boards" / "b.html").write_bytes(b"<p>board</p>")
+        (path / "boards" / "bad.html").write_bytes(b"<p>board</p>")
+        (path / "notes.md").write_text("# Notes\n", encoding="utf-8")
+        data = sample_decisions()
+        data["items"][0]["images"] += [{"html": "boards/b.html"}, {"html": "boards/bad.html"}]
+        data["items"][0]["attachments"] = [{"src": "notes.md"}]
+        self.rounds.write(1, data)
+        self.rounds.finish(1)
+        for name in ("mockups/a.png", "boards/b.html", "notes.md"):
+            (path / name).rename(path / (name.replace("/", "-") + ".gone"))
+        (path / "boards" / "bad.html").write_bytes(b"<p>\xff</p>")  # there, but no longer a board it can read
+        run = Running(self.rounds)
+        try:
+            view = view_of(run)
+            first = view["rounds"][0]["decisions"]["items"][0]
+            self.assertEqual([img.get("missing") for img in first["images"]], ["not found"] * 3)
+            self.assertEqual(first["attachments"][0]["missing"], "not found")
+            second = view["rounds"][1]["decisions"]["items"][0]["images"][0]
+            self.assertEqual(second["src"], "img/0")
+            self.assertEqual(run.request("GET", "/%s/img/0" % run.token)[1], png_bytes() + b"b")
+        finally:
+            run.stop()
+        # An open round keeps today's rule: a board it cannot read, or a missing picture, is a load error.
+        data = sample_decisions()
+        data["items"][0]["images"] = [{"html": "boards/bad.html"}]
+        self.rounds.write(2, data)
+        with self.assertRaises(signoff.DecisionsError) as ctx:
+            self.make()
+        self.assertIn("UTF-8", str(ctx.exception))
+        data["items"][0]["images"] = [{"src": "mockups/a.png"}]
+        self.rounds.write(2, data)
+        with self.assertRaises(signoff.DecisionsError) as ctx:
+            self.make()
+        self.assertIn("not found", str(ctx.exception))
+
     def test_tab_must_be_text(self):
         data = sample_decisions()
         data["tab"] = 3
