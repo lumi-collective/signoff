@@ -160,7 +160,7 @@ not run on Windows yet. It never runs a command from a todo file; it only offers
 you can type a message to the project's agent; the agent gets it as your words. On one waiting on you, Later asks
 the agent, in a fixed line the inbox writes, to take its waiting mark off and keep it open. An item and the items
 indented under it show as one row with its steps counted, and an item that names a decisions round open in the
-inbox links to it. Park takes a round out of the count into a Parked list until you put it back; the inbox keeps
+inbox links to it. Park takes a round out of the count into a Parked list until you put it back or the agent writes the round again; the inbox keeps
 only the round file's path and the time, in its own folder, and leaves the round's files and its run as they
 were. Each project links to its past decisions, read only, as the history command shows them.
 

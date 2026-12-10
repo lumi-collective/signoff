@@ -3422,6 +3422,36 @@ class InboxParked(InboxTest):
         self.assertEqual(self.park(page, run=0, round_=1)[0].status, 200)
         self.assertEqual([e["path"] for e in json.loads(self.stored())["rounds"]], [str(self.topic / "round-02.json")])
 
+    def put_back_and_changed(self, back_ago, changed_ago):
+        """A copy of the topic whose round-01 was parked 20 days ago, put back back_ago days ago and written
+        changed_ago days ago, beside a live run on the topic. Returns its round file."""
+        other = self.root / ".signoff" / "other"
+        shutil.copytree(str(self.topic), str(other))
+        path = other / "round-01.json"
+        os.utime(str(path), (time.time() - changed_ago * 86400,) * 2)
+        self.write(self.home / "parked.json", {"schema": 1, "rounds": [
+            {"path": str(path), "at": stamp(20 * 86400), "back": stamp(back_ago * 86400),
+             "mtime": path.stat().st_mtime_ns - 10 ** 9}]})
+        self.register()
+        self.start()
+        return path
+
+    def test_a_back_after_the_file_changed_keeps_its_own_later_time(self):
+        # Written 15 days ago, put back 13 days ago: the later time counts, so it still waits (13 < 14 days).
+        self.put_back_and_changed(13, 15)
+        self.assertEqual(sorted(self.lists(self.open()[1])[0]), ["Round 1", "Round 1", "Round 2"])
+
+    def test_a_file_changed_after_a_back_waits_and_parks_again(self):
+        path = self.put_back_and_changed(3, 0)
+        start, page = self.open()
+        waiting, parked, data = self.lists(page)
+        self.assertEqual(sorted(waiting), ["Round 1", "Round 1", "Round 2"])
+        (row,) = [w for w in data["waiting"] if w["kind"] == "round" and w["group"] != 0]
+        self.assertEqual(self.park(page, run=row["group"], round_=row["round"])[0].status, 200)
+        (e,) = [x for x in json.loads(self.stored())["rounds"] if x["path"] == str(path)]
+        self.assertEqual((sorted(e), e["mtime"]), (["at", "mtime", "path"], path.stat().st_mtime_ns))
+        self.assertIn(("Round 1", True), [(x[0], x[3]) for x in self.lists(page)[1]])
+
     def test_back_still_works_on_a_file_past_the_cap(self):
         self.register()
         self.parked_by_hand(self.topic / "round-01.json", self.topic / "round-02.json")

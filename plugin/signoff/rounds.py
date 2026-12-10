@@ -2293,7 +2293,7 @@ def _run(args, waiter=False, on_refused=None, mode=None):
             print("signoff: the inbox is open, so the questions are there; waiting for the answers in %s (Ctrl+C "
                   "stops it)" % folder, file=sys.stderr, flush=True)
             # No inbox sees an entry never written: no verdict, nothing to touch.
-            result = _wait(rounds, home if noted else None, getattr(end, "touch", None) if noted else None)
+            result = _wait(rounds, home if noted else None, end.touch if noted else None)
         else:
             def poll():  # an answers file another program finished with Done ends the run, as a Done on the page does
                 while not server.finished.wait(1.0):

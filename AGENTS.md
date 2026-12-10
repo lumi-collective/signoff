@@ -248,7 +248,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   user's own); anything else counts as
   nothing parked. A parked round no recent run lists is read in as an orphan round of its own, so it still opens,
   saves and takes Done. The list shows it in Parked, never in Waiting on you, `state.json`, `rows` or the tab
-  title, until Back or a change to its file, which always put it back. A Park or a Back writes `state.json` at
+  title, until Back or a change to its file, which put it back. A Park or a Back writes `state.json` at
   once. Tests: `test_inbox.py::InboxParked`, `test_contract_http.py::InboxPastAndParked`.
 - **The mod costs a session nothing and shows no link.** It runs in every interactive session of everyone who
   installs the plugin, so it starts no process to look (the one it starts for a request it found new is the

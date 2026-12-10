@@ -271,7 +271,7 @@ def _epoch(stamp):
 
 def _put_back(e, mtime):
     """A parked.json entry's back time: its own, or, once its round file changed since the Park (mtime, the file's
-    time now, None when its stat failed), the file's time when later, as if Back came then (D2 a)."""
+    time now, None when its stat failed), the file's time when later, as if Back came then."""
     back = e.get("back")
     if mtime is None or "mtime" not in e or e["mtime"] == mtime:
         return back
