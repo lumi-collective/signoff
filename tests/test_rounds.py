@@ -13,7 +13,8 @@ from pathlib import Path
 from unittest import mock
 
 import support
-from support import Folder, Rounds, Running, patch_all, png_bytes, sample_decisions, signoff, write_outside
+from support import (Folder, Rounds, Running, done_record, patch_all, png_bytes, sample_decisions, signoff,
+                     write_outside)
 
 
 def view_of(run):
@@ -68,6 +69,12 @@ class Loading(unittest.TestCase):
         self.assertLess(time.monotonic() - began, 0.5)
         self.assertIn("cannot resume", str(ctx.exception))
 
+    def test_an_integer_of_4300_digits_loads_and_one_more_does_not(self):
+        # Python 3.11's own cap, held on every Python.
+        self.assertEqual(signoff.json_loads("-" + "7" * 4300), -int("7" * 4300))
+        with self.assertRaises(ValueError):
+            signoff.json_loads("7" * 4301)
+
     @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "POSIX file modes, not root")
     def test_a_folder_it_cannot_write_in_is_refused_before_the_start(self):
         self.rounds.path.chmod(0o555)
@@ -105,7 +112,9 @@ class Loading(unittest.TestCase):
             self.assertEqual(run.request("GET", "/%s/img/0" % run.token)[1], png_bytes() + b"b")
         finally:
             run.stop()
-        # An open round keeps today's rule: a board it cannot read, or a missing picture, is a load error.
+        # An open round keeps today's rule: a board it cannot read, or a missing picture, is a load error, also once
+        # it has answers saved that are not done.
+        write_outside(self.rounds.answers(2), dict(done_record(), done=False))
         data = sample_decisions()
         data["items"][0]["images"] = [{"html": "boards/bad.html"}]
         self.rounds.write(2, data)

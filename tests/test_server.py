@@ -520,12 +520,16 @@ class Images(ServerTest):
     def test_one_file_listed_three_times_is_held_once(self):
         data = sample_decisions()
         data["items"][0]["images"] = [{"src": "mockups/a.png"}, {"src": "./mockups/a.png"}]
-        data["items"][1]["images"] = [{"src": "mockups/a.png"}]
+        data["items"][1]["images"] = [{"src": "mockups/a.png"}, {"html": "boards/b.html"}, {"html": "boards/b.html"}]
+        (self.folder.path / "boards").mkdir()
+        (self.folder.path / "boards" / "b.html").write_bytes(b"<p>board</p>")
         self.folder.write(data)
         server = signoff.make_server(self.folder.decisions)
         try:
             self.assertEqual(len(server.image_data), 3)
             self.assertEqual(len({id(d) for _, d in server.image_data}), 1)
+            self.assertEqual(len(server.board_data[0]), 2)
+            self.assertIs(server.board_data[0][0], server.board_data[0][1])  # boards too
         finally:
             server.server_close()
         other = Running(self.folder)
