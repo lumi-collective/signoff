@@ -120,6 +120,7 @@ Parking, past decisions and the app:
 On Windows:
 
 - Without Git Bash, an agent's `signoff` command runs in PowerShell, which starts `signoff.cmd` in cmd. There, a
-  folder name with `&`, `%`, `^` or `|` can act as a command. Git Bash is the safe way.
+  folder name with `&` can start a second command, and `%` or `^` can change the name that Signoff gets. Git Bash
+  is the safe way.
 - `signoff.cmd` tells cmd to look for `py` on `PATH` only, not in the working folder first. A `PATH` that holds `.`
-  or an empty element still gives the working folder.
+  still gives the working folder.

@@ -5,9 +5,9 @@
 **Runs:** one Python process for as long as the page is open, and your browser. Nothing else is started. The
 plugin's `signoff` command (`plugin/bin/signoff`, on Windows `signoff.cmd`) starts the same Python program. On Windows,
 `signoff.cmd` runs in cmd and tells cmd to look for `py` on `PATH` only, not in the working folder first. Without Git
-Bash, a folder name with `&`, `%`, `^` or `|` can act as a command in cmd. Git Bash is the safe way (see
-[Limits](limits.md)). The plugin's hooks (`plugin/hooks/`) run a short shell script in every Claude Code session: at
-its start and end, at each prompt, when it asks for your permission or an answer, after each tool call and at the end
+Bash, a folder name with `&` can start a second command in cmd, and `%` or `^` can change the name that Signoff
+gets. Git Bash is the safe way (see [Limits](limits.md)). The plugin's hooks (`plugin/hooks/`) run a short shell
+script in every Claude Code session: at its start and end, at each prompt, when it asks for your permission or an answer, after each tool call and at the end
 of each turn. Until the inbox has run, they only look for `inbox.lock` and stop, and the script starts no Python (with
 `SIGNOFF_INBOX_HOME` set, the Python program looks). On Windows, where the inbox does not run yet, they stop at
 once. One exception on macOS, at a new session's start (not a resumed, cleared or compacted one), while the Signoff app is in `/Applications` or

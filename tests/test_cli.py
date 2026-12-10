@@ -1618,10 +1618,12 @@ class Launcher(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if k.upper() not in dropped}
             env["PATH"] = stand_in + os.pathsep + os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32")
             env["SIGNOFF_INBOX_HOME"] = home
-            done = subprocess.run([str(ROOT / "plugin" / "bin" / "signoff.cmd"), "inbox", "home"], cwd=work, env=env,
-                                  capture_output=True, universal_newlines=True, timeout=30)
-            self.assertNotIn(marker, done.stdout + done.stderr)
-            self.assertEqual((done.returncode, done.stdout), (0, home + "\n"), done.stderr)
+            # inbox monitor is a usage error: the exit code 1 must come through the launcher too.
+            for args, want in ((["inbox", "home"], (0, home + "\n")), (["inbox", "monitor"], (1, ""))):
+                done = subprocess.run([str(ROOT / "plugin" / "bin" / "signoff.cmd")] + args, cwd=work, env=env,
+                                      capture_output=True, universal_newlines=True, timeout=30)
+                self.assertNotIn(marker, done.stdout + done.stderr)
+                self.assertEqual((done.returncode, done.stdout), want, done.stderr)
 
 
 class WriteAtomic(unittest.TestCase):
