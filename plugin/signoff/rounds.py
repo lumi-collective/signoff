@@ -18,10 +18,10 @@ import time
 import unicodedata
 from pathlib import Path, PureWindowsPath
 
-from common import (CONTROL_CHARS, EXIT_DONE, EXIT_ERROR, EXIT_TIMEOUT, SAVED_PATTERN, _alive, _entry_ok, _json_object,
-                    _mtime, _read_file, _read_json, _recent, _same, inbox_alive, inbox_home, inbox_on, port_in_use,
-                    project_id, project_name, project_root, read_prefs, read_regular, taken_port, try_lock, unlock,
-                    utc_now, write_atomic)
+from common import (CONTROL_CHARS, EXIT_DONE, EXIT_ERROR, EXIT_TIMEOUT, RUNS_MAX_AGE, SAVED_PATTERN, _alive, _entry_ok,
+                    _json_object, _mtime, _read_file, _read_json, _recent, _same, inbox_alive, inbox_home, inbox_on,
+                    port_in_use, project_id, project_name, project_root, read_prefs, read_regular, taken_port, try_lock,
+                    unlock, utc_now, write_atomic)
 
 
 HERE = Path(__file__).resolve().parent
@@ -1863,7 +1863,6 @@ class SignoffServer(_Rounds, _Server):
     def __init__(self, target, port=0):
         self._read_media(load_rounds(target))
         self._listen(port)
-RUNS_MAX_AGE = 14 * 86400  # runs/ and sessions/ are never deleted, so only recent entries are read
 HISTORY_ROUTE = re.compile(r"^history/([0-9a-f]{16})/(.*)$", re.S)
 MAX_PARK_BODY = 256  # {"run", "round", "park"} as the page sends it
 MAX_REQUEST_BODY = 32 * 1024  # a message on a todo item, as the page sends it

@@ -502,8 +502,31 @@ class HandOver(HookBase):
         for n in range(12):
             write_request(self.home, self.pid, self.R[n], text="m%d" % n, at="2026-11-07T10:%02d:00Z" % n)
         lines = self.lines(self.start())
-        self.assertEqual([parse_line(x)[2] for x in lines[:10]], ["m%d" % n for n in range(10)])
+        # The newest ten, oldest first: a message never waits behind older ones that were not handled.
+        self.assertEqual([parse_line(x)[2] for x in lines[:10]], ["m%d" % n for n in range(2, 12)])
         self.assertEqual(lines[10:], ["Signoff inbox: 2 more messages from the user wait for this project; they come "
+                                      "at a later session start, once these are done."])
+
+    def aged(self, n, days):
+        path = self.home / "requests" / self.pid / (self.R[n] + ".json")
+        os.utime(str(path), (time.time() - days * 86400,) * 2)
+
+    def test_a_request_older_than_the_list_shows_is_not_handed_over(self):
+        write_request(self.home, self.pid, self.R[0], text="old")
+        self.aged(0, 60)  # the inbox's list shows none older than RUNS_MAX_AGE either
+        write_request(self.home, self.pid, self.R[1], text="new")
+        self.assertEqual([parse_line(x)[2] for x in self.lines(self.start())], ["new"])
+        self.aged(1, 60)
+        self.assertEqual(self.start(), "")
+
+    def test_ten_old_pending_requests_leave_room_for_a_new_one(self):
+        for n in range(10):
+            write_request(self.home, self.pid, self.R[n], text="stale %d" % n)
+            self.aged(n, 10)
+        write_request(self.home, self.pid, self.R[10], text="today")
+        lines = self.lines(self.start())
+        self.assertEqual([parse_line(x)[2] for x in lines[:10]], ["stale %d" % n for n in range(1, 10)] + ["today"])
+        self.assertEqual(lines[10:], ["Signoff inbox: 1 more messages from the user wait for this project; they come "
                                       "at a later session start, once these are done."])
 
     def test_long_messages_stop_at_the_size_limit(self):

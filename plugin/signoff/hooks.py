@@ -3,10 +3,11 @@ import json
 import os
 import re
 import sys
+import time
 
-from common import (EXIT_DONE, EXIT_ERROR, HEX16, SAVED_PATTERN, SESSIONS_MAX_AGE, _alive, _mtime, _read_json, _recent,
-                    inbox_home, inbox_on, project_id, project_root, read_request, request_ids, request_line, utc_now,
-                    write_atomic)
+from common import (EXIT_DONE, EXIT_ERROR, HEX16, RUNS_MAX_AGE, SAVED_PATTERN, SESSIONS_MAX_AGE, _alive, _mtime,
+                    _read_json, _recent, inbox_home, inbox_on, project_id, project_root, read_request, request_ids,
+                    request_line, utc_now, write_atomic)
 
 
 MAX_HANDOVER = 10  # pending requests a SessionStart hands over, and the mod asks `inbox requests` for at once
@@ -145,12 +146,15 @@ def _session_elsewhere(home, project, session, claude):
 
 
 def _handover(home, project):
-    """The lines a new session gets for the project's pending requests (not marked done): the oldest, at most
-    MAX_HANDOVER of them and MAX_HANDOVER_TEXT characters, then how many more wait. Oldest by file time, which is when
-    the inbox wrote them."""
+    """The lines a new session gets for the project's pending requests (not marked done) written within
+    RUNS_MAX_AGE, as the inbox's list shows them: the newest, at most MAX_HANDOVER of them and MAX_HANDOVER_TEXT
+    characters, oldest first, then how many more wait. By file time, which is when the inbox wrote them; the newest
+    first, so old requests never handled do not keep a new one out."""
     folder = home / "requests" / project
     ids, done = request_ids(folder)
-    left = sorted((_mtime(folder / (i + ".json")) or 0, i) for i in ids if i not in done)
+    cutoff = (time.time() - RUNS_MAX_AGE) * 1e9
+    left = sorted(((_mtime(folder / (i + ".json")) or 0, i) for i in ids if i not in done), reverse=True)
+    left = [x for x in left if x[0] >= cutoff]
     lines, size = [], 0
     while left and len(lines) < MAX_HANDOVER:
         r = read_request(folder / (left[0][1] + ".json"))
@@ -161,6 +165,7 @@ def _handover(home, project):
         if line:
             lines.append(line)
             size += len(line)
+    lines.reverse()  # oldest first
     if left:
         lines.append("Signoff inbox: %d more messages from the user wait for this project; they come at a later "
                      "session start, once these are done." % len(left))

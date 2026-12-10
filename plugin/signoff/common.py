@@ -179,6 +179,7 @@ def project_id(root):
     """The project's id in the Signoff home: the first 16 hex digits of the SHA-256 of its root's real path."""
     return hashlib.sha256(str(root).encode("utf-8", "surrogateescape")).hexdigest()[:16]
 SESSIONS_MAX_AGE = 2 * 86400
+RUNS_MAX_AGE = 14 * 86400  # runs/ and requests/ are never deleted, so only recent entries are read
 MAX_REQUEST_TEXT = 1000  # characters in one message
 # An older plugin's read_request drops a kind it does not know: its sessions never print a new kind's request.
 REQUEST_KINDS = {"todo": "todo item", "vuln": "vulnerability finding", "later": "todo item",

@@ -165,7 +165,8 @@ The mod does not look with `claude -p`. Such a session gets the message only at 
 later session start with no other live session of the project. The mod's project is the session's root. That is
 where the session started, or where `/cd` or a worktree move took it. A shell `cd` does not move it. A project the
 root moves into gets its older messages at such a later session start too. With no session of the project open, the next session
-that starts there gets the messages not yet handled, at most ten, when it starts; since they come from a hook, the
+that starts there gets the newest ten messages not yet handled from the last 14 days, when it starts. Older
+ones wait for a later session start, and ones older than 14 days do not come. Since they come from a hook, the
 agent is asked to tell you about them first and act once you say so. `signoff inbox done <id>`
 writes an empty `<id>.done` beside the request; a request without one comes back at a later session start. The
 `ref` follows the item through edits to other lines; if you change the item's first line, the request no longer
