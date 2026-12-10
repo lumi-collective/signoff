@@ -1523,7 +1523,7 @@ class Round:
         # When the round was asked: its file's time, which no re-run moves (Signoff never writes a round file).
         at = (_mtime(self.path) or 0) / 1e9
         self.opened = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)) if 0 < at <= time.time() else None
-        if stored is not None:
+        if self.disk is not None:  # the file was read: whatever it holds, null too, goes through the check
             try:
                 self.saved = check_answers(stored, self.decisions, stored=True)
                 self.saved_at = stored["saved"]

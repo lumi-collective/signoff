@@ -69,6 +69,13 @@ class Loading(unittest.TestCase):
         self.assertLess(time.monotonic() - began, 0.5)
         self.assertIn("cannot resume", str(ctx.exception))
 
+    def test_an_answers_file_that_is_not_an_object_is_refused(self):
+        for text in ("null", "[]", "3"):
+            self.rounds.answers(1).write_text(text, encoding="utf-8")
+            with self.assertRaises(signoff.DecisionsError) as ctx:
+                signoff.Round(self.rounds.round(1))
+            self.assertIn("cannot resume", str(ctx.exception), text)
+
     def test_an_integer_of_4300_digits_loads_and_one_more_does_not(self):
         # Python 3.11's own cap, held on every Python.
         self.assertEqual(signoff.json_loads("-" + "7" * 4300), -int("7" * 4300))

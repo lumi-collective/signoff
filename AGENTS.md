@@ -709,8 +709,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   before that it is best effort. A round closed by Done shows read
   only on reload, even while the run goes on.
 - **Done is final.** Once a round's save with `done: true` is stored, later saves to it get 409, and a later
-  run shows it read only, a picture, board or attachment of it gone or unreadable since as not found, never a load
-  error. The run ends when every round that was open is done, by Done on the page or by an
+  run shows it read only, a picture, board or attachment of it gone or unreadable since as missing (a picture or
+  board not found, an attachment with its reason), never a load error. The run ends when every round that was open is done, by Done on the page or by an
   answers file another program wrote with `done: true`.
 - **The file formats only grow.** Add optional keys; never rename or remove one. A new key goes into `schema.json`
   (its constraint or its `description`) and the table in `docs/decisions-file.md` in one change. It goes into
