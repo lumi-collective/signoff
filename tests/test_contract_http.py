@@ -633,6 +633,18 @@ class Exits(unittest.TestCase):
         body = {"answers": stored["answers"], "free_text": "", "done": False}
         self.assertEqual(run.save(0, body)[0].status, 200)  # sent back unchanged: kept as stored, not matched
 
+    @unittest.skipIf(sys.platform == "win32" or os.geteuid() == 0, "POSIX file modes, not root")
+    def test_a_folder_it_cannot_write_in_exits_1_before_the_start(self):
+        rounds = Rounds(1)
+        self.addCleanup(rounds.cleanup)
+        rounds.path.chmod(0o555)
+        self.addCleanup(rounds.path.chmod, 0o755)
+        done = subprocess.run(COMMAND + [str(rounds.target), "--no-open"], stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True, encoding="utf-8", timeout=30)
+        self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
+        self.assertNotIn("http://", done.stderr)
+        self.assertIn("cannot write in", done.stderr)
+
     def test_invalid_input_exits_1(self):
         rounds = Rounds(1)
         self.addCleanup(rounds.cleanup)

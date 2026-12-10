@@ -68,6 +68,18 @@ class Loading(unittest.TestCase):
         self.assertLess(time.monotonic() - began, 0.5)
         self.assertIn("cannot resume", str(ctx.exception))
 
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "POSIX file modes, not root")
+    def test_a_folder_it_cannot_write_in_is_refused_before_the_start(self):
+        self.rounds.path.chmod(0o555)
+        try:
+            for target in (self.rounds.path, self.rounds.round(1)):
+                with self.assertRaises(signoff.DecisionsError) as ctx:
+                    signoff.load_rounds(target)
+                self.assertIn("cannot write in %s" % self.rounds.path, str(ctx.exception))
+        finally:
+            self.rounds.path.chmod(0o755)
+        self.assertEqual(len(signoff.load_rounds(self.rounds.path)), 2)
+
     def test_tab_must_be_text(self):
         data = sample_decisions()
         data["tab"] = 3

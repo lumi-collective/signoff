@@ -1588,6 +1588,11 @@ def load_rounds(target):
     if all(r.readonly for r in rounds):
         raise DecisionsError("nothing to answer: %s already done (Done is final). Put new questions in a new "
                              "round-NN.json or decisions file" % ", ".join(str(r.answers_path) for r in rounds))
+    folder = rounds[0].path.parent
+    # Before any port, lock or runs/ entry: every save would fail. Best effort: on Windows a folder always passes.
+    if not os.access(str(folder), os.W_OK | os.X_OK):
+        raise DecisionsError("cannot write in %s: the answers go there; make it writable, or put the rounds in a "
+                             "folder you can write in" % folder)
     return rounds
 
 

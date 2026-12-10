@@ -18,7 +18,7 @@ write `py -3` for `python3`.
 | Exit code | Meaning | stdout |
 |---|---|---|
 | 0 | Done: `done` is `true` in every round that was open, from the page or from another program | each open round's answers file, one absolute path per line, in tab order |
-| 1 | invalid input (stderr names the file, the item and the field), a bad `--port` or `SIGNOFF_PORT`, a port in use (stderr names it), every round already done, a round open in another Signoff run (once the inbox has run), the start link used twice, a running inbox that did not take the round in (see below), or a Python older than 3.9 | nothing |
+| 1 | invalid input (stderr names the file, the item and the field), a bad `--port` or `SIGNOFF_PORT`, a port in use (stderr names it), every round already done, a decisions folder Signoff cannot write in (not checked on Windows), a round open in another Signoff run (once the inbox has run), the start link used twice, a running inbox that did not take the round in (see below), or a Python older than 3.9 | nothing |
 | 2 | the idle timeout passed; the answers so far are kept with `done: false` | the answers files written so far, one per line, or nothing |
 | 130 | stopped with Ctrl+C, or with SIGTERM or SIGHUP on macOS and Linux (a signal ignored at the start, as under `nohup`, stays ignored); the answers so far are kept | nothing |
 

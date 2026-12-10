@@ -1375,6 +1375,19 @@ class CliRounds(unittest.TestCase):
         for part in ("round-02.json", "filters", "select"):
             self.assertIn(part, err)
 
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "POSIX file modes, not root")
+    def test_a_folder_it_cannot_write_in_exits_1_before_the_start(self):
+        self.rounds.path.chmod(0o555)
+        try:
+            proc = start(self.rounds)
+            out, err = self.finish(proc)
+        finally:
+            self.rounds.path.chmod(0o755)
+        self.assertEqual((proc.returncode, out), (1, ""), err)
+        self.assertNotIn("http://", err)
+        self.assertEqual(len(err.splitlines()), 1, err)
+        self.assertIn("cannot write in", err)
+
     def test_every_round_done_exits_1(self):
         for n in (1, 2, 3):
             self.rounds.finish(n)
