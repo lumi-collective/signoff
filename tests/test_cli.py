@@ -405,6 +405,99 @@ class CliInbox(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             signoff.try_lock(self.home / "none.lock", create=False)
 
+    PLANTS = ("a FIFO", "a socket", "a link", "a folder")
+
+    def plant(self, label, path):
+        """Something other than a regular file at a lock's name. A FIFO fails flock with ENOTSUP on macOS and a
+        socket fails the open with EOPNOTSUPP: errors a file system that cannot lock gives too."""
+        if label == "a FIFO":
+            os.mkfifo(str(path))
+        elif label == "a socket":
+            s = socket.socket(socket.AF_UNIX)
+            self.addCleanup(s.close)
+            s.bind(str(path))
+        elif label == "a link":
+            os.symlink(str(path.parent / "elsewhere.lock"), str(path))
+        else:
+            path.mkdir()
+
+    @unittest.skipIf(sys.platform == "win32", "flock: macOS and Linux")
+    def test_try_lock_says_no_locks_only_for_flocks_refusal_on_a_regular_file(self):
+        import fcntl
+        for label in self.PLANTS:
+            path = self.home / ("x-%s.lock" % label.split()[-1].lower())
+            self.plant(label, path)
+            with self.subTest(label), self.assertRaises(OSError) as caught:
+                signoff.try_lock(path)
+            self.assertNotIsInstance(caught.exception, signoff.NoLocks, label)
+        path = self.home / "x.lock"
+        for code in (errno.ENOLCK, errno.EOPNOTSUPP):
+            with mock.patch.object(fcntl, "flock", side_effect=OSError(code, "no locks")):
+                with self.subTest(code), self.assertRaises(signoff.NoLocks):
+                    signoff.try_lock(path)
+        with mock.patch.object(fcntl, "flock", side_effect=OSError(errno.EIO, "Input/output error")):
+            with self.assertRaises(OSError) as caught:
+                signoff.try_lock(path)
+        self.assertNotIsInstance(caught.exception, signoff.NoLocks)
+        fd = signoff.try_lock(path)  # none of these left the file locked
+        self.assertIsNotNone(fd)
+        signoff.unlock(fd)
+
+    @unittest.skipIf(sys.platform == "win32", "flock: macOS and Linux")
+    def test_a_run_goes_on_without_the_lock_only_where_flock_cannot_lock(self):
+        import fcntl
+        rounds = signoff.load_rounds(self.rounds.path)
+        for code in (errno.ENOLCK, errno.ENOTSUP):
+            with mock.patch.object(fcntl, "flock", side_effect=OSError(code, "no locks")), \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                self.assertEqual(signoff.lock_rounds(rounds), [])
+            self.assertEqual(err.getvalue().count("going on without the lock"), 2, err.getvalue())
+        with mock.patch.object(fcntl, "flock", side_effect=OSError(errno.EIO, "Input/output error")):
+            with self.assertRaises(signoff.DecisionsError) as caught:
+                signoff.lock_rounds(rounds)
+        self.assertIn("round-01.json.lock", str(caught.exception))
+        os.rename(str(self.rounds.path / "round-02.json.lock"), str(self.home / "moved.lock"))
+        os.mkfifo(str(self.rounds.path / "round-02.json.lock"))
+        with self.assertRaises(signoff.DecisionsError):
+            signoff.lock_rounds(rounds)
+        self.hold(self.rounds.path / "round-01.json.lock")  # taken first, and let go again
+
+    @unittest.skipIf(sys.platform == "win32", "flock: macOS and Linux")
+    def test_a_round_lock_that_is_no_regular_file_exits_1_and_writes_nothing(self):
+        for label in self.PLANTS:
+            with self.subTest(label):
+                rounds = Rounds(2)
+                self.addCleanup(rounds.cleanup)
+                lock = rounds.path / "round-02.json.lock"  # after round 1's, which the run takes first
+                self.plant(label, lock)
+                proc = start(rounds, "--timeout", "0.05", env=self.env)
+                out, err = self.finish(proc)
+                self.assertEqual((proc.returncode, out), (1, ""), err)
+                self.assertEqual(len(err.strip().splitlines()), 1, err)
+                self.assertIn(str(lock), err)
+                # No runs/ entry, and no .gitignore or answers in the folder.
+                self.assertEqual([e for e in self.entries() if e["folder"] == str(rounds.path)], [])
+                self.assertEqual(sorted(p.name for p in rounds.path.iterdir()),
+                                 ["mockups", "round-01.json", "round-01.json.lock", "round-02.json", lock.name])
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX FIFOs")
+    def test_a_waiter_whose_round_lock_is_no_regular_file_exits_1_and_names_it(self):
+        # The inbox shows that round read only, so nobody can answer it: the waiter must not wait for ever.
+        lock = self.rounds.path / "round-01.json.lock"
+        os.mkfifo(str(lock))
+        self.hold(self.home / "inbox.lock")
+        self.looking()
+        began = time.monotonic()
+        proc = self.start()
+        out, err = self.finish(proc)
+        self.assertEqual((proc.returncode, out), (1, ""), err)
+        self.assertLess(time.monotonic() - began, 15)
+        self.assertIn(str(lock), err)
+        self.assertNotIn("signoff inbox stop", err)  # not the older-inbox line: a restart would not help
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(self.entry_of(proc)["exit"], 1)
+        self.assertFalse(self.rounds.answers(1).exists())
+
     def plain_run(self, home):
         proc = start(self.rounds, env=dict(self.env, SIGNOFF_INBOX_HOME=str(home)))
         self.assertIn("http://", start_url_of(proc))

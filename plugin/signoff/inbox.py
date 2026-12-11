@@ -13,7 +13,7 @@ import unicodedata
 from pathlib import Path
 
 from common import (BAD_ENV_PORT, CONTROL_CHARS, DEFAULT_FOLDER, DENSITIES, EXIT_DONE, EXIT_ERROR, EXIT_TIMEOUT, HEX16,
-                    MAX_REF, MAX_REQUEST_TEXT, PALETTES, SAVED_PATTERN, SESSIONS_MAX_AGE, SORTS, THEMES, _alive,
+                    MAX_REF, MAX_REQUEST_TEXT, PALETTES, SAVED_PATTERN, NoLocks, SESSIONS_MAX_AGE, SORTS, THEMES, _alive,
                     _entry_ok, _json_object, _mtime, _one_line, _read_file, _read_json, _recent, env_port, inbox_alive,
                     inbox_home, json_loads, plugin_version, port_in_use, project_id, project_name, project_root,
                     read_prefs, read_regular, read_request, taken_port, try_lock, unlock, utc_now, write_atomic)
@@ -361,12 +361,17 @@ class _RoundLocks:
                 if path not in self.held:
                     try:
                         fd = try_lock(path)
-                    except OSError as e:  # a file system that cannot lock: as for a run, best effort
+                    except OSError as e:
                         if path not in self.said:  # each list load tries again: said once
                             self.said.add(path)
-                            print("signoff inbox: cannot lock %s (%s); going on without the lock"
-                                  % (path, e.strerror or e), file=sys.stderr, flush=True)
-                        continue
+                            print("signoff inbox: cannot lock %s (%s); %s" % (
+                                path, e.strerror or e, "going on without the lock" if isinstance(e, NoLocks) else
+                                "its rounds stay read only until it is moved away"),
+                                file=sys.stderr, flush=True)
+                        if isinstance(e, NoLocks):  # a file system that cannot lock: as for a run, best effort
+                            continue
+                        self._drop(got)  # a link, FIFO, socket or folder there: as if another run held it
+                        return None
                     if fd is None:
                         self._drop(got)
                         return None

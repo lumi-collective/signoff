@@ -323,7 +323,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
 - **The inbox writes a round only while it holds its lock.** It takes `<round file>.lock` for the open rounds
   of each live run in `runs/`, each file once however many runs wait on it; when another process holds one, that
   run's rounds are shown read only and saves get 409 until a look takes the lock, never for good (a file system
-  that cannot lock: one stderr line, best effort, as for a run; no test). It lets go at its
+  that cannot lock: one stderr line, best effort, as for a run; no test; a lock that is no regular file: read
+  only). It lets go at its
   next look after the run ended or died, unless the open rounds are orphan rounds (open rounds in a regular file of
   the user's own, with no outcome file, of no plan review's run), which stay (an orphan row has
   `orphan: true`, its page says the run that asked has ended and the answer goes to the project's sessions, and
@@ -523,7 +524,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   off for runs and hooks, and `signoff inbox home` exits 1 for one. Without it a run is the plain
   run, with no new file. With it, a page run holds an exclusive lock on `<round file>.lock` for each open round until
   it ends, and exits 1 when another process holds one, unless a second look finds the inbox alive: it is then a
-  waiter (a file system that cannot lock: a stderr line, no lock).
+  waiter (a file system that cannot lock: a stderr line, no lock; a lock that is no regular file: exit 1).
   While the inbox holds `inbox.lock`, a run is a waiter: no port, no browser, no idle timeout, no lock; it looks
   at its answers files once a second and exits as a run does. It reads its pictures and boards at start, as a
   page run does, so a bad one of an open round is a load error (exit 1). It also checks once that the inbox took its rounds in: when
@@ -666,7 +667,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   line, checked after argparse, without the usage), a port in use (one line that names the port, before any
   `runs/` entry or round lock: something answered a connection to `127.0.0.1:<port>`, or the bind failed; best
   effort, see the security rules), every round already done, a decisions folder it cannot write in (best effort:
-  not on Windows), a round file linked from another folder, a round locked by another run, the start link used twice, a waiter whose rounds the running inbox did not take in (see
+  not on Windows), a round file linked from another folder, a round locked by another run or whose lock (a waiter's too) is no regular file, the start link used twice, a waiter whose rounds the running inbox did not take in (see
   the one writer rule), or a Python older than 3.9: one stderr line, from the first
   lines of `main()`; `inbox hook` then exits 0 silently; for that, every file must keep compiling on 3.7, which a
   test checks, and the top of `signoff.py`, `common.py` and `hooks.py`, which load before the check, must run

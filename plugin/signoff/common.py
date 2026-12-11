@@ -83,23 +83,54 @@ def inbox_on(home):
     return home.is_absolute() and (home / "inbox.lock").exists()
 
 
+# The errors of a file system that cannot lock (a network mount): the one case a lock is gone on without.
+NO_LOCKS = {getattr(errno, n) for n in ("ENOLCK", "EOPNOTSUPP", "ENOTSUP", "ENOSYS", "EINVAL") if hasattr(errno, n)}
+
+
+class NoLocks(OSError):
+    """try_lock on a file system that cannot lock: flock refused a regular file with one of NO_LOCKS."""
+
+
 def try_lock(path, create=True):
     """Take an exclusive advisory lock on path without waiting. Returns the descriptor that holds it (unlock() lets
     go, as does the process ending; it is not inherited by child processes), or None when another one holds it.
-    Lock files are empty files of their own: on Windows a lock also blocks reading the bytes it covers."""
-    fd = os.open(str(path), os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | (os.O_CREAT if create else 0), 0o600)
-    try:
-        if sys.platform == "win32":
+    Lock files are empty files of their own: on Windows a lock also blocks reading the bytes it covers.
+    NoLocks when the file system cannot lock; any other OSError (a link, FIFO, socket or folder at path, or no
+    access) is no lock. A FIFO or socket gives NO_LOCKS errors too, so only a regular file's count."""
+    if sys.platform == "win32":  # as before: every failure but a held lock or a missing file is NoLocks
+        try:
+            fd = os.open(str(path), os.O_RDWR | (os.O_CREAT if create else 0), 0o600)
+        except OSError as e:
+            if not create and isinstance(e, FileNotFoundError):
+                raise
+            raise NoLocks(e.errno, e.strerror)
+        try:
             import msvcrt
             msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
+            return fd
+        except OSError as e:
+            os.close(fd)
+            if isinstance(e, BlockingIOError) or e.errno == errno.EACCES:
+                return None
+            raise NoLocks(e.errno, e.strerror)
+    import fcntl
+    # Non-blocking, so a FIFO there cannot stall the open; never through a link.
+    fd = os.open(str(path), os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | (os.O_CREAT if create else 0), 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.EINVAL, "not a regular file")
+        try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            if isinstance(e, BlockingIOError) or e.errno == errno.EACCES:
+                os.close(fd)
+                return None
+            if e.errno in NO_LOCKS:
+                raise NoLocks(e.errno, e.strerror)
+            raise
         return fd
-    except OSError as e:
+    except BaseException:
         os.close(fd)
-        if isinstance(e, BlockingIOError) or e.errno == errno.EACCES:
-            return None
         raise
 
 
