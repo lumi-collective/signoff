@@ -2135,6 +2135,38 @@ class Plan(unittest.TestCase):
         self.assertIsNone(proc.poll(), proc.poll() is not None and proc.communicate())
         self.assertTrue(self.held(self.topic))
 
+    def test_a_fresh_home_inbox_open_then_plan_approve_and_done(self):
+        # A fresh install: no home yet, so no inbox.lock and no projects/ (only the hooks write it, while an inbox
+        # runs). The mod's start, then at once its plan, then Approve and Done on the inbox's page.
+        self.home = os.path.join(self.base, "fresh")
+        self.env = dict(os.environ, SIGNOFF_INBOX_HOME=self.home)
+        self.addCleanup(lambda: subprocess.run(COMMAND + ["inbox", "stop"], env=self.env, stdout=subprocess.DEVNULL,
+                                               stderr=subprocess.DEVNULL, timeout=30))
+        opened = subprocess.run(COMMAND + ["inbox", "open", "--no-open"], env=self.env, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, universal_newlines=True, timeout=30)
+        self.assertEqual((opened.returncode, opened.stdout), (0, ""), opened.stderr)
+        proc = self.plan("# Plan\n")
+        deadline = time.monotonic() + 30
+        while not (os.path.exists(os.path.join(self.topic, "round-01.json.lock")) and self.held(self.topic)):
+            self.assertIsNone(proc.poll(), proc.poll() is not None and proc.communicate())
+            self.assertLess(time.monotonic(), deadline, "the inbox did not take the round in")
+            time.sleep(0.1)
+        found = LINK.search(opened.stderr)
+        self.web = Run.__new__(Run)  # only its plain HTTP
+        self.web.host, self.web.port = "127.0.0.1:%s" % found.group(3), int(found.group(3))
+        self.origin = found.group(1)
+        resp, _ = self.web.request("GET", found.group(4))
+        self.assertEqual(resp.status, 303)
+        self.page = resp.getheader("Location")
+        resp, data = self.web.request("POST", "%srun/0/save/0" % self.page, {
+            "answers": {"plan": {"choice": "approve", "comment": "", "source": "user"}}, "free_text": "",
+            "done": True, "rev": self.rev(0)}, {"Content-Type": "application/json", "Origin": self.origin,
+                                                "Sec-Fetch-Site": "same-origin"})
+        self.assertEqual(resp.status, 200, data)
+        out, err = proc.communicate(timeout=30)
+        self.assertEqual((proc.returncode, out), (0, os.path.join(self.topic, "round-01.answers.json") + "\n"), err)
+        self.assertFalse(os.path.exists(os.path.join(self.home, "projects")))
+
     def test_an_approval_left_at_the_next_number_is_never_taken(self):
         # What `git clean -fd` keeps of an earlier review (answers files are ignored): a done approval, no round.
         self.inbox()

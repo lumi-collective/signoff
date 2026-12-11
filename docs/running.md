@@ -123,13 +123,13 @@ topic's next plan replaces it. An approval is good for one call.
 If Claude Code's own dialog rejects it, or it is interrupted, it is used up. A review that could not run says so to
 the agent, and to you in a note (after a plugin update: `/signoff:open`, then Restart the inbox). Plans then get Claude Code's own dialog until the mod loads again or the inbox restarts. Claude
 Code's own dialog is also what you get in these cases:
-- no inbox runs and the mod could not start one, or started one before the session's project was noted there
-  (the hooks note it only while an inbox runs, so the next plan is taken over),
-- the folder is no project,
+- no inbox runs and the mod could not start one,
+- the folder is no project (the hooks noted none for it, and it has no `.git` or `.signoff` folder in it or
+  above it, the home folder aside); the mod then starts no inbox either,
 - the plan is a subagent's, or is over 256 KiB,
 - the session runs with `claude -p`, or on Windows,
 - the session's folder or the decisions folder setting holds an invisible format or control character (a
-  zero-width non-joiner, as in some Persian names),
+  zero-width non-joiner, as in some Persian names); the mod then starts no inbox either,
 - the Plan review setting in `/config` is off (the default).
 
 The command the mod runs for it:

@@ -2887,7 +2887,8 @@ for (const c of ELSEWHERE) {
     expect([w.spawns[0]?.isStopped, w.plan]).toEqual(c.keeps ? [false, held('review')] : [true, idle])
     await turn($)
     await after(70_000)
-    expect([w.submits, w.toasts]).toEqual([[], []]) // no wake, no failure
+    // No wake, no failure. A dead inbox's call, with the child running, tried a start that left no live inbox.
+    expect([w.submits, w.toasts]).toEqual([[], c.input ? [] : [NOT_STARTED_TOAST]])
     if (c.keeps) return
     expect(await exitPlan($)).toEqual({ deny: DENY }) // and not turned off
   })
@@ -4542,7 +4543,8 @@ for (const c of PROJECT_ROOT_CASES) {
 // toast says why. An inbox that lives with no project noted for the session starts nothing.
 const STARTED_TOAST = 'Signoff: the inbox was not running, so the plan review started it. The plan waits for you there.'
 const NOT_STARTED_TOAST = 'Signoff: the inbox did not start for this plan; run signoff inbox open in a terminal. Claude Code asks this time.'
-const START = [SIGNOFF, 'inbox', 'open', '--no-open']
+const STARTED_ANSWER_TOAST = 'Signoff: the inbox was not running, so the plan review started it.'
+const START =[SIGNOFF, 'inbox', 'open', '--no-open']
 const opens = (w: World) => w.ran.filter(argv => argv[2] === 'open')
 const deadLock = (w: World) => void (w.files[`${SO}/inbox.lock`] = { text: '', mtimeMs: NOW - 60_000 })
 const NO_LIVE_INBOX = [
@@ -4583,8 +4585,6 @@ const START_FAILURES: StartFailure[] = [
   { name: 'exit 1', before: w => void (w.openExit = 1) },
   { name: 'a run past its time', plugins: [startTimesOut] },
   { name: 'exit 0 with no live inbox after it', before: w => void (w.openStarts = false) },
-  // The hooks note a project only while an inbox runs: the next call finds it.
-  { name: 'started, with no project noted for the session', world: { lock: false, cwd: '/else', links: { '/else': '/else' } } },
 ]
 for (const c of START_FAILURES) {
   test(`a start that fails (${c.name}): Claude Code's own path, a toast that says why, and no review`, { options: { plan: 'inbox' }, plugins: c.plugins ?? [] }, async ($, on) => {
@@ -4627,27 +4627,123 @@ for (const c of NO_STARTS) {
   })
 }
 
-test('no live inbox with a review child of this load: no start', { options: { plan: 'inbox' } }, async ($, on) => {
+// The running child waits through the inbox's change (rounds.py's _wait), and the new inbox takes its round in from
+// runs/: the call gets the open review's deny.
+test('no live inbox with a review child of this load: it is started, and the call gets the open review deny', { options: { plan: 'inbox' } }, async ($, on) => {
   const { w, after } = world(on)
   w.openStarts = true
   await reviewing($, w, after)
   deadLock(w)
-  w.nativeAnswer = { result: 'User rejected the plan', isError: true } // a success would end the review
-  await exitPlan($, { plan: OTHER_PLAN })
+  expect(await exitPlan($, { plan: OTHER_PLAN })).toEqual({ deny: OPEN })
   await after(1000)
-  expect([opens(w), w.toasts, w.spawns.length, w.plan]).toEqual([[], [], 1, held('review')])
+  expect([opens(w), w.toasts, w.spawns.length, w.plan, w.native]).toEqual([[START], [STARTED_TOAST], 1, held('review'), []])
 })
 
-test('no live inbox with a review kept from an earlier load: no start, no respawn', { options: { plan: 'inbox' } }, async ($, on) => {
+test('no live inbox with a review kept from an earlier load: it is started, and the review is started again', { options: { plan: 'inbox' } }, async ($, on) => {
   const { w, after } = world(on, { lock: false })
   w.openStarts = true
   w.plan = held('review')
-  w.nativeAnswer = { result: 'User rejected the plan', isError: true } // a success would end the review
   await start($)
   await after(1000)
-  await exitPlan($)
+  expect(w.spawns).toEqual([]) // the load's resume found no inbox: kept
+  expect(await exitPlan($)).toEqual({ deny: DENY })
   await after(1000)
-  expect([opens(w), w.toasts, w.spawns, w.plan]).toEqual([[], [], [], held('review')])
+  expect(opens(w)).toEqual([START])
+  expect(w.spawns.map(s => [s.argv, s.cwd, s.input])).toEqual([[planArgv('--resume'), `${ROOT}/src`, PLAN]])
+  expect([w.toasts, w.plan, w.native]).toEqual([[STARTED_TOAST], held('review'), []])
+})
+
+/** No project of the session noted: no projects/ folder (a fresh home), or one with another project only. */
+function unnoted(w: World, other?: string) {
+  for (const path of Object.keys(w.files)) if (path.startsWith(`${SO}/projects/`)) delete w.files[path] // the kit's memory only
+  if (other) w.files[`${SO}/projects/${'a'.repeat(16)}.json`] = { text: JSON.stringify({ schema: 1, id: 'a'.repeat(16), root: other, name: 'x' }), mtimeMs: NOW }
+}
+
+// The hooks note a project only while an inbox runs, so a fresh home has no projects/ folder: project_root()'s rule
+// finds the session's project. The session is in src, the .git one level up: the review and its pass keep src.
+test('a fresh home with no projects/ folder, in a subfolder of the project: started, taken over, then the approved text passes once', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on, { lock: false })
+  unnoted(w)
+  w.openStarts = true
+  await start($)
+  expect(await exitPlan($)).toEqual({ deny: DENY })
+  await after(1000)
+  expect([opens(w), w.toasts, w.plan]).toEqual([[START], [STARTED_TOAST], held('review')])
+  expect(w.spawns.map(s => [s.argv, s.cwd])).toEqual([[planArgv(), `${ROOT}/src`]])
+  await answerPlan(w, after, answered('approve'))
+  await turn($)
+  await after(1000)
+  expect(w.submits.map(s => s.text)).toEqual([approvedText()])
+  expect(await exitPlan($)).toEqual(w.nativeAnswer)
+  expect(w.native).toEqual([PLAN])
+  expect(await exitPlan($)).toEqual({ deny: DENY }) // used up: a new review
+  expect([w.native, opens(w).length]).toEqual([[PLAN], 1])
+})
+
+test('a live inbox with no project noted for the session takes the plan over by the project rule, with no start', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on)
+  unnoted(w, '/elsewhere')
+  w.openStarts = true
+  await start($)
+  expect(await exitPlan($)).toEqual({ deny: DENY })
+  await after(1000)
+  expect([opens(w), w.toasts, w.plan, w.spawns.map(s => s.cwd)]).toEqual([[], [], held('review'), [`${ROOT}/src`]])
+})
+
+test('a review kept from an earlier load is started again at the load by the project rule', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on)
+  unnoted(w, '/elsewhere')
+  w.plan = held('review')
+  await start($)
+  await after(1000)
+  expect(w.spawns.map(s => [s.argv, s.cwd])).toEqual([[planArgv('--resume'), `${ROOT}/src`]])
+  expect([opens(w), w.toasts]).toEqual([[], []])
+})
+
+const NOT_REVIEWABLE = [
+  { name: 'a folder that is no project', cwd: '/else', links: { '/else': '/else' } },
+  { name: 'a session root with a control character', cwd: `${ROOT}/a\tb`, links: {} },
+]
+for (const c of NOT_REVIEWABLE) {
+  test(`no live inbox in ${c.name}: no start, no toast, Claude Code's own path`, { options: { plan: 'inbox' } }, async ($, on) => {
+    const { w, after } = world(on, { lock: false, cwd: c.cwd, links: c.links })
+    w.openStarts = true
+    await start($, { cwd: c.cwd })
+    expect(await exitPlan($)).toEqual(w.nativeAnswer)
+    await after(1000)
+    expect([opens(w), w.toasts, w.spawns, w.plan, w.native]).toEqual([[], [], [], null, [PLAN]])
+  })
+}
+
+test('a start when a revise answer waits: the deny for it, and a toast that says only that the inbox was started', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on)
+  w.drop = STOP
+  w.openStarts = true
+  await reviewing($, w, after)
+  await answerPlan(w, after, answered('revise'))
+  const toasts = [...w.toasts]
+  deadLock(w)
+  expect(await exitPlan($)).toEqual({ deny: REVISE_DENY })
+  expect([opens(w), w.toasts]).toEqual([[START], [...toasts, STARTED_ANSWER_TOAST]])
+  expect(STARTED_ANSWER_TOAST).not.toContain('waits')
+})
+
+// The interrupt lands while the call asks `inbox home` (findHome), after the first check of the signal.
+test('a call interrupted while it looks for the home starts nothing', { options: { plan: 'inbox' }, plugins: [interrupts] }, async ($, on) => {
+  const { w, after } = world(on, { lock: false })
+  w.openStarts = true
+  await start($) // no inbox.lock: the load asks no home
+  deadLock(w)
+  let release = () => {}
+  w.homeGate = new Promise(resolve => (release = resolve))
+  const calling = exitPlan($)
+  await after(1000)
+  expect(await calling).toEqual({ deny: 'interrupted' })
+  w.homeGate = undefined
+  release()
+  await after(1000)
+  expect(w.ran.filter(argv => argv[2] === 'home')).toHaveLength(1)
+  expect([opens(w), w.toasts, w.spawns, w.plan]).toEqual([[], [], [], null])
 })
 
 test('no live inbox after a failure with no server_id (off for the load): no start', { options: { plan: 'inbox' } }, async ($, on) => {
@@ -4722,4 +4818,31 @@ test('a hook budget lapse during the start: that call writes no review, starts n
   expect(w.toasts).not.toContain(STARTED_TOAST)
   expect(w.spawns.filter(s => s.input === PLAN)).toEqual([])
   expect(w.plan?.text).not.toBe(PLAN)
+})
+
+// A lapse before the start: as the .catch test, the first call is held 7 seconds at the read, then at the id until
+// the call behind it lapses on the queue. Neither starts an inbox for a call Claude Code's own dialog may have
+// answered already.
+test('a lapse on the queue before the start: no inbox is started', { options: { plan: 'inbox' }, timeoutMs: 2 * BUDGET_MS }, async ($, on) => {
+  const { w, after } = world(on, { lock: false })
+  w.openStarts = true
+  await start($)
+  await after(1000)
+  let releaseRead = () => {}
+  let releaseId = () => {}
+  w.planGetGate = new Promise(resolve => (releaseRead = resolve))
+  w.idGate = new Promise(resolve => (releaseId = resolve))
+  const first = exitPlan($)
+  await real(100)
+  const late = exitPlan($, { plan: OTHER_PLAN })
+  await real(6900)
+  w.planGetGate = undefined
+  releaseRead()
+  await lapse(() => w.native.length > 0)
+  expect(w.native).toEqual([OTHER_PLAN])
+  w.idGate = undefined
+  releaseId()
+  await Promise.all([first, late].map(call => call.catch(() => undefined)))
+  await after(1000)
+  expect([opens(w), w.toasts, w.spawns]).toEqual([[], [], []])
 })

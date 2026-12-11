@@ -97,10 +97,11 @@ Instructions for coding agents working on Signoff. The README says what it does 
   points to. It asks the control socket for a start link first, and starts `signoff inbox serve` (when no inbox holds
   `inbox.lock`) only when none answers; a click on a visible window shows it before it looks at the inbox. It shows
   the count of `state.json` as a Dock badge, a menu bar item and a notification when it rises. Closing the window
-  hides it. macOS only; notifications work only when the app runs from an Applications folder, the badge from anywhere. The icon is `app/icon/Signoff.icns`, made from
-  `icon/icon.svg` by `icon/build-icon.sh icns`, and `icon/menubar.png` from `icon/menubar.svg` by
-  `icon/build-icon.sh menubar`; run the one whose SVG changed, by hand. The page's header and sidebar mark is a CSS
-  sketch of the icon (no check mark). Its security rules are in the app rule.
+  hides it. macOS only; notifications work only when the app runs from an Applications folder, the badge from
+  anywhere. The icon is `app/icon/Signoff.icns`, made from `icon/icon.svg` by `icon/build-icon.sh icns`, and
+  `icon/menubar.png` from `icon/menubar.svg` by `icon/build-icon.sh menubar`; run the one whose SVG changed, by
+  hand. The page's header and sidebar mark is a CSS sketch of the icon (no check mark). Its security rules are in
+  the app rule.
 
 ## Tests
 
@@ -254,8 +255,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
 - **The mod costs a session nothing and shows no link.** It runs in every interactive session of everyone who
   installs the plugin, so it starts no process to look (the one it starts for a request it found new is the
   mod's hand-over rule's, and `signoff plan` and `signoff inbox open --no-open` are the plan review's, below): it
-  checks `inbox.lock` in the homes `hook.sh` mirrors (or `SIGNOFF_INBOX_HOME`; no test keeps this copy in step, and a wrong one only keeps
-  the band empty) through `$.fs`, and only once one is there it runs
+  checks `inbox.lock` in the homes `hook.sh` mirrors (or `SIGNOFF_INBOX_HOME`; no test keeps this copy in step,
+  and a wrong one only keeps the band empty) through `$.fs`, and only once one is there it runs
   `${$.plugin.root}/bin/signoff inbox home`, once per load of the mod (again after an interrupt).
   Then it reads, through `$.fs` only, `inbox.lock`'s
   time, `projects/*.json` (the session's project is the longest `root` holding the session's root: where it
@@ -284,21 +285,22 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   `tool.call` on `ExitPlanMode`, `classic.UserPromptSubmit` and `classic.PermissionRequest`, which answers that
   call's permission request for an approved plan. It takes a call
   over only when the `plan` option is `inbox` (off by default; any other value is off), it has armed, not on
-  Windows, the inbox is live (or it started one, below) and the session's project found (checked at the call, also
-  with `hint` `off`), the
-  session id's first 8 characters are letters, digits or hyphens, the session root and the `folder` setting hold no
-  control, format or separator character (the answers path would be refused there), and the call is in the main loop
-  and carries a plan (`e.plan`, not empty once `trimEnd()` cut it) of at most `MAX_ATTACHMENT` in UTF-8; else
-  `next(e)`, also with a review open. It then denies with fixed text (no path), keeps `{topic, text, phase, wake}` in
+  Windows, the inbox is live or it started one (below), the session's project found (one the hooks noted in
+  `projects/`, else by `projectRoot`, the copy of `project_root()`, as a gate only: the root stays the session's)
+  (checked at the call, also with `hint` `off`), the session id's first 8 characters are letters, digits or
+  hyphens, the session root and the `folder` setting hold no control, format or separator character (the answers
+  path would be refused there), and the call is in the main loop and carries a plan (`e.plan`, not empty once
+  `trimEnd()` cut it) of at most `MAX_ATTACHMENT` in UTF-8; else `next(e)`, also with a review open.
+  It then denies with fixed text (no path), keeps `{topic, text, phase, wake}` in
   `$.state` (`plan`), the topic being `<local date>-plan-<those 8>`, and
   starts `signoff plan` in the session's root with the plan on stdin and never in argv.
-  With no live inbox (no `inbox.lock`, or one not touched within `LIVE_WITHIN`), and only for a new review (no child,
-  no kept review, no failure with no `server_id`, no interrupt), it first runs `signoff inbox open --no-open` once,
-  with a 5 s limit, and reads only its exit code (its stderr holds a start link). With a live inbox after it, the
-  call goes on as above and a fixed toast says the inbox was started; else (another exit, the limit, no project
-  noted for the session yet, as the hooks note none while no inbox runs) `next(e)` and a fixed toast that names
-  `signoff inbox open`. A lapse of the hook's budget seen after the start (`look.lapses`) or an interrupt gives
-  `next(e)`, with no state, child or toast. A live inbox with no project for the session starts nothing.
+  With no live inbox (no `inbox.lock`, or one not touched within `LIVE_WITHIN`), a session in a project by
+  `projectRoot` and a root and folder of one line, and no failure with no `server_id`, interrupt or lapse
+  (`look.lapses`) before it, it first runs `signoff inbox open --no-open` once, with a 5 s limit, and reads only
+  its exit code (its stderr holds a start link); a kept review and a running child get it too. With a live inbox
+  after it the call goes on as above, and a deny comes with a fixed toast that the inbox was started (that the plan
+  waits there, except for a waiting answer's deny); else `next(e)` and a fixed toast that names `signoff inbox
+  open`. A lapse or an interrupt seen after the start gives `next(e)`, with no state, child or toast.
   On exit 0 its stdout must be one line, an absolute path ending `/<topic>/round-NN.answers.json` with no control,
   format or separator character, at most 4096 characters; stderr is never kept. Of that file (at most 4 MiB, what
   `$.fs.read` takes) it uses only `done`, `saved`, the `plan` item's `choice` and `source`, and whether its
@@ -534,10 +536,10 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   (`inbox_home()`; `SIGNOFF_INBOX_HOME` is for tests), which only the inbox creates; a relative home counts as
   off for runs and hooks, and `signoff inbox home` exits 1 for one. Without it a run is the plain
   run, with no new file. A first start, also the mod's own for a plan review (see the mod rule), creates it: from
-  then on the hooks write and the round locks are on, as after any inbox. With it, a page run holds an exclusive lock on `<round file>.lock` for each open round until
-  it ends, and exits 1 when another process holds one, unless a second look finds the inbox alive: it is then a
-  waiter (a file system that cannot lock: a stderr line, no lock; a lock that is no regular file or cannot be
-  opened: exit 1).
+  then on the hooks write and the round locks are on, as after any inbox. With it, a page run holds an exclusive
+  lock on `<round file>.lock` for each open round until it ends, and exits 1 when another process holds one,
+  unless a second look finds the inbox alive: it is then a waiter (a file system that cannot lock: a stderr line,
+  no lock; a lock that is no regular file or cannot be opened: exit 1).
   While the inbox holds `inbox.lock`, a run is a waiter: no port, no browser, no idle timeout, no lock; it looks
   at its answers files once a second and exits as a run does. It reads its pictures and boards at start, as a
   page run does, so a bad one of an open round is a load error (exit 1). It also checks once that the inbox took its rounds in: when

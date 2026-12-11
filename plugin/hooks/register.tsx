@@ -70,7 +70,8 @@ const NOT_RUN_TOAST = 'Signoff: the plan review did not run; send any message an
 // The step first and at most 120 characters, as a narrow screen cuts a toast's end.
 const FAILED_TOAST = 'Signoff: after a plugin update: /signoff:open, then Restart the inbox. The plan review did not run, so Claude Code asks.'
 const STARTED_TOAST = 'Signoff: the inbox was not running, so the plan review started it. The plan waits for you there.'
-const NOT_STARTED_TOAST = 'Signoff: the inbox did not start for this plan; run signoff inbox open in a terminal. Claude Code asks this time.'
+const STARTED_ANSWER_TOAST = 'Signoff: the inbox was not running, so the plan review started it.'
+const NOT_STARTED_TOAST ='Signoff: the inbox did not start for this plan; run signoff inbox open in a terminal. Claude Code asks this time.'
 const OPENED = 'Signoff: the inbox is open; no browser window? Run signoff inbox open in a terminal'
 const RESTART = 'Restart the inbox (older than this plugin; open pages close)'
 const RESTARTED = 'Signoff: the inbox restarted; pages open before it are closed'
@@ -542,12 +543,18 @@ const released = (plan: PlanReview): PlanReview => (plan.phase === 'approved' ? 
 const isOwn = (plan: PlanReview, session: string) => plan.topic.endsWith(`-plan-${session}`)
 const planFolder = () => (typeof look.options.folder === 'string' && look.options.folder ? look.options.folder : '.signoff')
 
-// The look's steps, at the call: the last look may be five seconds old. The session root, when an inbox lives for
-// its project; null when an inbox lives but no project is noted for the session; undefined when no inbox lives.
+// The look's steps, at the call: the last look may be five seconds old. The session root, when an inbox lives and the
+// session is in a project; null when an inbox lives but the session is in none; undefined when no inbox lives.
 async function reviewRoot($: Engine, signal?: AbortSignal): Promise<string | null | undefined> {
   try {
     const home = await findHome($, signal)
-    if (home && (await alive($, home))) return (await findProject($, home).catch(() => undefined)) ? look.root : null
+    if (home && (await alive($, home))) {
+      if (await findProject($, home).catch(() => undefined)) return look.root
+      // The hooks note a project only while an inbox runs (a fresh home has no projects/), so project_root()'s own
+      // rule decides until they do. Only a gate: signoff plan runs in the session root, and a pass is for that root.
+      const root = await $.session.root()
+      return (await projectRoot($, root)) ? root : null
+    }
   } catch {
     // no inbox.lock: no inbox
   }
@@ -839,9 +846,9 @@ async function decide($: Engine, text: string, signal: AbortSignal, lapses: numb
     return isTaken ? 'pass' : 'native'
   }
   let root = await reviewRoot($, signal)
-  // Started only for a new review: a kept review (its child's too) or a failure with no server_id would not take this
-  // call.
-  const isStart = root === undefined && held?.phase !== 'review' && look.offFor !== '' && !signal.aborted
+  // No live inbox: started for every call a live one would take (a kept review and a running child too), never after
+  // a failure with no server_id, an interrupt or a lapse (also one on the queue), nor where no review could run.
+  const isStart = root === undefined && look.offFor !== '' && !signal.aborted && look.lapses === lapses && (await canStart($))
   if (isStart) {
     root = await startInbox($, signal)
     // Past its budget the call took Claude Code's own path already: no state, no child, no toast.
@@ -849,6 +856,21 @@ async function decide($: Engine, text: string, signal: AbortSignal, lapses: numb
     if (!root) $.ui.toast(NOT_STARTED_TOAST)
   }
   if (!root) return 'native'
+  const verdict = await takeOver($, text, signal, held, session, root)
+  // Only a deny keeps the call in Signoff; a waiting answer is no plan that waits there.
+  if (isStart && typeof verdict === 'object') $.ui.toast(verdict.deny === REVISE_DENY || verdict.deny === ANSWERED_DENY ? STARTED_ANSWER_TOAST : STARTED_TOAST)
+  return verdict
+}
+
+// Whether a started inbox could take the call: the session in a project by project_root()'s rule, and its root and
+// folder one line. Else nothing starts and nothing is said, as with a live inbox.
+async function canStart($: Engine): Promise<boolean> {
+  const root = await $.session.root()
+  return !!(await projectRoot($, root)) && !NOT_ONE_LINE.test(root + planFolder())
+}
+
+// The call's verdict once an inbox lives and the session's root is known.
+async function takeOver($: Engine, text: string, signal: AbortSignal, held: PlanReview | null, session: string, root: string): Promise<Verdict> {
   if (NOT_ONE_LINE.test(root + planFolder())) return 'native' // answersPath would refuse every answer's path there
   if (look.offFor !== undefined) {
     const now = await serverId($)
@@ -880,7 +902,6 @@ async function decide($: Engine, text: string, signal: AbortSignal, lapses: numb
   }
   look.wake = undefined // a kept wake goes with the new review
   startReview($, root, review, false)
-  if (isStart) $.ui.toast(STARTED_TOAST)
   return { deny: DENY }
 }
 

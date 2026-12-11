@@ -45,7 +45,8 @@ paragraph separator or lone surrogate character. A later session start with no o
 hands it over, when it is no older than 14 days and among the newest ten. Whoever can write the home's `requests/` folder can put such a line before the agent. That folder is
 the user's own, in the 0700 home, as before.
 
-A plan review needs the `plan` setting at `inbox` and a living inbox. It is off by default, and while it is off
+A plan review needs the `plan` setting at `inbox`. When no inbox lives, the tool hook first runs `signoff inbox
+open --no-open`, of which it reads only the exit code (see the inbox below). It is off by default, and while it is off
 these hooks are not registered at all. With it on, the mod has three hooks more:
 - a tool hook on `ExitPlanMode`,
 - a permission hook (Claude Code's `PermissionRequest`), which answers only the request described below,
