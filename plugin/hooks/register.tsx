@@ -520,8 +520,9 @@ async function poll($: Engine) {
 
 // The plan review (AD-29). Its decisions, a child's end and a load's respawn run one at a time, so two calls start
 // one child and a child's end never lands between a decision and its write. Nothing here waits on next(e) or a submit.
-// shortcut: that wait is the hook's own 10 seconds, past which the call goes to Claude Code's own path; give the
-// decisions a time limit of their own if a slow `inbox home` ever makes that happen.
+// shortcut: that wait is the hook's own budget (in the test kit 10 s up to 2.1.337, 40 s from 2.1.339), past which
+// the call goes to Claude Code's own path; give the decisions a time limit of their own if a slow `inbox home` ever
+// makes that happen.
 function oneAtATime<T>(work: () => Promise<T>): Promise<T> {
   const got = look.queue.then(work)
   look.queue = got.catch(() => undefined)
@@ -1291,8 +1292,8 @@ export const register: Register = (on, options) => {
   // Only with the plan review on: off, a plan, a permission request and a prompt never reach the mod. An options
   // change loads the module again, which registers them anew.
   if (planReview() === 'inbox') {
-    // Past the hook's 10 seconds it lands here, so a native success ends the plan state here too. Not awaited: the
-    // handler has one second, and a late $ write lands (measured).
+    // Past the hook's budget (10 s up to 2.1.337, 40 s from 2.1.339) it lands here, so a native success ends the plan
+    // state here too. Not awaited: the handler has one second, and a late $ write lands (measured).
     // A call here gets no allow: no window opens for a call whose decision was under way, and an open one closes.
     on('tool.call', { tool: 'ExitPlanMode' }, onExitPlanMode).catch(async ($, e, next) => {
       if (e.agentId === undefined) {
