@@ -2115,6 +2115,26 @@ class Plan(unittest.TestCase):
         self.assertFalse(os.path.exists(self.folder))
         self.assertEqual(sorted(os.listdir(self.home)), ["inbox.lock"])
 
+    def test_right_after_inbox_open_starts_the_inbox_the_plan_is_taken_in(self):
+        # The mod's own start for a plan review: `inbox open --no-open` with no inbox, then at once `plan`. A plan
+        # that failed beside a fresh inbox would turn the review off for the load (its offFor).
+        with open(os.path.join(self.home, "inbox.lock"), "w"):
+            pass  # an inbox has run here, none runs now
+        self.addCleanup(lambda: subprocess.run(COMMAND + ["inbox", "stop"], env=self.env, stdout=subprocess.DEVNULL,
+                                               stderr=subprocess.DEVNULL, timeout=30))
+        opened = subprocess.run(COMMAND + ["inbox", "open", "--no-open"], env=self.env, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, universal_newlines=True, timeout=30)
+        self.assertEqual((opened.returncode, opened.stdout), (0, ""), opened.stderr)
+        proc = self.plan("# Plan\n")
+        deadline = time.monotonic() + 30
+        while not (os.path.exists(os.path.join(self.topic, "round-01.json.lock")) and self.held(self.topic)):
+            self.assertIsNone(proc.poll(), proc.poll() is not None and proc.communicate())
+            self.assertLess(time.monotonic(), deadline, "the inbox did not take the round in")
+            time.sleep(0.1)
+        time.sleep(1.5)  # past the waiter's own check that the inbox took its round in
+        self.assertIsNone(proc.poll(), proc.poll() is not None and proc.communicate())
+        self.assertTrue(self.held(self.topic))
+
     def test_an_approval_left_at_the_next_number_is_never_taken(self):
         # What `git clean -fd` keeps of an earlier review (answers files are ignored): a done approval, no round.
         self.inbox()

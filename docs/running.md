@@ -81,8 +81,11 @@ browser, and see [the security model](security.md#security-model).
 Plan review is off by default. To turn it on, set the plugin's Plan review setting in `/config` to inbox
 (`plan: inbox`). Any other value is off.
 
-With it on, while the inbox runs, the plugin's mod holds the plan back when Claude is about to leave plan mode. It
-puts the plan on a Plan review round in the inbox. The agent is told the plan waits and ends its turn. Claude Code
+With it on, the plugin's mod holds the plan back when Claude is about to leave plan mode. It puts the plan on a
+Plan review round in the inbox. When no inbox runs, the mod first starts one with `signoff inbox open --no-open`
+(once, for at most 5 seconds; it reads only the exit code), and a notice says the inbox was started. When that
+fails, a notice says so and names `signoff inbox open`, and Claude Code's own dialog asks this time. An inbox the
+mod started runs on after the session, as one you start does. The agent is told the plan waits and ends its turn. Claude Code
 shows that as a refused ExitPlanMode. You approve the plan there, or ask for changes with a comment and line notes,
 and press Done. The agent then gets a message that says it comes from the Signoff plugin.
 
@@ -120,7 +123,8 @@ topic's next plan replaces it. An approval is good for one call.
 If Claude Code's own dialog rejects it, or it is interrupted, it is used up. A review that could not run says so to
 the agent, and to you in a note (after a plugin update: `/signoff:open`, then Restart the inbox). Plans then get Claude Code's own dialog until the mod loads again or the inbox restarts. Claude
 Code's own dialog is also what you get in these cases:
-- no inbox runs,
+- no inbox runs and the mod could not start one, or started one before the session's project was noted there
+  (the hooks note it only while an inbox runs, so the next plan is taken over),
 - the folder is no project,
 - the plan is a subagent's, or is over 256 KiB,
 - the session runs with `claude -p`, or on Windows,

@@ -107,7 +107,9 @@ When the inbox is older than the plugin, the panel also has Restart the inbox. A
 then `signoff inbox open`, and reads only their exit codes. The old inbox's open pages then stop saving. A session
 never stops an inbox of the same or a newer version.
 
-The inbox, when you start it, is one more Python process that runs until you stop it. It touches `inbox.lock` every
+The inbox, when you start it, is one more Python process that runs until you stop it. With plan review on, the
+mod starts it too when a plan comes and no inbox runs (`signoff inbox open --no-open`, of which it reads only the
+exit code; [Plan review](running.md#plan-review)). It touches `inbox.lock` every
 two seconds, the mod's sign that it lives. The optional macOS app ([described here](inbox.md#the-macos-app)) is one more process while it runs. It runs
 the plugin's `signoff` fixed when it was built, or, built with `SIGNOFF_LAUNCHER=link`, what the home's `launcher`
 link points to: only an absolute link to a regular, executable file owned by you or root, in a home that is a

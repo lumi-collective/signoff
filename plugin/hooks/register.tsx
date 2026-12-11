@@ -69,6 +69,8 @@ const SAVED_TOAST = 'Signoff: the answer is saved; send any message and the agen
 const NOT_RUN_TOAST = 'Signoff: the plan review did not run; send any message and the agent learns it'
 // The step first and at most 120 characters, as a narrow screen cuts a toast's end.
 const FAILED_TOAST = 'Signoff: after a plugin update: /signoff:open, then Restart the inbox. The plan review did not run, so Claude Code asks.'
+const STARTED_TOAST = 'Signoff: the inbox was not running, so the plan review started it. The plan waits for you there.'
+const NOT_STARTED_TOAST = 'Signoff: the inbox did not start for this plan; run signoff inbox open in a terminal. Claude Code asks this time.'
 const OPENED = 'Signoff: the inbox is open; no browser window? Run signoff inbox open in a terminal'
 const RESTART = 'Restart the inbox (older than this plugin; open pages close)'
 const RESTARTED = 'Signoff: the inbox restarted; pages open before it are closed'
@@ -541,15 +543,28 @@ const isOwn = (plan: PlanReview, session: string) => plan.topic.endsWith(`-plan-
 const planFolder = () => (typeof look.options.folder === 'string' && look.options.folder ? look.options.folder : '.signoff')
 
 // The look's steps, at the call: the last look may be five seconds old. The session root, when an inbox lives for
-// its project.
-async function reviewRoot($: Engine, signal?: AbortSignal): Promise<string | undefined> {
+// its project; null when an inbox lives but no project is noted for the session; undefined when no inbox lives.
+async function reviewRoot($: Engine, signal?: AbortSignal): Promise<string | null | undefined> {
   try {
     const home = await findHome($, signal)
-    if (home && (await alive($, home)) && (await findProject($, home))) return look.root
+    if (home && (await alive($, home))) return (await findProject($, home).catch(() => undefined)) ? look.root : null
   } catch {
-    // no inbox.lock, no projects folder: no inbox for this session
+    // no inbox.lock: no inbox
   }
   return undefined
+}
+
+// No inbox lives at a plan's call: `signoff inbox open --no-open` starts one (measured cold at 0.2 s, its lock fresh
+// at its exit). Only its exit code is read: its stderr holds a start link. 5 s at most, inside the 10 s hook budget
+// of older Claude Code. The session root once it lives, else undefined.
+async function startInbox($: Engine, signal: AbortSignal): Promise<string | null | undefined> {
+  try {
+    const ran = await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'open', '--no-open'], { timeoutMs: 5_000 })
+    if (ran.exitCode !== 0) return undefined
+  } catch {
+    return undefined // could not start, ran past its time, or the call was interrupted
+  }
+  return reviewRoot($, signal)
 }
 
 async function serverId($: Engine): Promise<string | undefined> {
@@ -802,7 +817,8 @@ async function resumeReview($: Engine) {
 }
 
 // What an ExitPlanMode with a plan gets: Claude Code's own path, the approved plan's one pass, or a fixed deny.
-async function decide($: Engine, text: string, signal: AbortSignal): Promise<Verdict> {
+// lapses: look.lapses when the call came; a lapse since then (also another call's) means it may be past its budget.
+async function decide($: Engine, text: string, signal: AbortSignal, lapses: number): Promise<Verdict> {
   const stored = await read($, planA)
   const session = (await $.session.id()).slice(0, 8)
   if (!SESSION_START.test(session)) return 'native'
@@ -822,7 +838,16 @@ async function decide($: Engine, text: string, signal: AbortSignal): Promise<Ver
     look.wake = undefined
     return isTaken ? 'pass' : 'native'
   }
-  const root = await reviewRoot($, signal)
+  let root = await reviewRoot($, signal)
+  // Started only for a new review: a kept review (its child's too) or a failure with no server_id would not take this
+  // call.
+  const isStart = root === undefined && held?.phase !== 'review' && look.offFor !== '' && !signal.aborted
+  if (isStart) {
+    root = await startInbox($, signal)
+    // Past its budget the call took Claude Code's own path already: no state, no child, no toast.
+    if (signal.aborted || look.lapses !== lapses) return 'native'
+    if (!root) $.ui.toast(NOT_STARTED_TOAST)
+  }
   if (!root) return 'native'
   if (NOT_ONE_LINE.test(root + planFolder())) return 'native' // answersPath would refuse every answer's path there
   if (look.offFor !== undefined) {
@@ -855,6 +880,7 @@ async function decide($: Engine, text: string, signal: AbortSignal): Promise<Ver
   }
   look.wake = undefined // a kept wake goes with the new review
   startReview($, root, review, false)
+  if (isStart) $.ui.toast(STARTED_TOAST)
   return { deny: DENY }
 }
 
@@ -884,7 +910,7 @@ async function onExitPlanMode($: Engine, e: PlanCall, next: Next<'tool.call', Pl
   let verdict: Verdict = 'native'
   if (canReview(text)) {
     try {
-      verdict = await oneAtATime(() => decide($, text, next.signal))
+      verdict = await oneAtATime(() => decide($, text, next.signal, lapses))
     } catch (err) {
       logPlanError($, err)
     }

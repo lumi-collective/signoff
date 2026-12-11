@@ -20,7 +20,7 @@ A round's page shows its own labels in English, or in Hungarian when the agent s
 |---|---|---|---|
 | A round | An agent has a batch too big for Claude Code's own question prompt, or one with a picture. | Nothing. The skill tells the agent when to write one. | A page opens in your browser, and Signoff stops at Done. |
 | The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. The inbox does not run on Windows yet. |
-| Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in /config to inbox, and keep the inbox running. | When Claude leaves plan mode, its plan waits in the inbox as a round. Plan review does not run on Windows yet. |
+| Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in /config to inbox. The plugin starts the inbox when it does not run. | When Claude leaves plan mode, its plan waits in the inbox as a round. Plan review does not run on Windows yet. |
 
 ## Where it works
 
@@ -101,8 +101,10 @@ Code runs as a turn of its own once the session is idle. It never reads what the
 stream. It keeps which messages it handed over in Claude Code's session state, so a reload of the mod sends none
 twice.
 
-Plan review is off by default. To turn it on, set the Plan review setting in /config to inbox. With it on, while
-the inbox runs, the mod also takes a plan over when Claude leaves plan mode in the main conversation. It refuses that
+Plan review is off by default. To turn it on, set the Plan review setting in /config to inbox. With it on, the mod
+also takes a plan over when Claude leaves plan mode in the main conversation. When no inbox runs then, it first runs
+the signoff command's inbox open once, without a browser, which starts the inbox; it reads only that command's exit
+code, and a notice says the inbox was started, or that it did not start and Claude Code asks. It refuses that
 call with a fixed text and starts the signoff command's plan, with the plan on that command's standard input. That
 command writes the plan and a Plan review round into your decisions folder and waits until you answer in the inbox.
 After a reload of the mod, the mod starts it again on that round, or on a new one when the round was not written yet.

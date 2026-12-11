@@ -94,8 +94,8 @@
   takes a new note. **Private** covers the notes. The Summary lists each note under its item (file, line and
   comment). The past-decisions search finds their comments. A done round and the past-decisions page show them
   without the numbers to press or the fields.
-- **A Plan review round** is the one the plugin writes when Claude leaves plan mode while the inbox runs, with
-  plan review turned on (see [Plan review](running.md#plan-review)). It has one question, marked **Agent waits on this**: the plan is attached
+- **A Plan review round** is the one the plugin writes when Claude leaves plan mode with plan review turned
+  on (the plugin starts the inbox first when it does not run) (see [Plan review](running.md#plan-review)). It has one question, marked **Agent waits on this**: the plan is attached
   and open, its lines take notes, and the two options are Approve the plan and Ask for changes, with a comment.
   There is no recommendation, so nothing is preselected. What you write goes back to the agent from the answers
   file; the message that wakes it holds none of your words.

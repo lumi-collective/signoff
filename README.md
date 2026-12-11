@@ -33,7 +33,7 @@ A round's page shows its own labels in English, or in Hungarian when the agent s
 |---|---|---|---|
 | A round | An agent has a batch too big for Claude Code's own question prompt, or one with a picture. | Nothing. The skill tells the agent when to write one. | A page opens in your browser, and Signoff stops at Done. |
 | The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. The inbox does not run on Windows yet. |
-| Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in `/config` to inbox, and keep the inbox running. | When Claude leaves plan mode, its plan waits in the inbox as a round. Plan review does not run on Windows yet. |
+| Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in `/config` to inbox. The plugin starts the inbox when it does not run. | When Claude leaves plan mode, its plan waits in the inbox as a round. Plan review does not run on Windows yet. |
 
 ## Who it's for
 
@@ -65,8 +65,8 @@ In the clip above, a small script stands in for the person at the browser (`medi
 has no browser. It sends the same requests the page does.
 
 **Plan review.** It is off by default. To turn it on, set the plugin's Plan review setting in `/config` to inbox
-(`plan: inbox`). Then, while the [inbox](#the-inbox) runs, a plan waits on you in Signoff when Claude leaves plan mode
-(`ExitPlanMode`) in the main conversation. The plan is open on a Plan review round, where you can note single
+(`plan: inbox`). Then a plan waits on you in Signoff when Claude leaves plan mode (`ExitPlanMode`) in the main
+conversation. When the [inbox](#the-inbox) does not run, the plugin starts it first, and a notice says so. The plan is open on a Plan review round, where you can note single
 lines. You choose Approve the plan or Ask for changes, add a comment if you like, and press Done. There is no
 recommendation. Then the agent gets a message from the Signoff plugin.
 
@@ -223,8 +223,10 @@ the app can find it. Other ways to build it, and the details: [docs/inbox.md](do
   message it has not handed over runs `signoff inbox requests`, whose lines it sends as one prompt from the plugin
   (also with the `hint` off). For a plan review (off by default) the mod starts `signoff plan` with the plan on its stdin, never in
   an argument; that command writes the plan as `plan-NN.md` and its round into a topic folder of your decisions
-  folder, and waits on that round until you answer. No other background process stays in a session (see
-  [docs/security.md](docs/security.md)). The inbox and the macOS app are extra processes only when you start them.
+  folder, and waits on that round until you answer. When no inbox runs then, the mod first runs `signoff inbox open
+  --no-open` once, which starts the inbox, and reads only its exit code. No other background process stays in a
+  session (see [docs/security.md](docs/security.md)). The inbox and the macOS app are extra processes only when you
+  start them, or the plan review starts the inbox.
 - **Leaves your machine:** nothing from Signoff. The server listens on `127.0.0.1` only, the page loads nothing
   from outside, and there is no telemetry and no update check. A board's own script could still send data out over
   WebRTC, so boards hold synthetic data only.
