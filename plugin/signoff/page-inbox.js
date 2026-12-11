@@ -167,7 +167,7 @@
       fresh.hidden = false;
       document.title = L.inboxLostTitle;
     }
-    var poll = setInterval(function () {
+    function look() {
       fetch('state').then(function (r) {
         if (r.status === 503) return;  // not counted yet: the next poll asks again
         if (!r.ok) return lose(r.status === 404);
@@ -181,12 +181,11 @@
           counted(s);
         });
       }, function () { lose(false); });
-    }, 5000);
-    // Shown again (calm() is false while hidden) with a count the rows do not show: a poll's reload, by its rules. Not for a lost
-    // inbox, whose bar has no Reload (the same closed token would come back).
-    document.addEventListener('visibilitychange', function () {
-      if (!lost && !fresh.hidden && calm() && performance.now() > AGAIN) reloadNow();
-    });
+    }
+    var poll = setInterval(look, 5000);
+    // Shown again: one look at once, and counted() or lose() decide as for any poll (a reload only for a live token and
+    // a count the rows do not show; a dead token, from a restarted inbox, says lost). A background tab's slowed timer too.
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) look(); });
 
     // Moving the open item, and the narrow layouts: the drawer and the sheet keep the rest inert while open.
     // A closed group's rows (a project's To do, or Answered) are out of j and k and out of Focus too: both walk only

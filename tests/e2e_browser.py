@@ -3732,7 +3732,10 @@ def run_hidden(work):
     (home / "projects").mkdir(parents=True, mode=0o700)
     (home / "projects" / (pid + ".json")).write_text(json.dumps(
         {"schema": 1, "id": pid, "root": str(root.resolve()), "name": "hidden-project"}), encoding="utf-8")
-    env = dict(os.environ, SIGNOFF_INBOX_HOME=str(home))
+    with socket.socket() as probe:  # a port of its own, so the inbox can restart on it
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    env = dict(os.environ, SIGNOFF_INBOX_HOME=str(home), SIGNOFF_PORT=str(port))
     script = [sys.executable, "-I", "-B", str(ROOT / "plugin" / "signoff" / "signoff.py")]
     inbox_err = []
     inbox = spawn(script + ["inbox", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
@@ -3743,9 +3746,10 @@ def run_hidden(work):
 
     def prepare(hidden, now):
         """Mark the page, watch its polls, and set what it reads: hidden or not, and the time since its load."""
-        browser.js("window.notReloaded = true; window.failPolls = false; if (!window.lastPoll) { window.lastPoll = 1;"
-                   " var f = window.fetch; window.fetch = function (u) { if (String(u) === 'state') {"
-                   " window.lastPoll = Date.now(); if (window.failPolls) return Promise.reject(new TypeError('x')); }"
+        browser.js("window.notReloaded = true; window.failPolls = window.holdPolls = false; if (!window.lastPoll) {"
+                   " window.lastPoll = 1; var f = window.fetch; window.fetch = function (u) { if (String(u) === 'state') {"
+                   " window.lastPoll = Date.now(); if (window.holdPolls) return new Promise(function () {});"
+                   " if (window.failPolls) return Promise.reject(new TypeError('x')); }"
                    " return f.apply(this, arguments); }; }")
         set_hidden(hidden)
         browser.js("performance.now = function () { return %d; }" % now)
@@ -3816,6 +3820,25 @@ def run_hidden(work):
         shown_again()
         check(reloaded(2.5) and browser.js("document.title") == "(3) Inbox",
               "with nothing lost, a page shown again should reload")
+        # The inbox restarts on its port while the page sleeps (its polls held, as a background tab's timer is): the
+        # page token is dead. Shown again, the look finds that out, and the page says lost instead of reloading to it.
+        prepare(True, 20000)
+        count_to(4)
+        wait_for("the bar", bar)
+        browser.js("window.holdPolls = true")
+        kill(inbox)
+        wait_for("the old inbox to let go", lambda: not _signoff().inbox_alive(home))
+        inbox = spawn(script + ["inbox", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                      universal_newlines=True, encoding="utf-8", errors="replace")
+        threading.Thread(target=pump, args=(inbox.stderr, inbox_err), daemon=True).start()
+        wait_for("a start link from the new inbox", lambda: inbox_link(inbox, inbox_err, script, env, home))
+        browser.js("window.holdPolls = false")
+        set_hidden(False)
+        browser.js("document.dispatchEvent(new Event('visibilitychange'))")
+        wait_for("the lost bar or a reload", lambda: browser.js(
+            "window.notReloaded !== true || (function (b) { return !!b && b.hidden; })(document.querySelector('.bar-state'))"),
+            timeout=5)
+        check(browser.js("window.notReloaded === true"), "a page whose token died must say lost, not reload to it")
     except E2EError:
         sys.stderr.write("--- inbox stderr ---\n" + "".join(inbox_err))
         raise

@@ -24,20 +24,16 @@ func holdLock(t *testing.T, home string) {
 	t.Cleanup(func() { syscall.Close(fd) })
 }
 
-// A live inbox answers the control socket, so the open does not first look at the lock (three looks, 100 ms of
-// sleep): the fake launcher would fail the start, and the held lock would cost the sleep.
+// The socket answers, so the open asks it before it looks at the lock (three looks, 100 ms of sleep on a live
+// inbox). The order shows with no inbox.lock: a look first would find no inbox and start one, and the launcher here
+// does not exist.
 func TestOpenInboxAsksBeforeItLooksAtTheLock(t *testing.T) {
 	home := shortDir(t)
-	holdLock(t, home)
 	write(t, filepath.Join(home, "inbox.json"), `{"schema": 1, "port": 5}`)
 	fakeControl(t, home, "{\"link\": \""+fakeLink+"\"}\n", nil)
-	began := time.Now()
 	link, port, err := openInbox("/nonexistent/signoff", home)
 	if err != nil || link != fakeLink || port != 5 {
 		t.Fatalf("link %q, port %d, err %v", link, port, err)
-	}
-	if took := time.Since(began); took > 50*time.Millisecond {
-		t.Fatalf("took %v", took)
 	}
 }
 

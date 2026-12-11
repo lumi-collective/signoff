@@ -95,8 +95,8 @@ Instructions for coding agents working on Signoff. The README says what it does 
   source tarball; no prebuilt app is shipped. The app runs the plugin's command: fixed at build time
   (`SIGNOFF_LAUNCHER`, default this checkout's `plugin/bin/signoff`), or with `link` what the home's `launcher` link
   points to. It asks the control socket for a start link first, and starts `signoff inbox serve` (when no inbox holds
-  `inbox.lock`) only when none answers; a click on a visible window shows it before it looks at the inbox. It shows the count of `state.json` as a Dock badge, a menu bar item and a notification when it
-  rises. Closing the window hides it. macOS only; notifications work only when
+  `inbox.lock`) only when none answers; a click on a visible window shows it before it looks at the inbox. It shows
+  the count of `state.json` as a Dock badge, a menu bar item and a notification when it rises. Closing the window hides it. macOS only; notifications work only when
   the app runs from an Applications folder, the badge from anywhere. The icon is `app/icon/Signoff.icns`, made from
   `icon/icon.svg` by `icon/build-icon.sh icns`, and `icon/menubar.png` from `icon/menubar.svg` by
   `icon/build-icon.sh menubar`; run the one whose SVG changed, by hand. The page's header and sidebar mark is a CSS
@@ -476,9 +476,10 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   the page change only on a reload, which the page makes itself: the 5-second `state` poll keeps the tab title's
   count and, when it differs from the rows, the page reloads its own URL (never the single-use start link) if that
   loses nothing: no typed text in any row's view, no sheet, drawer, picker, help or Focus, no selected text, the
-  focus not in a field, the page not hidden (a closed or covered app window, a background tab: the poll goes on, the
-  bar shows, and the page reloads when shown again, by the same rules, never for a lost inbox), and not within 15
-  seconds of this page's own load. A failed poll hides the bar's state and
+  focus not in a field, the page not hidden (a covered app window, a background tab: the poll goes on and the bar
+  shows; shown again, the page looks at once and that look decides, by the same rules, so a dead token says lost),
+  and not within 15 seconds of this page's own load. A closed app window is hidden too; the app loads a fresh start
+  link into it when it comes back, and the page's own reload may race that load. A failed poll hides the bar's state and
   says in the bar at the top that the inbox is lost (no Reload); a 404 ends the poll, a refused connection keeps it,
   and its first success puts the bar back. The open row, the filter, the search and
   both scrolls come back from `sessionStorage`, once (no test pins these two). A round's `context` is one line, cut
@@ -487,7 +488,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   or the Dock badge). A live session that waits on the user is a row in Waiting on you; for a `bg` session it shows
   `claude attach <short id>` (the session id's first 8 characters, sent only when they are lowercase hex). The page
   data gets the short id, never the session id, a message or the prompt. Tests:
-  `e2e_browser.py::run_inbox+run_first_screen+run_phone+run_round_age+run_header+run_readonly+run_parked+run_parked_typed+run_inbox_search+run_live+run_connection`,
+  `e2e_browser.py::run_inbox+run_first_screen+run_phone+run_round_age+run_header+run_readonly+run_parked+run_parked_typed+run_inbox_search+run_live+run_connection+run_hidden`,
   `test_inbox.py::InboxPage+InboxLive+InboxRows+InboxParked+InboxPrefs`.
 - **A round's page uses the same shell** (`shell()` in the page: sidebar, drawer, key bar, Focus's bar; one copy
   for both pages): the rounds as a vertical WAI-ARIA tablist, each item's margin, the number item, the `settled`

@@ -109,9 +109,7 @@ func (s *appShell) show() {
 		win.Focus()
 	}
 	if windowStays(win != nil, hidden, func() bool { return inboxAlive(s.home) }, func() string { return inboxServer(s.home) }, s.winInbox) {
-		win.Show() // a minimised one comes back
-		win.Focus()
-		return
+		return // shown and focused above
 	}
 	link, port, err := openInbox(s.launcher, s.home)
 	if err != nil {
