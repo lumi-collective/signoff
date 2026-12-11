@@ -94,8 +94,8 @@ Instructions for coding agents working on Signoff. The README says what it does 
   npm. The Homebrew cask (`lumi-collective/homebrew-signoff`) runs it with `SIGNOFF_LAUNCHER=link` from a release's
   source tarball; no prebuilt app is shipped. The app runs the plugin's command: fixed at build time
   (`SIGNOFF_LAUNCHER`, default this checkout's `plugin/bin/signoff`), or with `link` what the home's `launcher` link
-  points to. It starts `signoff inbox serve` when no inbox holds `inbox.lock`, takes a start link from the control
-  socket, and shows the count of `state.json` as a Dock badge, a menu bar item and a notification when it
+  points to. It asks the control socket for a start link first, and starts `signoff inbox serve` (when no inbox holds
+  `inbox.lock`) only when none answers; a click on a visible window shows it before it looks at the inbox. It shows the count of `state.json` as a Dock badge, a menu bar item and a notification when it
   rises. Closing the window hides it. macOS only; notifications work only when
   the app runs from an Applications folder, the badge from anywhere. The icon is `app/icon/Signoff.icns`, made from
   `icon/icon.svg` by `icon/build-icon.sh icns`, and `icon/menubar.png` from `icon/menubar.svg` by

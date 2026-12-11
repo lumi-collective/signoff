@@ -104,6 +104,10 @@ func (s *appShell) show() {
 	s.mu.Lock()
 	win, hidden := s.win, s.hidden
 	s.mu.Unlock()
+	if win != nil && !hidden {
+		win.Show() // before the inbox look (100 ms on a live inbox): the click shows at once; a window that cannot stay is loaded below
+		win.Focus()
+	}
 	if windowStays(win != nil, hidden, func() bool { return inboxAlive(s.home) }, func() string { return inboxServer(s.home) }, s.winInbox) {
 		win.Show() // a minimised one comes back
 		win.Focus()

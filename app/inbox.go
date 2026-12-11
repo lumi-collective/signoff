@@ -214,9 +214,13 @@ func closeOnExec() {
 	}
 }
 
-// openInbox starts the inbox when no inbox holds its lock, then asks it for a start link, as `signoff inbox open`
-// does. It returns the link and the inbox's port.
+// openInbox asks the running inbox for a start link, as `signoff inbox open` does; the lock look (inboxAlive, 100 ms
+// of sleeps on a live inbox) comes only when the socket gives none. Then it starts the inbox when no inbox holds
+// its lock and asks until it answers. It returns the link and the inbox's port.
 func openInbox(launcher, home string) (string, int, error) {
+	if link, port, err := askInbox(home); err == nil {
+		return link, port, nil
+	}
 	if !inboxAlive(home) {
 		if err := startInbox(launcher, home); err != nil {
 			return "", 0, fmt.Errorf("cannot start the inbox (%v)", err)
