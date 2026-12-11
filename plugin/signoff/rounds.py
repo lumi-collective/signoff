@@ -2004,7 +2004,9 @@ def _inbox_refused(rounds, home):
     """Whether the live inbox shows none of these open rounds: it locks every round of a run it takes in, and a
     round it refuses (one from before a key the round uses) gets no lock. Any lock held, a file system
     that cannot lock, or an inbox gone since: no, as the waiter then waits as before. Returns None, 'refused', or
-    'unlockable' (said on stderr) for a lock that is no lock file: the inbox shows that round read only for good."""
+    'unlockable' (said on stderr) for a lock that is no lock file: the inbox shows this run's rounds read only for
+    good. Every lock is looked at, as a held one before it does not keep the inbox from refusing a bad one."""
+    held = False
     for r in rounds:
         path = r.path.with_name(r.path.name + ".lock")
         try:
@@ -2012,15 +2014,17 @@ def _inbox_refused(rounds, home):
         except FileNotFoundError:
             continue
         except NoLocks:
-            return None
+            held = True
+            continue
         except OSError as e:  # a link, FIFO, socket or folder there
-            print("signoff: cannot lock %s (%s), so the inbox shows this round read only; move it away and run the "
-                  "same command again" % (path, e.strerror or e), file=sys.stderr, flush=True)
+            print("signoff: cannot lock %s (%s), so the inbox shows this run's rounds read only; move it away and run "
+                  "the same command again" % (path, e.strerror or e), file=sys.stderr, flush=True)
             return "unlockable"
         if fd is None:
-            return None
+            held = True
+            continue
         unlock(fd)  # held for a moment only: the inbox took its locks at the look that saw this run, or never
-    return "refused" if rounds and inbox_alive(home) else None
+    return "refused" if rounds and not held and inbox_alive(home) else None
 
 
 def _wait(rounds, home, touch=None):

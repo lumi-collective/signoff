@@ -323,7 +323,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
 - **The inbox writes a round only while it holds its lock.** It takes `<round file>.lock` for the open rounds
   of each live run in `runs/`, each file once however many runs wait on it; when another process holds one, that
   run's rounds are shown read only and saves get 409 until a look takes the lock, never for good (a file system
-  that cannot lock: one stderr line, best effort, as for a run; no test; a lock that is no regular file: read
+  that cannot lock: one stderr line, best effort, as for a run; a lock that is no regular file: read
   only). It lets go at its
   next look after the run ended or died, unless the open rounds are orphan rounds (open rounds in a regular file of
   the user's own, with no outcome file, of no plan review's run), which stay (an orphan row has
@@ -667,7 +667,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   line, checked after argparse, without the usage), a port in use (one line that names the port, before any
   `runs/` entry or round lock: something answered a connection to `127.0.0.1:<port>`, or the bind failed; best
   effort, see the security rules), every round already done, a decisions folder it cannot write in (best effort:
-  not on Windows), a round file linked from another folder, a round locked by another run or whose lock (a waiter's too) is no regular file, the start link used twice, a waiter whose rounds the running inbox did not take in (see
+  not on Windows), a round file linked from another folder, a round locked by another run or whose lock (a waiter's too) is no regular file or cannot be opened, the start link used twice, a waiter whose rounds the running inbox did not take in (see
   the one writer rule), or a Python older than 3.9: one stderr line, from the first
   lines of `main()`; `inbox hook` then exits 0 silently; for that, every file must keep compiling on 3.7, which a
   test checks, and the top of `signoff.py`, `common.py` and `hooks.py`, which load before the check, must run

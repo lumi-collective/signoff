@@ -424,11 +424,17 @@ class CliInbox(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "flock: macOS and Linux")
     def test_try_lock_says_no_locks_only_for_flocks_refusal_on_a_regular_file(self):
         import fcntl
-        for label in self.PLANTS:
-            path = self.home / ("x-%s.lock" % label.split()[-1].lower())
+
+        def open_fds():
+            return len(os.listdir("/dev/fd"))
+        paths = {label: self.home / ("x-%s.lock" % label.split()[-1].lower()) for label in self.PLANTS}
+        for label, path in paths.items():
             self.plant(label, path)
-            with self.subTest(label), self.assertRaises(OSError) as caught:
-                signoff.try_lock(path)
+        before = open_fds()  # the inbox retries a read-only run's locks at every look: a failure must close its fd
+        for label, path in paths.items():
+            for _ in range(20):
+                with self.subTest(label), self.assertRaises(OSError) as caught:
+                    signoff.try_lock(path)
             self.assertNotIsInstance(caught.exception, signoff.NoLocks, label)
         path = self.home / "x.lock"
         for code in (errno.ENOLCK, errno.EOPNOTSUPP):
@@ -436,9 +442,15 @@ class CliInbox(unittest.TestCase):
                 with self.subTest(code), self.assertRaises(signoff.NoLocks):
                     signoff.try_lock(path)
         with mock.patch.object(fcntl, "flock", side_effect=OSError(errno.EIO, "Input/output error")):
-            with self.assertRaises(OSError) as caught:
-                signoff.try_lock(path)
+            for _ in range(20):
+                with self.assertRaises(OSError) as caught:
+                    signoff.try_lock(path)
         self.assertNotIsInstance(caught.exception, signoff.NoLocks)
+        held = signoff.try_lock(path)
+        for _ in range(20):
+            self.assertIsNone(signoff.try_lock(path))
+        signoff.unlock(held)
+        self.assertEqual(open_fds(), before)
         fd = signoff.try_lock(path)  # none of these left the file locked
         self.assertIsNotNone(fd)
         signoff.unlock(fd)
@@ -497,6 +509,34 @@ class CliInbox(unittest.TestCase):
         self.assertNotIn("Traceback", err)
         self.assertEqual(self.entry_of(proc)["exit"], 1)
         self.assertFalse(self.rounds.answers(1).exists())
+
+    def test_a_waiter_waits_on_where_flock_cannot_lock(self):
+        # A file system that cannot lock: the inbox writes the rounds without their locks, so they can be answered.
+        rounds = signoff.load_rounds(self.rounds.path)
+        with patch_all("try_lock", side_effect=signoff.NoLocks(errno.ENOTSUP, "no locks")), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertIsNone(signoff._inbox_refused(rounds, self.home))
+        self.assertEqual(err.getvalue(), "")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX FIFOs")
+    def test_a_waiter_sees_a_bad_round_lock_beside_one_another_run_holds(self):
+        # Another run holds one round; the other's lock is a FIFO, so the inbox shows the whole run read only.
+        self.hold(self.home / "inbox.lock")
+        self.looking()
+        for held, fifo in ((1, 2), (2, 1)):
+            with self.subTest(held=held):
+                rounds = Rounds(2)
+                self.addCleanup(rounds.cleanup)
+                lock = rounds.path / ("round-%02d.json.lock" % fifo)
+                os.mkfifo(str(lock))
+                self.hold(rounds.path / ("round-%02d.json.lock" % held))
+                began = time.monotonic()
+                proc = start(rounds, env=self.env)
+                out, err = self.finish(proc)
+                self.assertEqual((proc.returncode, out), (1, ""), err)
+                self.assertLess(time.monotonic() - began, 15)
+                self.assertIn(str(lock), err)
+                signoff.unlock(self.held.pop())
 
     def plain_run(self, home):
         proc = start(self.rounds, env=dict(self.env, SIGNOFF_INBOX_HOME=str(home)))

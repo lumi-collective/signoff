@@ -1,6 +1,7 @@
 """The inbox: its todo.md reader and Markdown tree, its routes and their refusals, the start-link pairs from the
 control socket, one instance per home, round locks, and the answer that wakes a waiting run."""
 import contextlib
+import errno
 import hashlib
 import http.client
 import io
@@ -755,26 +756,57 @@ class InboxPage(InboxTest):
     def test_a_round_lock_that_is_no_regular_file_keeps_the_round_read_only(self):
         # A FIFO or socket there fails flock with the errors of a file system that cannot lock: never a write
         # without the lock, as a run may hold the round through a lock of its own.
-        os.mkfifo(str(self.topic / "round-01.json.lock"))
+        self.register(mode="page")
+        for fifo, other in ((2, 1), (1, 2)):  # round 1's lock is taken first: with the FIFO at 2 it is let go again
+            with self.subTest(fifo=fifo):
+                lock = self.topic / ("round-%02d.json.lock" % fifo)
+                if lock.exists():  # the lock file the last inbox made
+                    os.rename(str(lock), str(self.home / ("made-%d" % fifo)))
+                os.mkfifo(str(lock))
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err):
+                    if self.server:  # the last subtest's, when it failed before its stop
+                        self.stop()
+                    self.start()
+                    start, page = self.open()
+                    data, _ = self.view(page + "run/0/")
+                    self.assertTrue(data["held"])
+                    self.assertTrue(all(r["readonly"] for r in data["rounds"]))
+                    self.assertEqual(self.save(page, ANSWER)[0].status, 409)
+                    self.server._look()
+                    self.server._look()
+                    self.assertTrue(self.view(page + "run/0/")[0]["held"])  # each look tries again, and fails again
+                    # None or all: the other round's lock is not kept.
+                    fd = signoff.try_lock(self.topic / ("round-%02d.json.lock" % other))
+                    self.assertIsNotNone(fd, "the inbox kept round %d's lock" % other)
+                    signoff.unlock(fd)
+                    self.stop()
+                self.assertFalse((self.topic / "round-01.answers.json").exists())
+                lines = [x for x in err.getvalue().splitlines() if lock.name in x]
+                self.assertEqual(len(lines), 1, err.getvalue())  # said once, however many looks
+                self.assertNotIn("without the lock", lines[0])
+                os.rename(str(lock), str(self.home / ("fifo-%d" % fifo)))
+
+    def test_a_file_system_that_cannot_lock_keeps_the_round_writable(self):
+        real = signoff.try_lock
+
+        def no_round_locks(path, create=True):  # inbox.lock locks as on a local disk
+            if path.name.endswith(".json.lock"):
+                raise signoff.NoLocks(errno.ENOTSUP, "no locks")
+            return real(path, create)
         self.register(mode="page")
         err = io.StringIO()
-        with contextlib.redirect_stderr(err):
+        with patch_all("try_lock", no_round_locks), contextlib.redirect_stderr(err):
             self.start()
             start, page = self.open()
             data, _ = self.view(page + "run/0/")
-            self.assertTrue(data["held"])
-            self.assertTrue(all(r["readonly"] for r in data["rounds"]))
-            self.assertEqual(self.save(page, ANSWER)[0].status, 409)
+            self.assertFalse(data["held"])
+            self.assertEqual(self.save(page, ANSWER)[0].status, 200)
             self.server._look()
-            self.server._look()
-            self.assertTrue(self.view(page + "run/0/")[0]["held"])  # each look tries again, and fails again
-        self.assertFalse((self.topic / "round-01.answers.json").exists())
+        self.assertTrue((self.topic / "round-01.answers.json").exists())
         lines = [x for x in err.getvalue().splitlines() if "round-01.json.lock" in x]
-        self.assertEqual(len(lines), 1, err.getvalue())  # said once, however many looks
-        self.assertNotIn("without the lock", lines[0])
-        fd = signoff.try_lock(self.topic / "round-02.json.lock")  # none or all: round 2's lock is not kept
-        self.assertIsNotNone(fd)
-        signoff.unlock(fd)
+        self.assertEqual(len(lines), 1, err.getvalue())
+        self.assertIn("going on without the lock", lines[0])
 
     def test_a_waiting_todo_item_carries_the_time_of_its_file(self):
         # The list shows when each row last changed and sorts on it; a todo item has only its file's time.
