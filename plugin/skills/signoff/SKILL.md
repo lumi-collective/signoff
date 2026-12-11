@@ -75,6 +75,7 @@ How to batch:
 - If you use any other key, read [fields.md](fields.md) first: `boxes`, boards, `marks`, `criteria`, `facts`,
   `attachments`, `lines`, `commands`, `irreversible`, `settled` and `range`.
 - All text is plain: line breaks are kept; HTML and Markdown show as typed.
+- A ticket or issue number never stands alone: give its title or a few words beside it.
 - The full format is in `${CLAUDE_PLUGIN_ROOT}/signoff/schema.json`.
 
 ## 2. Run it in the background

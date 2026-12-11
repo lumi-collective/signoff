@@ -105,6 +105,11 @@ class SkillTest(unittest.TestCase):
                       "add it to the task list or tracker"):
             self.assertIn(words, skill)
 
+    def test_a_ticket_number_never_stands_alone(self):
+        # A bare number means nothing to the user on the page: the round says what it is.
+        skill = " ".join((SKILL / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("A ticket or issue number never stands alone: give its title or a few words beside it.", skill)
+
     def test_each_common_key_is_taught_once(self):
         # One key, one place: a key most rounds use is in SKILL.md, and fields.md does not teach it again.
         skill = (SKILL / "SKILL.md").read_text(encoding="utf-8")
