@@ -60,7 +60,8 @@ you. **To do** holds every project's other open items behind one row per project
 until you click it; picking a project in the sidebar opens its own. The tab title shows how many rows wait on you, as `(3) Inbox`, and keeps that count current.
 When the count changes, the page reloads itself, keeping the open row, the filter, the search and the scroll, as long as that
 loses nothing: nothing typed and unsent in a message box, no sheet, sidebar drawer, Appearance or Focus open, the
-cursor not in a field. Otherwise a bar at the top of the list says how many are new, with a Reload button.
+cursor not in a field. A hidden page (a closed app window, a background tab) waits and reloads when you show it again.
+Otherwise a bar at the top of the list says how many are new, with a Reload button.
 Each row in Waiting on you says how long ago it last changed (a round: when its run started; a session: when it
 began to wait; a todo item: when its file last changed), the exact time on hover. A round asked 2 days ago or
 more (its round file's time, as its page shows it) also says **Open 2+ days**. Its open row says how long, and

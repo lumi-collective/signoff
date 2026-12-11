@@ -3715,6 +3715,115 @@ def row_button(browser, name):
     browser.click(".ib-rowact[data-e2e=rowact]")
 
 
+def run_hidden(work):
+    """A list page that is hidden (a closed or covered app window) does not reload itself when the count changes: the
+    bar says so, and the poll goes on. It reloads once it is shown again, by the same rules as before (nothing lost,
+    not within 15 seconds of its load), and never for a lost inbox. The page is hidden by overriding what it reads,
+    `document.hidden` and `visibilityState`, and shown again by a visibilitychange sent by hand."""
+    work = work / "hd"  # short: the inbox's socket path under it must stay within 100 bytes
+    work.mkdir()
+    sg = _signoff()
+    home, root = work / "home", work / "project"
+    (root / ".git").mkdir(parents=True)
+    todo = root / "TODO.md"
+    item = "- [ ] (waiting on you: pick %d) Check the thing %d\n"
+    todo.write_text(item % (1, 1), encoding="utf-8")
+    pid = sg.project_id(root.resolve())
+    (home / "projects").mkdir(parents=True, mode=0o700)
+    (home / "projects" / (pid + ".json")).write_text(json.dumps(
+        {"schema": 1, "id": pid, "root": str(root.resolve()), "name": "hidden-project"}), encoding="utf-8")
+    env = dict(os.environ, SIGNOFF_INBOX_HOME=str(home))
+    script = [sys.executable, "-I", "-B", str(ROOT / "plugin" / "signoff" / "signoff.py")]
+    inbox_err = []
+    inbox = spawn(script + ["inbox", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                  universal_newlines=True, encoding="utf-8", errors="replace")
+    threading.Thread(target=pump, args=(inbox.stderr, inbox_err), daemon=True).start()
+    start = wait_for("a start link from the inbox", lambda: inbox_link(inbox, inbox_err, script, env, home))
+    browser = Browser(str(work / "profile"))
+
+    def prepare(hidden, now):
+        """Mark the page, watch its polls, and set what it reads: hidden or not, and the time since its load."""
+        browser.js("window.notReloaded = true; window.failPolls = false; if (!window.lastPoll) { window.lastPoll = 1;"
+                   " var f = window.fetch; window.fetch = function (u) { if (String(u) === 'state') {"
+                   " window.lastPoll = Date.now(); if (window.failPolls) return Promise.reject(new TypeError('x')); }"
+                   " return f.apply(this, arguments); }; }")
+        set_hidden(hidden)
+        browser.js("performance.now = function () { return %d; }" % now)
+
+    def set_hidden(hidden):
+        browser.js("(function (h) { Object.defineProperty(document, 'hidden', {configurable: true, get: function () {"
+                   " return h; }}); Object.defineProperty(document, 'visibilityState', {configurable: true,"
+                   " get: function () { return h ? 'hidden' : 'visible'; }}); })(%s)" % json.dumps(hidden))
+
+    def shown_again():
+        """Right after a poll, so the next one is 5 seconds away and only the event can reload the page now."""
+        seen = browser.js("window.lastPoll")
+        wait_for("a poll", lambda: browser.js("window.lastPoll") != seen)
+        set_hidden(False)
+        browser.js("document.dispatchEvent(new Event('visibilitychange'))")
+
+    def reloaded(within):
+        try:
+            return wait_for("the page to reload itself", lambda: browser.js(
+                "window.notReloaded !== true && !!document.querySelector('#panels section.ib')"), timeout=within)
+        except E2EError:
+            return False
+
+    def bar():
+        return browser.js("!document.querySelector('#panels .ib-fresh').hidden")
+
+    def count_to(n):
+        todo.write_text("".join(item % (i, i) for i in range(1, n + 1)), encoding="utf-8")
+        wait_for("the tab title to count %d" % n, lambda: browser.js("document.title") == "(%d) Inbox" % n)
+    try:
+        browser.call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
+        browser.call("Page.enable")
+        browser.call("Page.navigate", url=start)
+        wait_for("the list", lambda: browser.js("document.title") == "(1) Inbox")
+        # Hidden, long after its load: the count changes, the bar shows, the page stays through several polls.
+        prepare(True, 20000)
+        shown_again()  # the count is the rows': nothing to show
+        check(not reloaded(2.5), "a page shown with nothing changed must not reload")
+        set_hidden(True)
+        count_to(2)
+        wait_for("the bar or a reload", lambda: bar() or browser.js("window.notReloaded !== true"))
+        time.sleep(11)
+        browser.js("document.dispatchEvent(new Event('visibilitychange'))")  # still hidden: a page going away
+        check(not reloaded(1) and bar(), "a hidden page must not reload itself")
+        # Shown again: it reloads at once.
+        shown_again()
+        check(reloaded(2.5) and browser.js("document.title") == "(2) Inbox", "a page shown again should reload at once")
+        # A lost inbox: the bar says so, and showing the page again would bring the same closed token.
+        prepare(True, 20000)
+        count_to(3)
+        wait_for("the bar", bar)
+        browser.js("window.failPolls = true")
+        wait_for("the lost bar", lambda: browser.js("document.querySelector('.bar-state').hidden"))
+        shown_again()
+        check(not reloaded(2.5), "a page that lost the inbox must not reload when shown")
+        # Back: within 15 seconds of its load, shown again does not reload; nor does a field in use. Then it does.
+        set_hidden(True)  # a visible page would reload at the first poll that finds the inbox again
+        browser.js("window.failPolls = false; performance.now = function () { return 1000; }")
+        wait_for("the inbox found again", lambda: bar() and not browser.js("document.querySelector('.bar-state').hidden"))
+        shown_again()
+        check(not reloaded(2.5) and bar(), "a page shown within 15 seconds of its load must not reload")
+        set_hidden(True)
+        browser.js("performance.now = function () { return 20000; }; document.querySelector('.ib-search input').focus()")
+        shown_again()
+        check(not reloaded(2.5) and bar(), "a page shown with a field in use must not reload")
+        set_hidden(True)
+        browser.js("document.activeElement.blur()")
+        shown_again()
+        check(reloaded(2.5) and browser.js("document.title") == "(3) Inbox",
+              "with nothing lost, a page shown again should reload")
+    except E2EError:
+        sys.stderr.write("--- inbox stderr ---\n" + "".join(inbox_err))
+        raise
+    finally:
+        kill(browser.proc)
+        end_inbox(inbox, script, env, home)
+
+
 def run_parked(work):
     """Park and Back from the inbox list, and a project's past decisions from its sidebar row. A waiting round parked
     leaves Waiting on you for Parked under Answered, closed behind its heading, which counts it and the one an agent
@@ -4502,6 +4611,7 @@ def run():
         run_inbox(work)
         run_inbox_search(work)
         run_live(work)
+        run_hidden(work)
         run_parked(work)
         run_parked_typed(work)
         run_focus_link(work)

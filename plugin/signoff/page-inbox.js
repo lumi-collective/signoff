@@ -107,8 +107,9 @@
           function (i) { return i.value.trim() !== ''; });
       });
     }
+    // A hidden page (a closed or covered window, a background tab) is not looked at: the bar tells, and it reloads when shown.
     function calm() {
-      return !(has('sheet') || has('side-open') || has('focusing') || picker.open || byId('help').open
+      return !(document.hidden || has('sheet') || has('side-open') || has('focusing') || picker.open || byId('help').open
         || String(window.getSelection()) !== '' || typing(document.activeElement) || typed());
     }
     var fresh = el('p', 'ib-fresh'), freshText = el('span'), freshGo = el('button', 'primary', L.reload);
@@ -181,6 +182,11 @@
         });
       }, function () { lose(false); });
     }, 5000);
+    // Shown again (calm() is false while hidden) with a count the rows do not show: a poll's reload, by its rules. Not for a lost
+    // inbox, whose bar has no Reload (the same closed token would come back).
+    document.addEventListener('visibilitychange', function () {
+      if (!lost && !fresh.hidden && calm() && performance.now() > AGAIN) reloadNow();
+    });
 
     // Moving the open item, and the narrow layouts: the drawer and the sheet keep the rest inert while open.
     // A closed group's rows (a project's To do, or Answered) are out of j and k and out of Focus too: both walk only

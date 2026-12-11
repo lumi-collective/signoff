@@ -476,7 +476,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   the page change only on a reload, which the page makes itself: the 5-second `state` poll keeps the tab title's
   count and, when it differs from the rows, the page reloads its own URL (never the single-use start link) if that
   loses nothing: no typed text in any row's view, no sheet, drawer, picker, help or Focus, no selected text, the
-  focus not in a field, and not within 15 seconds of this page's own load. A failed poll hides the bar's state and
+  focus not in a field, the page not hidden (a closed or covered app window, a background tab: the poll goes on, the
+  bar shows, and the page reloads when shown again, by the same rules, never for a lost inbox), and not within 15
+  seconds of this page's own load. A failed poll hides the bar's state and
   says in the bar at the top that the inbox is lost (no Reload); a 404 ends the poll, a refused connection keeps it,
   and its first success puts the bar back. The open row, the filter, the search and
   both scrolls come back from `sessionStorage`, once (no test pins these two). A round's `context` is one line, cut
