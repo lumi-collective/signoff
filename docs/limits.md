@@ -25,6 +25,8 @@
   are more. The rows past them, waiting ones too, are not shown or counted.
 - The inbox keeps one file open for each open round, so at start it raises its own open-file limit to 4096 where
   the system allows. Rounds past that limit are left off the list and the count.
+- An inbox that cannot start leaves no `inbox.lock` when its page is broken or its port is taken. One that fails
+  later (its control socket, the bind, or `inbox.json`) leaves `inbox.lock` in the home, and Signoff deletes nothing.
 
 Plan review (how it works, and every case that gets Claude Code's own dialog: [Plan review](running.md#plan-review)):
 

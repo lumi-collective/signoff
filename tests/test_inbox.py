@@ -2315,6 +2315,17 @@ class InboxLife(InboxTest):
         with self.assertRaises(signoff.DecisionsError):
             signoff.InboxServer(self.home)
 
+    def test_a_page_it_cannot_put_together_leaves_no_lock_or_socket(self):
+        # inbox.lock turns every run and hook to the inbox's ways for good: an inbox that cannot start makes none.
+        fresh = self.home.parent / "fresh"
+        for home in (self.home, fresh):
+            with self.subTest(home.name), patch_all("page_source", side_effect=OSError("page-rounds.js is gone")):
+                with self.assertRaises(OSError):
+                    signoff.InboxServer(home)
+            self.assertFalse((home / "inbox.lock").exists())
+            self.assertFalse((home / "inbox.sock").exists())
+        self.assertFalse(fresh.exists())
+
     def test_a_home_that_is_a_link_is_refused(self):
         real, linked = self.home.parent / "real", self.home.parent / "linked"
         real.mkdir(mode=0o755)
@@ -4145,6 +4156,18 @@ class InboxCli(unittest.TestCase):
         self.assertEqual((opened.returncode, opened.stdout), (1, ""), opened.stderr)
         self.assertIn("SIGNOFF_PORT", opened.stderr)
         self.assertFalse((self.home / "logs").exists())  # no inbox was started
+
+    def test_serve_with_a_page_part_gone_says_so_and_turns_nothing_on(self):
+        copy = Path(self._tmp.name) / "copy"
+        shutil.copytree(str(ROOT / "plugin"), str(copy / "plugin"))
+        (copy / "plugin" / "signoff" / "page-rounds.js").rename(copy / "page-rounds.js.away")
+        served = subprocess.run([sys.executable, "-I", "-B", str(copy / "plugin" / "signoff" / "signoff.py"), "inbox",
+                                 "serve"], capture_output=True, universal_newlines=True, encoding="utf-8",
+                                env=self.env, timeout=30)
+        self.assertEqual((served.returncode, served.stdout), (1, ""), served.stderr)
+        self.assertIn("page-rounds.js", served.stderr)
+        self.assertEqual(len(served.stderr.strip().splitlines()), 1, served.stderr)
+        self.assertFalse(self.home.exists())  # no inbox.lock or inbox.sock: runs and hooks go on as with no inbox
 
     def test_open_on_a_taken_port_says_so_at_once(self):
         # The inbox it starts ends at once; open sees that, rather than waiting out its 15 s for an answer.

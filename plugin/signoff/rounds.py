@@ -1685,7 +1685,7 @@ class _Server(http.server.ThreadingHTTPServer):
 
     def _listen(self, port=0):
         """Bind 127.0.0.1 on port (0: a random one, the default)."""
-        self.page = page_source()
+        self.page = getattr(self, "page", None) or page_source()  # the inbox puts it together before its lock
         self.token = secrets.token_urlsafe(32)
         self.board_token = getattr(self, "board_token", None) or secrets.token_urlsafe(32)
         self.start_token = secrets.token_urlsafe(32)

@@ -20,7 +20,7 @@ from common import (BAD_ENV_PORT, CONTROL_CHARS, DEFAULT_FOLDER, DENSITIES, EXIT
 from history import _History
 from rounds import (DecisionsError, HISTORY_ROUTE, MAX_CONTEXT, MAX_ROUND_BODY, RUNS_MAX_AGE, Round, _Rounds, _Server,
                     _closes, _fence, _indent, _inline, _inside, _leading_tabs, _marker, _open_browser, _who,
-                    answers_path_for, markdown_blocks, ssh_without_browser)
+                    answers_path_for, markdown_blocks, page_source, ssh_without_browser)
 
 
 # The agent's open item: "- [ ] text"; an item waiting on the user starts "- [ ] (waiting on you: <what>) text".
@@ -513,6 +513,8 @@ class InboxServer(_Server):
         home = Path(home)
         if not home.is_absolute():
             raise DecisionsError("the Signoff home %s is not an absolute path" % home)
+        # Before the home and inbox.lock are made: a page that cannot be put together must not turn the inbox on.
+        self.page = page_source()
         home.mkdir(parents=True, mode=0o700, exist_ok=True)
         st = os.lstat(str(home))
         if stat.S_ISLNK(st.st_mode) or st.st_uid != os.getuid():  # the inbox runs on POSIX only
