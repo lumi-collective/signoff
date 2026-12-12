@@ -223,9 +223,11 @@ the app can find it. Other ways to build it, and the details: [docs/inbox.md](do
   message it has not handed over runs `signoff inbox requests`, whose lines it sends as one prompt from the plugin
   (also with the `hint` off). For a plan review (off by default) the mod starts `signoff plan` with the plan on its stdin, never in
   an argument; that command writes the plan as `plan-NN.md` and its round into a topic folder of your decisions
-  folder, and waits on that round until you answer. When no inbox runs then, the mod first runs `signoff inbox open
-  --no-open` once, which starts the inbox, and reads only its exit code. No other background process stays in a
-  session (see [docs/security.md](docs/security.md)). The inbox and the macOS app are extra processes only when you
+  folder, and waits on that round until you answer. If no inbox runs then, the mod first runs `signoff inbox open
+  --no-open` once, which starts the inbox, and reads only its exit code. It does that only when the session is in a
+  project: a folder with a `.git` or `.signoff` folder in it or above it, the home folder aside. The session's
+  folder and the decisions folder setting must also hold no control or invisible format character. No other
+  background process stays in a session (see [docs/security.md](docs/security.md)). The inbox and the macOS app are extra processes only when you
   start them, or the plan review starts the inbox.
 - **Leaves your machine:** nothing from Signoff. The server listens on `127.0.0.1` only, the page loads nothing
   from outside, and there is no telemetry and no update check. A board's own script could still send data out over

@@ -45,9 +45,11 @@ paragraph separator or lone surrogate character. A later session start with no o
 hands it over, when it is no older than 14 days and among the newest ten. Whoever can write the home's `requests/` folder can put such a line before the agent. That folder is
 the user's own, in the 0700 home, as before.
 
-A plan review needs the `plan` setting at `inbox`. When no inbox lives, the tool hook first runs `signoff inbox
-open --no-open`, of which it reads only the exit code (see the inbox below). It is off by default, and while it is off
-these hooks are not registered at all. With it on, the mod has three hooks more:
+A plan review needs the `plan` setting at `inbox`. If no inbox lives, the tool hook first runs `signoff inbox open
+--no-open`, of which it reads only the exit code (see the inbox below). It does that only when the session is in a
+project (a `.git` or `.signoff` folder in it or above it, the home folder aside), and when neither the session's
+folder nor the decisions folder setting holds a control or invisible format character. Plan review is off by
+default, and while it is off these hooks are not registered at all. With it on, the mod has three hooks more:
 - a tool hook on `ExitPlanMode`,
 - a permission hook (Claude Code's `PermissionRequest`), which answers only the request described below,
 - a prompt hook (`UserPromptSubmit`), which reads only the prompt's permission mode, to end a kept approval and
@@ -109,8 +111,8 @@ then `signoff inbox open`, and reads only their exit codes. The old inbox's open
 never stops an inbox of the same or a newer version.
 
 The inbox, when you start it, is one more Python process that runs until you stop it. With plan review on, the
-mod starts it too when a plan comes and no inbox runs (`signoff inbox open --no-open`, of which it reads only the
-exit code; [Plan review](running.md#plan-review)). It touches `inbox.lock` every
+mod starts it too when a plan comes, no inbox runs and the session is in a project (`signoff inbox open
+--no-open`, of which it reads only the exit code; the conditions are in [Plan review](running.md#plan-review)). It touches `inbox.lock` every
 two seconds, the mod's sign that it lives. The optional macOS app ([described here](inbox.md#the-macos-app)) is one more process while it runs. It runs
 the plugin's `signoff` fixed when it was built, or, built with `SIGNOFF_LAUNCHER=link`, what the home's `launcher`
 link points to: only an absolute link to a regular, executable file owned by you or root, in a home that is a

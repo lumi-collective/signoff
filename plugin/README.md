@@ -102,9 +102,12 @@ stream. It keeps which messages it handed over in Claude Code's session state, s
 twice.
 
 Plan review is off by default. To turn it on, set the Plan review setting in /config to inbox. With it on, the mod
-also takes a plan over when Claude leaves plan mode in the main conversation. When no inbox runs then, it first runs
-the signoff command's inbox open once, without a browser, which starts the inbox; it reads only that command's exit
-code, and a notice says the inbox was started, or that it did not start and Claude Code asks. It refuses that
+also takes a plan over when Claude leaves plan mode in the main conversation. If no inbox runs then, it first runs
+the signoff command's inbox open once, without a browser, which starts the inbox. It does that only when the
+session is in a project: a folder with a .git or .signoff folder in it or above it, the home folder aside. The
+session's folder and the decisions folder setting must also hold no control or invisible format character. The mod
+reads only that command's exit code, and a notice says the inbox was started, or that it did not start and Claude
+Code asks. It refuses that
 call with a fixed text and starts the signoff command's plan, with the plan on that command's standard input. That
 command writes the plan and a Plan review round into your decisions folder and waits until you answer in the inbox.
 After a reload of the mod, the mod starts it again on that round, or on a new one when the round was not written yet.
