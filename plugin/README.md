@@ -104,16 +104,16 @@ twice.
 Plan review is off by default. To turn it on, set the Plan review setting in /config to inbox. With it on, the mod
 also takes a plan over when Claude leaves plan mode in the main conversation. If no inbox runs then, it first runs
 the signoff command's inbox open once, without a browser, which starts the inbox. It does that only when the
-session is in a project: a folder with a .git or .signoff folder in it or above it, the home folder aside. The
-session's folder and the decisions folder setting must also hold no control or invisible format character. The mod
-reads only that command's exit code, and a notice says the inbox was started, or that it did not start and Claude
+session is in a project: a folder with a .git (a folder or a file) or a .signoff folder in it or above it, the home
+folder aside. The session's folder and the decisions folder setting must also hold no control or invisible format
+character. The mod reads only that command's exit code, and a notice says the inbox was started, or that it did not start and Claude
 Code asks. It refuses that
 call with a fixed text and starts the signoff command's plan, with the plan on that command's standard input. That
 command writes the plan and a Plan review round into your decisions folder and waits until you answer in the inbox.
 After a reload of the mod, the mod starts it again on that round, or on a new one when the round was not written yet.
 An answer from before the review began, by its round's number or its time, is not taken. For the number, when a
-review begins, the mod looks from the session's folder up for the project's .git or .signoff folder and lists the
-review's topic folder there. Of your answers file the mod reads only whether it is done, when it was saved, whether
+review begins, the mod looks from the session's folder up for the project's .git (a folder or a file) or .signoff
+folder and lists the review's topic folder there. Of your answers file the mod reads only whether it is done, when it was saved, whether
 you approved and whether you wrote a comment, line notes or text under Anything else, never their text. For an
 approval it also checks that the round's plan file holds the plan it kept. It sends the session one message from the
 plugin, with fixed text and that file's path, and none of your words. The agent reads your notes from the file. After an approval

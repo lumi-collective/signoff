@@ -124,8 +124,8 @@ If Claude Code's own dialog rejects it, or it is interrupted, it is used up. A r
 the agent, and to you in a note (after a plugin update: `/signoff:open`, then Restart the inbox). Plans then get Claude Code's own dialog until the mod loads again or the inbox restarts. Claude
 Code's own dialog is also what you get in these cases:
 - no inbox runs and the mod could not start one,
-- the folder is no project (the hooks noted none for it, and it has no `.git` or `.signoff` folder in it or
-  above it, the home folder aside); the mod then starts no inbox either,
+- the folder is no project (the hooks noted none for it, and it has no `.git` (a folder or a file) or `.signoff`
+  folder in it or above it, the home folder aside); the mod then starts no inbox either,
 - the plan is a subagent's, or is over 256 KiB,
 - the session runs with `claude -p`, or on Windows,
 - the session's folder or the decisions folder setting holds an invisible format or control character (a
@@ -205,6 +205,7 @@ empty otherwise, so the hook at each tool call can stop before Python. While no 
 clear or fork notes it. The other hooks stop before Python. So when you open the inbox, a session's row can be
 out of date (a wait that began or ended meanwhile) until that session's next prompt, tool call or turn end. A session
 that ended meanwhile is never marked ended. It drops out because its process is gone. A session outside a
-project (no `.git` or `.signoff` folder in its folder or above it, the home folder aside) is not noted. No prompt, reply, message, tool input or output,
+project (no `.git` (a folder or a file) or `.signoff` folder in its folder or above it, the home folder aside) is
+not noted. No prompt, reply, message, tool input or output,
 transcript path or token is written. The files are readable by you only. `signoff inbox home` prints the home's path (exit 1 when it would
 not be an absolute path, for example with a relative `LOCALAPPDATA`).

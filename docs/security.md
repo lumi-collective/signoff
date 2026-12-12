@@ -47,9 +47,9 @@ the user's own, in the 0700 home, as before.
 
 A plan review needs the `plan` setting at `inbox`. If no inbox lives, the tool hook first runs `signoff inbox open
 --no-open`, of which it reads only the exit code (see the inbox below). It does that only when the session is in a
-project (a `.git` or `.signoff` folder in it or above it, the home folder aside), and when neither the session's
-folder nor the decisions folder setting holds a control or invisible format character. Plan review is off by
-default, and while it is off these hooks are not registered at all. With it on, the mod has three hooks more:
+project (a `.git` (a folder or a file) or a `.signoff` folder in it or above it, the home folder aside), and when
+neither the session's folder nor the decisions folder setting holds a control or invisible format character. Plan
+review is off by default, and while it is off these hooks are not registered at all. With it on, the mod has three hooks more:
 - a tool hook on `ExitPlanMode`,
 - a permission hook (Claude Code's `PermissionRequest`), which answers only the request described below,
 - a prompt hook (`UserPromptSubmit`), which reads only the prompt's permission mode, to end a kept approval and
@@ -61,7 +61,7 @@ stdin and never in an argument. That process waits until you answer. At a reload
 with `--resume` in the root the review began in. If what it finds is an answer older than the review, the mod takes
 no answer from it and starts a new round. Older is judged by the round's number, the file's time or its `saved`.
 For the round's number, the mod lists the topic folder when the review begins. It finds the folder as the command
-does: from the session's root up to the nearest folder with a `.git` or a `.signoff` folder. `/clear`, `/resume`,
+does: from the session's root up to the nearest folder with a `.git` (a folder or a file) or a `.signoff` folder. `/clear`, `/resume`,
 a prompt you send outside plan mode, turning the Plan review setting off, or an approval in Claude Code's own dialog stops the process. It ends when you
 quit or restart Claude Code. A root or folder setting with a control, format or separator character gets no plan
 review.
