@@ -145,7 +145,7 @@
       card.querySelectorAll('.att-lines').forEach(function (v) {  // one Tab stop each: an enabled number, else the table
         var s = v.querySelector('[tabindex="0"]:not(:disabled)') || v.querySelector('[data-line]:not(:disabled)');
         v.querySelectorAll('[tabindex="0"]').forEach(function (b) { b.tabIndex = -1; });
-        if (s) s.tabIndex = 0;
+        if (s) s.tabIndex = 0, v.parentNode.dataset.stop = s.dataset.line;
         v.tabIndex = s ? -1 : 0;
       });
     }
@@ -192,7 +192,7 @@
       var box = el('details', 'attach'), sum = el('summary', '', att.caption || att.src);
       var lines = atts[ai], n = lines.length;
       var meta = [att.caption ? att.src : '', n ? (n === 1 ? L.line : fmt(L.lines, {n: n})) : ''];
-      var diff = /\.(diff|patch)$/i.test(att.src), md = Array.isArray(att.blocks), ak = item.id + ' ' + ai, stop = 1, seek;
+      var diff = /\.(diff|patch)$/i.test(att.src), md = Array.isArray(att.blocks), ak = item.id + ' ' + ai;
       function view(e) {
         e.tabIndex = e.getAttribute('tabindex') || 0;  // it scrolls: the keyboard reaches it, or its numbers (pin)
         e.setAttribute('aria-label', fmt(L.attachText, {r: att.caption || att.src}));
@@ -209,8 +209,8 @@
           b.dataset.line = at;
           b.setAttribute('aria-label', fmt(L.lnNote, {n: at, f: att.src}));
           b.disabled = notes.length >= MAX_LINE_NOTES && !find(ai, at);
-          // The box's Tab stop: the first enabled number from `stop` on; the table keeps it until one is drawn.
-          if ((seek = !i || seek) && at >= stop && !b.disabled) seek = 0, b.tabIndex = 0, t.tabIndex = -1;
+          // The Tab stop: the first enabled number from the kept line (box.dataset.stop); else the table's.
+          if (at >= (+box.dataset.stop || 1) && !b.disabled && t.getAttribute('tabindex') != -1) b.tabIndex = 0, t.tabIndex = -1;
           else b.tabIndex = -1;
         }
         tr.firstChild.append(b);
@@ -293,7 +293,9 @@
         });
         box.addEventListener('focusin', function (e) {  // a line, not an element: rows are dropped
           var b = e.target, t = b.closest('.att-lines');
-          if (b.dataset.line) (t.querySelector('[data-line][tabindex="0"]') || b).tabIndex = -1, b.tabIndex = 0, t.tabIndex = -1, stop = +b.dataset.line, seek = 0;
+          if (!b.dataset.line) return;
+          t.querySelectorAll('[data-line][tabindex="0"]').forEach(function (x) { x.tabIndex = -1; });
+          b.tabIndex = 0, t.tabIndex = -1, box.dataset.stop = b.dataset.line;
         });
         box.addEventListener('keydown', function (e) {
           var b = e.target, n = !(e.ctrlKey || e.metaKey || e.altKey) && {ArrowUp: -1, ArrowDown: 1, PageUp: -15, PageDown: 15, Home: -1e9, End: 1e9}[e.key];
@@ -543,8 +545,8 @@
                 closed[ri] = true;  // final on the server: stop taking edits that could no longer be saved
                 Array.prototype.forEach.call(byId('panel-' + ri).querySelectorAll('input, textarea, .mark-tools button, .mark-row button, .n button, .lfull, .att-lines'), function (i) {
                   i.disabled = true;
-                  if (!i.type) i.tabIndex = 0;  // a box has nothing to press now
                   if (i.tagName === 'P') i.hidden = true;  // the line-notes hint
+                  else if (!i.type) i.tabIndex = 0;  // a box has nothing to press now
                 });
               }
               return true;
