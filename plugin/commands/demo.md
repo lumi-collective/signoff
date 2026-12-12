@@ -13,4 +13,5 @@ and write no round yourself:
 4. Tell the user in two lines that this is a demo and nothing in it is real. Tell them that the folder can be
    removed with `rm -r <the folder>` when they are done. Give the exact command with the real path, and do not run
    it. If stderr says the inbox is open, say instead that the round waits in the Signoff inbox, under the folder's
-   name, outside any project.
+   name, outside any project. After Done, read the answers and tell the user in two lines what they chose. Write
+   nothing else: no decision log, no outcome file, nothing in the project, nothing in memory.

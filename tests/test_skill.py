@@ -250,9 +250,15 @@ class DemoCommand(unittest.TestCase):
         self.assertIn("Synthetic data only", decisions["notice"])
 
     def test_the_command_copies_that_folder_and_stays_typed_only(self):
-        text = (ROOT / "plugin" / "commands" / "demo.md").read_text(encoding="utf-8")
+        text = " ".join((ROOT / "plugin" / "commands" / "demo.md").read_text(encoding="utf-8").split())
         self.assertIn("${CLAUDE_PLUGIN_ROOT}/demo", text)
         self.assertIn("disable-model-invocation: true", text)
+        # The contents, not the folder itself, and no round written by the model.
+        self.assertIn('cp -R "${CLAUDE_PLUGIN_ROOT}/demo/."', text)
+        self.assertIn("write no round yourself", text)
+        # After Done it reads the answers and writes nothing.
+        self.assertIn("read the answers", text)
+        self.assertIn("Write nothing else", text)
 
 
 if __name__ == "__main__":
