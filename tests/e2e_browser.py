@@ -2283,11 +2283,17 @@ def run_line_stops(work):
         seen = []
         for _ in range(3):
             press(browser, "PageDown", "PageDown", 34)
+            scroll = "document.activeElement.closest('.att-lines').scrollTop"
+            for _ in range(20):  # the box's own scroll is animated: read once it has settled
+                before = browser.js(scroll)
+                time.sleep(0.15)
+                if browser.js(scroll) == before:
+                    break
             seen.append(browser.js("(function (b) { var r = b.getBoundingClientRect(), t = b.closest('.att-lines').getBoundingClientRect(); "
                                    "return [b.dataset.line, r.top >= t.top && r.bottom <= t.bottom]; })(document.activeElement)"))
         check(seen == [["20", True], ["35", True], ["50", True]], "Page Down should land on a number in the box's view: %r" % seen)
-        # The page's own scroll must not follow (a key sent through DevTools does not scroll the page, so ask the event):
-        # a box key is handled, so its default is prevented; a modifier makes it the browser's.
+        # The same, asked of the event: a key sent through DevTools scrolls the box (animated, hence the wait above)
+        # but not the page. A box key is handled, so its default is prevented; a modifier makes it the browser's.
         taken = browser.js("""(function () {
           var b = document.activeElement;
           return ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].map(function (k) {
