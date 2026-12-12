@@ -49,6 +49,8 @@ type World = {
   listFailures: number
   /** A path in existsFails refuses one $.fs.exists, then leaves the set: a race the next look does not meet. */
   existsFails: Set<string>
+  /** Run by `inbox open` once it has written its lock: a test arms a failure for the look after the start. */
+  onOpen: (() => void) | undefined
   openExit: number
   /** What `signoff inbox rows <cwd>` prints and exits with. */
   rowsOut: { stdout: string; exitCode: number; isStdoutTruncated?: boolean }
@@ -174,6 +176,7 @@ function world(
     looked: [],
     listFailures: 0,
     existsFails: new Set(),
+    onOpen: undefined,
     openExit: 0,
     rowsOut: { stdout: `${JSON.stringify(ROWS)}\n`, exitCode: 0 },
     requestsOut: undefined,
@@ -302,6 +305,7 @@ function world(
       // The inbox it opens: a new one writes its own inbox.json, of this plugin's version.
       if (w.openExit === 0 && (w.opensNew ?? stopped)) serving(w, { version: '0.6.2' })
       if (w.openStarts) w.files[`${home}/inbox.lock`] = { text: '', mtimeMs: now } // an exit 1 too: only the code counts
+      w.onOpen?.()
       stopped = false
       return { value: ok('', `signoff: no browser opened; open ${LINK} yourself (it works once)\n`, w.openExit) }
     }
@@ -4723,6 +4727,19 @@ test('a live inbox whose project rule throws once at the call: Claude Code\'s ow
   expect(await exitPlan($)).toEqual(w.nativeAnswer)
   await after(1000)
   expect([w.existsFails.size, opens(w), w.toasts, w.spawns, w.plan, w.native]).toEqual([0, [], [], [], null, [PLAN]])
+})
+
+// The start's own project check passes; the look after the start throws once (armed by the start, so the check
+// before it meets no failure): the start did not bring a review, and the toast says so.
+test('a start that worked, then a project rule that throws once in the look after it: Claude Code\'s own path and the did-not-start toast', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on, { lock: false })
+  unnoted(w)
+  w.openStarts = true
+  w.onOpen = () => void w.existsFails.add(`${ROOT}/src/.git`)
+  await start($)
+  expect(await exitPlan($)).toEqual(w.nativeAnswer)
+  await after(1000)
+  expect([w.existsFails.size, opens(w), w.toasts, w.spawns, w.plan, w.native]).toEqual([0, [START], [NOT_STARTED_TOAST], [], null, [PLAN]])
 })
 
 test('a review kept from an earlier load is started again at the load by the project rule', { options: { plan: 'inbox' } }, async ($, on) => {

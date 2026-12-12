@@ -567,7 +567,8 @@ async function reviewRoot($: Engine, signal?: AbortSignal): Promise<string | nul
 
 // No inbox lives at a plan's call: `signoff inbox open --no-open` starts one (measured cold at 0.2 s, its lock fresh
 // at its exit). Only its exit code is read: its stderr holds a start link. 5 s at most, inside the 10 s hook budget
-// of older Claude Code. The session root once it lives, else undefined.
+// of older Claude Code. The session root once it lives; null when it lives but the session is in no project, or that
+// look failed; else undefined.
 async function startInbox($: Engine, signal: AbortSignal): Promise<string | null | undefined> {
   try {
     const ran = await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'open', '--no-open'], { timeoutMs: 5_000 })
