@@ -4643,7 +4643,21 @@ test('no live inbox with a review child of this load: it is started, and the cal
   deadLock(w)
   expect(await exitPlan($, { plan: OTHER_PLAN })).toEqual({ deny: OPEN })
   await after(1000)
-  expect([opens(w), w.toasts, w.spawns.length, w.plan, w.native]).toEqual([[START], [STARTED_TOAST], 1, held('review'), []])
+  // The plan that waits is the older one: the toast says only that the inbox was started.
+  expect([opens(w), w.toasts, w.spawns.length, w.plan, w.native]).toEqual([[START], [STARTED_ANSWER_TOAST], 1, held('review'), []])
+})
+
+test('no live inbox with a review kept with another text: it is started, and the call gets the open review deny with the short toast', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on, { lock: false })
+  w.openStarts = true
+  w.plan = held('review')
+  await start($)
+  await after(1000)
+  expect(await exitPlan($, { plan: OTHER_PLAN })).toEqual({ deny: OPEN })
+  await after(1000)
+  expect(opens(w)).toEqual([START])
+  expect(w.spawns.map(s => [s.argv, s.input])).toEqual([[planArgv('--resume'), PLAN]])
+  expect([w.toasts, w.plan, w.native]).toEqual([[STARTED_ANSWER_TOAST], held('review'), []])
 })
 
 test('no live inbox with a review kept from an earlier load: it is started, and the review is started again', { options: { plan: 'inbox' } }, async ($, on) => {
@@ -4747,6 +4761,18 @@ test('a start when a revise answer waits: the deny for it, and a toast that says
   expect(await exitPlan($)).toEqual({ deny: REVISE_DENY })
   expect([opens(w), w.toasts]).toEqual([[START], [...toasts, STARTED_ANSWER_TOAST]])
   expect(STARTED_ANSWER_TOAST).not.toContain('waits')
+})
+
+test('a start when an answer of another source waits: the deny for it, and a toast that says only that the inbox was started', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on)
+  w.drop = STOP
+  w.openStarts = true
+  await reviewing($, w, after)
+  await answerPlan(w, after, answered('approve', 'elsewhere'))
+  const toasts = [...w.toasts]
+  deadLock(w)
+  expect(await exitPlan($)).toEqual({ deny: ANSWERED_DENY })
+  expect([opens(w), w.toasts]).toEqual([[START], [...toasts, STARTED_ANSWER_TOAST]])
 })
 
 // The interrupt lands while the call asks `inbox home` (findHome), after the first check of the signal.

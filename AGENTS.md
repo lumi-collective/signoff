@@ -299,8 +299,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   (`look.lapses`) before it, it first runs `signoff inbox open --no-open` once, with a 5 s limit, and reads only
   its exit code (its stderr holds a start link); a kept review and a running child get it too. With a live inbox
   after it the call goes on as above, and a deny comes with a fixed toast that the inbox was started (that the plan
-  waits there, except for a waiting answer's deny); else `next(e)` and a fixed toast that names `signoff inbox
-  open`. A lapse or an interrupt seen after the start gives `next(e)`, with no state, child or toast.
+  waits there only with the plain deny, a new review or a kept one of the same text); else `next(e)` and a fixed
+  toast that names `signoff inbox open`. A lapse or an interrupt seen after the start gives `next(e)`, with no
+  state, child or toast.
   On exit 0 its stdout must be one line, an absolute path ending `/<topic>/round-NN.answers.json` with no control,
   format or separator character, at most 4096 characters; stderr is never kept. Of that file (at most 4 MiB, what
   `$.fs.read` takes) it uses only `done`, `saved`, the `plan` item's `choice` and `source`, and whether its

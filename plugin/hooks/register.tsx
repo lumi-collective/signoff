@@ -861,8 +861,8 @@ async function decide($: Engine, text: string, signal: AbortSignal, lapses: numb
   }
   if (!root) return 'native'
   const verdict = await takeOver($, text, signal, held, session, root)
-  // Only a deny keeps the call in Signoff; a waiting answer is no plan that waits there.
-  if (isStart && typeof verdict === 'object') $.ui.toast(verdict.deny === REVISE_DENY || verdict.deny === ANSWERED_DENY ? STARTED_ANSWER_TOAST : STARTED_TOAST)
+  // Only a deny keeps the call in Signoff. Only DENY means this plan waits there: OPEN_DENY's is an older one.
+  if (isStart && typeof verdict === 'object') $.ui.toast(verdict.deny === DENY ? STARTED_TOAST : STARTED_ANSWER_TOAST)
   return verdict
 }
 
