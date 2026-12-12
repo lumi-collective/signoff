@@ -84,7 +84,9 @@
 - **Line notes.** On an item whose lines take notes (`lines`), each row of its attachments leads with the line's
   number in the file. In a diff it comes before the old and new numbers, which come from the diff's own headers. On
   a phone those two are left out, so the text has room. A line above the attachments says the numbers can be
-  pressed. Press one (Tab to it, then Enter or Space) and a field opens under that line, with **Remove**. A second
+  pressed. A box's numbers are one Tab stop, the one last focused (else the first that can be pressed). Up, Down,
+  Page Up, Page Down, Home and End move between them, skipping those that are off. A box with none to press is a Tab
+  stop itself. Press one (Enter or Space) and a field opens under that line, with **Remove**. A second
   press goes back to the field, and Esc in the field goes back to the number. A field left empty saves nothing. An
   item takes up to 50 notes. Past that, the numbers of the other lines are off, and the line above the attachments
   says why. The notes save with the round, each with its line's first 300 characters, and a box that holds one
@@ -167,6 +169,7 @@ buttons, Space ticks a checkbox. On top of that:
 | `j`, `k` | moves to the next or previous item |
 | Up, Down, Home, End | on the rounds in the sidebar: switches rounds (Left and Right too) |
 | arrow keys, Shift+arrow keys | on a mark: moves it, resizes it |
+| Up, Down, Page Up, Page Down, Home, End | on a line's number: moves to another line's number (`j`, `k`, `f`, the digits and `?` wait there) |
 | Ctrl+Enter (Cmd+Enter on a Mac) | accepts the open round; with a single round, Done |
 | `f` | Focus: one item at a time, with Previous and Next |
 | Esc | leaves Focus, or closes the sidebar's drawer |

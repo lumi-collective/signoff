@@ -145,7 +145,7 @@ button.icon svg{width:18px;height:18px}
 .att-lines{position:relative}.att-lines [role=rowgroup]+*{content-visibility:auto}
 .att-lines [role=row]{display:grid;grid-template-columns:8ch 1fr}.att-lines [role=cell]{min-height:1.5em}.diff [role=row]{grid-template-columns:8ch 8ch 2ch 1fr}
 .att-lines .n{padding-right:8px;text-align:right;color:var(--quiet);background:var(--field);user-select:none;white-space:nowrap;overflow-wrap:normal}
-.n button{padding:0 2px;border:0;background:none;box-shadow:none;color:inherit}.n button:hover{background:var(--hover)}
+.n button{padding:0 2px;border:0;background:none;box-shadow:none;color:inherit}.n button:hover{background:var(--hover)}.n button:focus-visible{position:relative}
 .pin.diff [role=row]{grid-template-columns:8ch 8ch 8ch 2ch 1fr}.lnote>*{grid-column:1/-1}
 .lnote{font:14px/1.45 system-ui,sans-serif;white-space:normal}.lnote .readonly-note{flex-basis:100%}.lnote code{background:var(--hover);padding:0 3px}
 .diff .add{background:var(--add)}.diff .del{background:var(--del)}.diff .file,.diff .hunk{color:var(--soft);background:var(--hover)}

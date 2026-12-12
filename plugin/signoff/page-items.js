@@ -559,7 +559,7 @@
           tr.append(td);
         }
         g.append(tr);
-        if (pin) pin(tr, i);
+        if (pin) pin(tr, i, box);
       }
       g.style.containIntrinsicSize = 'auto ' + 1.5 * g.children.length + 'em';  // undrawn, as tall as its rows
       box.append(g);

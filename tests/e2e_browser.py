@@ -1778,17 +1778,27 @@ def run_open_rounds(work):
         # Drawn whole again, so a field kept from the page's notes would hold the whole box once it is left.
         wait_for("the third round's rows drawn again", lambda: browser.js(rows3) == 2 * feeds, timeout=180)
         browser.js("document.querySelector('#panel-2 .lnote button').click()")  # Remove line 1's note
-        # Round 3 left, its rows dropped: its notes still save, the typed one with them.
-        browser.js("document.querySelectorAll('[role=tab]')[1].click()")
+        # Round 3 left, its rows dropped: its notes still save, the typed one with them. End while round 2's rows
+        # draw stops at the last number drawn so far.
+        first2 = "document.querySelector('#panel-1 [data-line=\"1\"]')"
+        browser.js("document.querySelectorAll('[role=tab]')[1].click(); %s.focus()" % first2)
+        press(browser, "End", "End", 35)
+        check(browser.js("+document.activeElement.dataset.line > 1"), "End while rows draw should land on a drawn number")
         want = [{"att": 0, "line": n, "quote": "", "comment": "n%d" % n} for n in range(2, 50)]
         want.append({"att": 0, "line": 50, "quote": "", "comment": "typed, not saved"})
         wait_for("round 3's notes saved from round 2", lambda: json.loads(third.read_text(encoding="utf-8"))
                  ["answers"]["pick"].get("lines") == want, timeout=15)
         wait_for("the second round drawn again", lambda: browser.js(rows) == 2 * feeds, timeout=180)
+        browser.js(first2 + ".focus()")
+        t = time.monotonic()
+        press(browser, "End", "End", 35)
+        end_ms = (time.monotonic() - t) * 1000
+        check(browser.js("document.activeElement.dataset.line") == str(feeds), "End should land on the last number")
         two = wait_for("the nodes after both rounds", lambda: (lambda n: n < 1.25 * one and n)(nodes()), timeout=30)
         check(browser.js("document.querySelectorAll('#panel-2 [role=row]').length") == 0,
               "a round left should hold no rows")
-        print("a round of %d rows: %d DOM nodes, %d after the next round and back" % (2 * feeds, one, two), flush=True)
+        print("a round of %d rows: %d DOM nodes, %d after the next round and back; End on a box of %d numbers took "
+              "%.0f ms" % (2 * feeds, one, two, feeds, end_ms), flush=True)
     except E2EError:
         sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
         raise
@@ -1894,6 +1904,15 @@ def run_line_notes(work):
         browser.click(button(many_sel, 3, "notes/many.txt"))  # a noted line still takes a press: its field
         check(browser.js("document.activeElement.value") == "note 3"
               and browser.js(NOTES_SHOWN % json.dumps(many_sel))["fields"] == 50, "the 51st press should be refused")
+        # At the cap the arrows skip the numbers that are off, and the Tab stop is never one of them.
+        browser.js("document.querySelector(%s).focus()" % json.dumps(button(many_sel, 50, "notes/many.txt")))
+        capped = []
+        for key, code, vk in (("ArrowDown", "ArrowDown", 40), ("End", "End", 35), ("ArrowUp", "ArrowUp", 38)):
+            press(browser, key, code, vk)
+            capped.append(browser.js("document.activeElement.dataset.line"))
+        capped.append(browser.js("Array.prototype.map.call(document.querySelectorAll(%s), function (b) { return b.disabled; })"
+                                 % json.dumps(many_sel + " [data-line][tabindex='0']")))
+        check(capped == ["50", "50", "49", [False]], "at the cap the keys should skip the numbers that are off: %r" % capped)
 
         # Notes made out of order go back in attachment and line order, the awkward lines of the fixture included.
         browser.click(review + " details.attach:nth-of-type(3) > summary")
@@ -1918,17 +1937,36 @@ def run_line_notes(work):
         press(browser, "Escape", "Escape", 27)
         check(browser.js("[document.activeElement.tagName, document.activeElement.getAttribute('aria-label')]")
               == ["BUTTON", "Note on line 8 of notes/change.diff"], "Esc in a note should go back to its line's number")
-        # By key: Enter on a number goes to its field; Tab past the field and its Remove reaches the next number,
-        # and Space there opens that line's field (left empty: it saves nothing).
+        # By key: Enter on a number goes to its field, Esc back; Down reaches the next number, and Space there opens
+        # that line's field (left empty: it saves nothing).
         press(browser, "Enter", "Enter", 13, text="\r")
         check(browser.js("document.activeElement.value") == "Why not raise?fj", "Enter on a number should go to its note")
-        press(browser, "Tab", "Tab", 9)
-        press(browser, "Tab", "Tab", 9)
+        press(browser, "Escape", "Escape", 27)
+        press(browser, "ArrowDown", "ArrowDown", 40)
         press(browser, " ", "Space", 32, text=" ")
         check(browser.js("[document.activeElement.tagName, document.activeElement.value, "
                          "document.activeElement.getAttribute('aria-label')]")
               == ["TEXTAREA", "", "Note on line 9 of notes/change.diff"], "Space on the next number should open its field: %r"
               % browser.js("document.activeElement.outerHTML.slice(0, 200)"))
+        # A box's numbers are one Tab stop, the one last focused: the keys move it, single keys wait, Tab leaves.
+        box = review + " details.attach:nth-of-type(1)"
+        where = ("(function (b) { var n = Array.prototype.slice.call(b.querySelectorAll('[data-line]')); return "
+                 "[n.indexOf(document.activeElement), n.length, b.querySelectorAll('[data-line][tabindex=\"0\"]').length]; "
+                 "})(document.querySelector(%s))" % json.dumps(box))
+        press(browser, "Escape", "Escape", 27)
+        moves = []
+        for key, code, vk, mods, text in (("j", "KeyJ", 74, 0, "j"), ("End", "End", 35, 0, ""), ("Home", "Home", 36, 0, ""),
+                                          ("ArrowDown", "ArrowDown", 40, 0, ""), ("PageDown", "PageDown", 34, 0, ""),
+                                          ("PageUp", "PageUp", 33, 0, ""), ("Tab", "Tab", 9, 0, ""), ("Tab", "Tab", 9, 8, "")):
+            press(browser, key, code, vk, mods, text)
+            moves.append(browser.js(where)[0])
+        n = browser.js(where)[1]
+        up = max(0, min(16, n - 1) - 15)
+        check(moves == [8, n - 1, 0, 1, min(16, n - 1), up, -1, up] and browser.js(where)[2] == 1,
+              "a box's numbers should move by key as one Tab stop: %r of %d" % (moves, n))
+        browser.js("document.querySelector(%s).focus()" % json.dumps(box + " > summary"))
+        press(browser, "Tab", "Tab", 9)
+        check(browser.js(where)[0] == up, "Tab into a box should land on its number last focused")
         # Private hides the notes in the Summary; another item's notes show.
         browser.click("#r0-i0-p")
         summary = browser.js("(function () { var s = document.getElementById('summary-rows'); return [s.textContent, "
@@ -2082,6 +2120,17 @@ def run_line_notes(work):
     server, out, err, browser = serve(two, str(work / "profile-notes-two"))
     try:
         wait_for("round 1's note", lambda: browser.js("!!document.querySelector('#panel-0 .lnote textarea')"))
+        # The Tab stop is kept as a line through a redraw: back from round 2, Tab into the box lands on line 2.
+        second = "#panel-0 details.attach:nth-of-type(2)"
+        browser.click(second + " > summary")
+        browser.js("document.querySelector(%s).focus()" % json.dumps(second + " [data-line='2']"))
+        browser.js("(function (t) { t[1].click(); t[0].click(); })(document.querySelectorAll('[role=tab]'))")
+        browser.js("document.querySelector(%s).focus()" % json.dumps(second + " > summary"))
+        press(browser, "Tab", "Tab", 9)
+        check(browser.js("document.activeElement.getAttribute('aria-label')") == "Note on line 2 of notes/a.txt",
+              "Tab into a redrawn box should land on the line last focused: %r"
+              % browser.js("document.activeElement.outerHTML.slice(0, 120)"))
+        browser.click(second + " > summary")  # closed again, as the steps below expect
         browser.click("#accept-0")
         wait_for("round 2", lambda: browser.js("!document.getElementById('panel-1').hidden"))
         browser.click("#accept-1")
@@ -2114,6 +2163,235 @@ def run_line_notes(work):
 COMMANDS = [{"text": "rm -rf build && make docs\n  echo '<b>done</b>'", "lang": "bash", "caption": "Rebuild the docs"},
             {"text": "rm -rf /tmp/build"},
             {"text": "rm -rf cache && echo " + "a" * 300, "lang": "python"}]  # warns whatever its lang; wraps
+
+
+# One box's Tab stops: its table's tabIndex, its numbers that hold tabindex 0 as [line, disabled], and how many numbers
+# are enabled. A box with one Tab stop has the table at -1 and exactly one enabled stop, or the table at 0 and none.
+STOPS = """(function (sel) {
+  var t = document.querySelector(sel + ' .att-lines');
+  if (!t) return null;
+  return {table: t.tabIndex, enabled: t.querySelectorAll('[data-line]:not(:disabled)').length,
+    stops: Array.prototype.map.call(t.querySelectorAll('[data-line][tabindex="0"]'), function (b) { return [b.dataset.line, b.disabled]; })};
+})(%s)"""
+ACTIVE = """(function (e) { return [e.tagName, e.dataset.line || '', e.dataset.att || '', e.classList.contains('att-lines'),
+  e.tagName === 'SUMMARY' ? e.firstChild.textContent : '']; })(document.activeElement)"""
+
+
+def run_line_stops(work):
+    """A box of line numbers is one Tab stop, moved by keys (roving tabindex), kept as a line. Left alone: a box with
+    no enabled number (the 50-note cap, a Done, a stop that is off), whose table takes the Tab stop back; the keys
+    skip numbers that are off and wait for a modifier; one stop after a focus made while rows draw; Focus, Rendered
+    and Lines, a read only box, and the `?` list on a phone."""
+    topic = work / "2026-01-14-stops"
+    (topic / "notes").mkdir(parents=True)
+    for name, n in (("two-a", 60), ("two-b", 20), ("two-c", 5), ("gap", 60), ("lead", 60), ("big", 30000), ("after", 5)):
+        (topic / "notes" / (name + ".txt")).write_text("\n" * n if name == "big" else "".join("row %d\n" % k for k in range(1, n + 1)),
+                                                       encoding="utf-8")
+    (topic / "notes" / "plan.md").write_text("# Plan\n\n" + "".join("row %d\n\n" % k for k in range(1, 6)), encoding="utf-8")
+    pick = {"select": "one", "recommended": "ok", "comment": False, "lines": True,
+            "options": [{"id": "ok", "label": "Ship it"}, {"id": "no", "label": "Not yet"}]}
+    data = {"version": 1, "title": "Stops", "items": [
+        dict(pick, id="two", title="Three boxes", attachments=[{"src": "notes/two-a.txt"}, {"src": "notes/two-b.txt", "open": True},
+                                                              {"src": "notes/two-c.txt", "open": True}]),
+        dict(pick, id="gap", title="A gap at the cap", attachments=[{"src": "notes/gap.txt"}]),
+        dict(pick, id="lead", title="A first line that is off", attachments=[{"src": "notes/lead.txt"}]),
+        dict(pick, id="big", title="A big box", attachments=[{"src": "notes/big.txt", "open": True}]),
+        dict(pick, id="md", title="A rendered file", attachments=[{"src": "notes/plan.md"}])]}
+    (topic / "round-01.json").write_text(json.dumps(data), encoding="utf-8")
+    (topic / "round-02.json").write_text(json.dumps({"version": 1, "title": "Second", "items": [dict(
+        pick, id="next", lines=False, title="Another")]}), encoding="utf-8")
+
+    def lines(numbers):
+        return [{"att": 0, "line": n, "quote": "row %d" % n, "comment": "c%d" % n} for n in numbers]
+    (topic / "round-01.answers.json").write_text(json.dumps({
+        "version": 1, "done": False, "saved": "2026-01-14T10:00:00Z", "free_text": "",
+        "decisions": {"file": "round-01.json", "sha256": hashlib.sha256((topic / "round-01.json").read_bytes()).hexdigest()},
+        "answers": {"two": {"choice": "ok", "comment": "", "lines": lines(range(1, 50))},
+                    "gap": {"choice": "ok", "comment": "", "lines": lines(list(range(1, 49)) + [50, 52])},
+                    "lead": {"choice": "ok", "comment": "", "lines": lines(range(2, 52))}}}), encoding="utf-8")
+
+    def box(item, k):
+        return '[data-item="%s"] details.attach:nth-of-type(%d)' % (item, k)
+
+    def stops(item, k):
+        return browser.js(STOPS % json.dumps(box(item, k)))
+
+    def one_stop(s):  # the box's one Tab stop: an enabled number with the table out, or the table alone
+        return s and ((s["table"] == -1 and len(s["stops"]) == 1 and not s["stops"][0][1] and s["enabled"] > 0)
+                      or (s["table"] == 0 and s["enabled"] == 0))
+
+    def active():
+        return browser.js(ACTIVE)
+
+    def key(name, code, vk, mods=0, text=""):
+        press(browser, name, code, vk, mods, text)
+        return browser.js("document.activeElement.dataset.line || ''")
+
+    def switch():  # away to round 2 and back, in one task: every box's rows are drawn anew
+        browser.js("(function (t) { t[1].click(); t[0].click(); })(document.querySelectorAll('[role=tab]'))")
+
+    def number(item, k, line):
+        return "%s [data-line='%d']" % (box(item, k), line)
+    server, out, err, browser = serve(topic, str(work / "profile-stops"))
+    try:
+        wait_for("the boxes", lambda: browser.js("document.querySelectorAll('.att-lines [data-line]').length") > 100)
+        browser.js("window.errs = 0; window.addEventListener('error', function () { window.errs++; })")
+        # Two boxes that start with no stop to find: the first number is off (the cap), and the number after a gap.
+        check(stops("lead", 1) == {"table": -1, "enabled": 50, "stops": [["2", False]]},
+              "at the cap, with line 1 off, the stop is the first enabled number: %r" % stops("lead", 1))
+        # One stop each, and the table of a box with a stop out of the Tab order.
+        check(one_stop(stops("two", 1)) and one_stop(stops("two", 2)) and stops("two", 2)["stops"] == [["1", False]],
+              "each box should be one Tab stop: %r" % [stops("two", 1), stops("two", 2)])
+
+        # Tab in, out and back; the box with no note has nothing else to stop at.
+        browser.js("document.querySelector(%s).focus()" % json.dumps(box("two", 2) + " > summary"))
+        press(browser, "Tab", "Tab", 9)
+        check(active()[1:3] == ["1", "1"], "Tab into a box should land on its number: %r" % active())
+        press(browser, "Tab", "Tab", 9)
+        check(active()[0] == "SUMMARY" and "two-c" in active()[4], "Tab should leave the box for the next one: %r" % active())
+        press(browser, "Tab", "Tab", 9, 8)
+        check(active()[1:3] == ["1", "1"], "Shift+Tab should come back to the number, not the table: %r" % active())
+        press(browser, "Tab", "Tab", 9, 8)
+        check(active()[0] == "SUMMARY" and "two-b" in active()[4], "Shift+Tab should leave the box: %r" % active())
+
+        # The keys: Cmd, Ctrl and Alt leave the focus alone; Shift does not stop a move.
+        browser.js("document.querySelector(%s).focus()" % json.dumps(number("two", 2, 5)))
+        held = [key("ArrowDown", "ArrowDown", 40, mods) for mods in (1, 2, 4)] + [key("End", "End", 35, 2)]
+        check(held == ["5", "5", "5", "5"], "Alt, Ctrl and Cmd with the box's keys should not move focus: %r" % held)
+        check(key("ArrowDown", "ArrowDown", 40, 8) == "6", "Shift with a box key should still move")
+        # The page's single keys wait on a number.
+        before = browser.js("Array.prototype.map.call(document.querySelectorAll('[data-item=\"two\"] .choices input:checked'), "
+                            "function (i) { return i.id; })")
+        for k, code, vk in (("j", "KeyJ", 74), ("k", "KeyK", 75), ("f", "KeyF", 70), ("?", "Slash", 191), ("2", "Digit2", 50)):
+            check(key(k, code, vk, 8 if k == "?" else 0, k) == "6", "%s on a number should wait" % k)
+        check(browser.js("[document.body.classList.contains('focusing'), document.getElementById('help').open, "
+                         "Array.prototype.map.call(document.querySelectorAll('[data-item=\"two\"] .choices input:checked'), "
+                         "function (i) { return i.id; })]") == [False, False, before], "single keys should do nothing on a number")
+        # Focus: the keys move there, f waits, Esc leaves it.
+        browser.js("document.activeElement.blur()")
+        press(browser, "f", "KeyF", 70, text="f")
+        check(browser.js("document.body.classList.contains('focusing')"), "f should open Focus")
+        browser.js("document.querySelector(%s).focus()" % json.dumps(number("two", 2, 5)))
+        check(key("End", "End", 35) == "20" and key("f", "KeyF", 70, 0, "f") == "20"
+              and browser.js("document.body.classList.contains('focusing')"), "in Focus the keys move and f waits")
+        browser.js("(function (b) { var r = b.getBoundingClientRect(), m = document.querySelector('main').getBoundingClientRect(); "
+                   "window.seen = r.top >= m.top - 1 && r.bottom <= m.bottom + 1; })(document.activeElement)")
+        check(browser.js("window.seen"), "the moved-to number should be in view in Focus")
+        press(browser, "Escape", "Escape", 27)
+        check(browser.js("document.body.classList.contains('focusing')") is False, "Esc on a number should leave Focus")
+
+        check(stops("two", 2)["stops"] == [["20", False]], "a box should hold one stop after the keys: %r" % stops("two", 2))
+        # The cap, reached in box c: box b is left with no number to press, so its table takes the Tab stop back; box a's
+        # stop (line 55, no note) goes off with it, and the first number with a note takes it.
+        browser.js("document.querySelector(%s).focus()" % json.dumps(number("two", 1, 55)))
+        browser.click(number("two", 3, 3))
+        check(browser.js("document.querySelectorAll('[data-item=\"two\"] .lnote').length") == 50, "the 50th press should open its field")
+        check(stops("two", 1) == {"table": -1, "enabled": 49, "stops": [["1", False]]}, "box a should move its stop to a number it can press: %r" % stops("two", 1))
+        stop_b = stops("two", 2)
+        check(stop_b["enabled"] == 0 and stop_b["table"] == 0, "a box with no number to press should be a Tab stop itself: %r" % stop_b)
+        browser.js("document.querySelector(%s).focus()" % json.dumps(box("two", 2) + " > summary"))
+        press(browser, "Tab", "Tab", 9)
+        check(active()[3], "Tab from a box with nothing to press should land on its table: %r" % active())
+        # A key on a number that is off (a script's: no real key reaches one) throws nothing.
+        browser.js("document.querySelector(%s).dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true}))"
+                   % json.dumps(number("two", 2, 5)))
+        check(browser.js("window.errs") == 0, "a key on a number that is off should throw nothing")
+        # The same after the rows are drawn anew at the cap (its kept line is off).
+        switch()
+        wait_for("the box drawn again", lambda: stops("two", 2) is not None and stops("two", 2)["enabled"] == 0)
+        check(stops("two", 2)["table"] == 0 and stops("two", 2)["enabled"] == 0, "a box drawn at the cap should keep its table: %r" % stops("two", 2))
+        browser.js("document.querySelector(%s).focus()" % json.dumps(box("two", 2) + " > summary"))
+        press(browser, "Tab", "Tab", 9)
+        check(active()[3], "Tab into a box drawn at the cap should land on its table: %r" % active())
+        # One note off: the cap lifts, and box b is one Tab stop again, on a number.
+        browser.click('[data-item="two"] .lnote [aria-label="Remove: Note on line 1 of notes/two-a.txt"]')
+        check(one_stop(stops("two", 2)) and stops("two", 2)["table"] == -1 and one_stop(stops("two", 1)),
+              "once the cap lifts each box should be one Tab stop again: %r" % [stops("two", 1), stops("two", 2)])
+        browser.js("document.querySelector(%s).focus()" % json.dumps(box("two", 2) + " > summary"))
+        press(browser, "Tab", "Tab", 9)
+        check(active()[1] != "" and active()[2] == "1", "Tab into a box after the cap lifts should land on a number: %r" % active())
+
+        # The arrows skip the numbers that are off: lines 1 to 48, 50 and 52 are noted, so 49 and 51 are off.
+        browser.js("document.querySelector(%s).focus()" % json.dumps(number("gap", 1, 48)))
+        walk = [key("ArrowDown", "ArrowDown", 40), key("ArrowDown", "ArrowDown", 40), key("ArrowDown", "ArrowDown", 40),
+                key("ArrowUp", "ArrowUp", 38), key("PageUp", "PageUp", 33), key("End", "End", 35)]
+        check(walk == ["50", "52", "52", "50", "34", "52"], "the keys should skip the numbers that are off: %r" % walk)
+        check(stops("gap", 1)["stops"] == [["52", False]], "the box should hold one stop, the line last focused: %r" % stops("gap", 1))
+
+        # A focus made while the rows draw leaves one stop (the kept line, 29000, is far down the box).
+        wait_for("the big box", lambda: browser.js("document.querySelectorAll(%s).length" % json.dumps(box("big", 1) + " [data-line]")) == 30000)
+        browser.js("document.querySelector(%s).focus()" % json.dumps(number("big", 1, 29000)))
+        browser.js("""(function () {
+          var t = document.querySelectorAll('[role=tab]');
+          t[1].click();
+          t[0].click();
+          document.querySelector(%s).focus();
+        })()""" % json.dumps(number("big", 1, 5)))
+        wait_for("the big box drawn again", lambda: browser.js("document.querySelectorAll(%s).length" % json.dumps(box("big", 1) + " [data-line]")) == 30000)
+        check(stops("big", 1) == {"table": -1, "enabled": 30000, "stops": [["5", False]]},
+              "a focus made while rows draw should leave one stop: %r" % stops("big", 1))
+
+        # Rendered and Lines: a view that drops the rows draws them anew with the same stop.
+        browser.click(box("md", 1) + " > summary")
+        browser.click('[data-item="md"] [data-view=lines]')
+        wait_for("the md box's rows", lambda: stops("md", 1) is not None)
+        browser.js("document.querySelector(%s).focus()" % json.dumps(number("md", 1, 3)))
+        browser.click('[data-item="md"] [data-view=doc]')
+        check(browser.js("[document.querySelectorAll('[data-item=\"md\"] .att-lines').length, document.querySelector('[data-item=\"md\"] .att-md').tabIndex]")
+              == [0, 0], "the rendered view should stay a Tab stop of its own")
+        browser.click('[data-item="md"] [data-view=lines]')
+        check(stops("md", 1)["table"] == -1 and stops("md", 1)["stops"] == [["3", False]],
+              "Lines drawn again should keep its stop on the line last focused: %r" % stops("md", 1))
+    except E2EError:
+        sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(server)
+        kill(browser.proc)
+
+    # A Done stored while a box is shown: its numbers go off, so its table takes the Tab stop back; a box first opened
+    # then draws spans, and its table is a Tab stop as it was.
+    done = work / "2026-01-14-stops-done"
+    (done / "notes").mkdir(parents=True)
+    for name in ("d", "x"):
+        (done / "notes" / (name + ".txt")).write_text("".join("row %d\n" % k for k in range(1, 21)), encoding="utf-8")
+    (done / "round-01.json").write_text(json.dumps({"version": 1, "title": "Done", "items": [dict(
+        pick, id="d", title="One", attachments=[{"src": "notes/d.txt", "open": True}, {"src": "notes/x.txt"}])]}), encoding="utf-8")
+    server, out, err, browser = serve(done / "round-01.json", str(work / "profile-stops-done"))
+    try:
+        wait_for("the box", lambda: browser.js("document.querySelectorAll('.att-lines [data-line]').length") == 20)
+        check(one_stop(stops("d", 1)), "a box should be one Tab stop before Done: %r" % stops("d", 1))
+        browser.click("#done")
+        finished(server, out, err, [done / "round-01.answers.json"])
+        check(stops("d", 1)["table"] == 0 and stops("d", 1)["enabled"] == 0,
+              "after Done the box should be a Tab stop itself: %r" % stops("d", 1))
+        browser.js("document.querySelector(%s).focus()" % json.dumps(box("d", 1) + " > summary"))
+        press(browser, "Tab", "Tab", 9)
+        check(active()[3], "Tab after Done should land on the box's table, not skip it: %r" % active())
+        browser.click(box("d", 2) + " > summary")
+        wait_for("the box opened after Done", lambda: stops("d", 2) is not None)
+        check(stops("d", 2) == {"table": 0, "enabled": 0, "stops": []}, "a read only box should be a Tab stop itself: %r" % stops("d", 2))
+    except E2EError:
+        sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(server)
+        kill(browser.proc)
+
+    # The `?` list on a phone: a long row of keys must not widen the key column past the dialog.
+    server, out, err, browser = serve(topic / "round-02.json", str(work / "profile-stops-help"), size=(400, 900))
+    try:
+        wait_for("the page", lambda: browser.js("!!document.querySelector('.item')"))
+        press(browser, "?", "Slash", 191, 8, "?")
+        got = wait_for("the help", lambda: browser.js("document.getElementById('help').open && (function (h) { return "
+                       "[h.getBoundingClientRect().height, innerHeight, h.scrollHeight - h.clientHeight]; })(document.getElementById('help'))"))
+        check(got[0] <= got[1] and got[2] <= 0, "the keys list should fit a phone's screen: %r" % got)
+    except E2EError:
+        sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(server)
+        kill(browser.proc)
 
 
 def clipboard_text(browser):
@@ -4622,6 +4900,7 @@ def run():
     run_reader(work)
     run_open_rounds(work)
     run_line_notes(work)
+    run_line_stops(work)
     run_commands(work)
     run_commands_elsewhere(work)
     run_blocking(work)
@@ -4791,6 +5070,9 @@ def main():
           "quote cut by code point on the fixture's awkward lines, 50 at most, keys typed there, Esc back, Private "
           "hiding them in the Summary, restored on a reload, a changed file's notes apart and still saved, exit 0, "
           "read only on a done round and --history; "
+          "a box's line numbers are one Tab stop moved by the arrow, Page and Home/End keys (skipping numbers that are "
+          "off, ignoring Ctrl, Alt and Cmd), kept as a line through a redraw, the table taking the stop back when no "
+          "number can be pressed (the cap, a Done); "
           "an item's commands sit between its text and pictures as code blocks, unrendered, wrapped, Copy exact, a "
           "relative rm warns whatever the lang, Hungarian labels, exit 0, escaped in the Markdown copy, and on a done "
           "round and --history Copy is exact too; "

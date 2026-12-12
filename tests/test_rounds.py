@@ -1159,8 +1159,8 @@ class Page(unittest.TestCase):
                                              "a sorhoz.'}\n  };"), hu[-300:])
         self.assertIn("was.append(' ', el('code', '', vis(x.quote)));", self.page)
         # A round closed by Done while the run goes on takes its numbers and Remove buttons out with its fields, and
-        # its hint.
-        self.assertIn("querySelectorAll('input, textarea, .mark-tools button, .mark-row button, .n button, .lfull')",
+        # its hint; the box's table, with nothing left to press, becomes its Tab stop (the e2e checks it).
+        self.assertIn("querySelectorAll('input, textarea, .mark-tools button, .mark-row button, .n button, .lfull, .att-lines')",
                       self.page)
 
 

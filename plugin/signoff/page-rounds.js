@@ -142,6 +142,12 @@
       card.querySelectorAll('[data-line]').forEach(function (b) {
         b.disabled = cap && !find(+b.dataset.att, +b.dataset.line);
       });
+      card.querySelectorAll('.att-lines').forEach(function (v) {  // one Tab stop each: an enabled number, else the table
+        var s = v.querySelector('[tabindex="0"]:not(:disabled)') || v.querySelector('[data-line]:not(:disabled)');
+        v.querySelectorAll('[tabindex="0"]').forEach(function (b) { b.tabIndex = -1; });
+        if (s) s.tabIndex = 0;
+        v.tabIndex = s ? -1 : 0;
+      });
     }
     function shut() { return ro || closed[ri] || finished; }  // rows may be drawn after Done
     function noteRow(x, b) {
@@ -186,9 +192,9 @@
       var box = el('details', 'attach'), sum = el('summary', '', att.caption || att.src);
       var lines = atts[ai], n = lines.length;
       var meta = [att.caption ? att.src : '', n ? (n === 1 ? L.line : fmt(L.lines, {n: n})) : ''];
-      var diff = /\.(diff|patch)$/i.test(att.src), md = Array.isArray(att.blocks), ak = item.id + ' ' + ai;
+      var diff = /\.(diff|patch)$/i.test(att.src), md = Array.isArray(att.blocks), ak = item.id + ' ' + ai, stop = 1, seek;
       function view(e) {
-        e.tabIndex = 0;  // it scrolls, so the keyboard must reach it
+        e.tabIndex = e.getAttribute('tabindex') || 0;  // it scrolls: the keyboard reaches it, or its numbers (pin)
         e.setAttribute('aria-label', fmt(L.attachText, {r: att.caption || att.src}));
         box.append(e);
         return e;
@@ -196,13 +202,16 @@
       sum.append(el('span', 'attach-meta', meta.filter(Boolean).join(' · ')));
       box.append(sum);
       box.open = !!att.open || notes.some(function (x) { return x.att === ai && !x.stale; });
-      function pin(tr, i) {  // the file's line, never the diff's
+      function pin(tr, i, t) {  // the file's line, never the diff's
         var at = i + 1, off = shut(), b = el(off ? 'span' : 'button', '', String(at)), last = tr;
         if (!off) {
           b.dataset.att = ai;
           b.dataset.line = at;
           b.setAttribute('aria-label', fmt(L.lnNote, {n: at, f: att.src}));
           b.disabled = notes.length >= MAX_LINE_NOTES && !find(ai, at);
+          // The box's Tab stop: the first enabled number from `stop` on; the table keeps it until one is drawn.
+          if ((seek = !i || seek) && at >= stop && !b.disabled) seek = 0, b.tabIndex = 0, t.tabIndex = -1;
+          else b.tabIndex = -1;
         }
         tr.firstChild.append(b);
         notes.forEach(function (x) {
@@ -281,6 +290,15 @@
             limit();
           }
           tr.nextSibling.querySelector('textarea').focus();
+        });
+        box.addEventListener('focusin', function (e) {  // a line, not an element: rows are dropped
+          var b = e.target, t = b.closest('.att-lines');
+          if (b.dataset.line) (t.querySelector('[data-line][tabindex="0"]') || b).tabIndex = -1, b.tabIndex = 0, t.tabIndex = -1, stop = +b.dataset.line, seek = 0;
+        });
+        box.addEventListener('keydown', function (e) {
+          var b = e.target, n = !(e.ctrlKey || e.metaKey || e.altKey) && {ArrowUp: -1, ArrowDown: 1, PageUp: -15, PageDown: 15, Home: -1e9, End: 1e9}[e.key];
+          var a = n && b.dataset.line && b.closest('.att-lines').querySelectorAll('[data-line]:not(:disabled)');
+          if (a && a.length) e.preventDefault(), a[Math.max(0, Math.min(a.length - 1, [].indexOf.call(a, b) + n))].focus();
         });
       } else {
         view(el('pre', '', att.text));
@@ -523,8 +541,9 @@
               if (bannerWas) alarm(null);
               if (done) {
                 closed[ri] = true;  // final on the server: stop taking edits that could no longer be saved
-                Array.prototype.forEach.call(byId('panel-' + ri).querySelectorAll('input, textarea, .mark-tools button, .mark-row button, .n button, .lfull'), function (i) {
+                Array.prototype.forEach.call(byId('panel-' + ri).querySelectorAll('input, textarea, .mark-tools button, .mark-row button, .n button, .lfull, .att-lines'), function (i) {
                   i.disabled = true;
+                  if (!i.type) i.tabIndex = 0;  // a box has nothing to press now
                   if (i.tagName === 'P') i.hidden = true;  // the line-notes hint
                 });
               }
@@ -1240,9 +1259,9 @@
   // browser shortcuts and screen reader commands keep working.
   var help = byId('help');
   [[['1–9'], L.kPick], [['j', 'k'], L.kMove], [['↑', '↓'], L.kTabs], [['←', '↑', '→', '↓'], L.kMark],
-    [['Ctrl', 'Enter'], L.kAccept], [['f'], L.kFocus], [shortcut, L.kTheme], [['?'], L.kHelp],
+    [['↑', '↓', 'Home', 'End'], L.kLine], [['Ctrl', 'Enter'], L.kAccept], [['f'], L.kFocus], [shortcut, L.kTheme], [['?'], L.kHelp],
     [['Esc'], L.kLeave]].forEach(function (row) {
-    if (historyMode && (row[1] === L.kAccept || row[1] === L.kFocus)) return;  // read only, and no Focus
+    if (historyMode && (row[1] === L.kAccept || row[1] === L.kFocus || row[1] === L.kLine)) return;  // read only, and no Focus
     var dt = el('dt');
     row[0].forEach(function (k, i) {
       if (i) dt.append(' ');
@@ -1333,7 +1352,7 @@
       e.preventDefault();
       return;
     }
-    if (typing(e.target)) return;
+    if (typing(e.target) || e.target.dataset.line) return;  // a line's number keeps j, k, f, ? and the digits to itself
     if (e.key === '?') {
       e.preventDefault();
       openHelp();
