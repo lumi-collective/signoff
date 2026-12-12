@@ -240,5 +240,20 @@ class AgentsMdTest(unittest.TestCase):
                         "(docs/limits.md for a limit), a short why in a comment next to the code." % (size, MAX_AGENTS))
 
 
+class DemoCommand(unittest.TestCase):
+    """/signoff:demo copies a round the plugin ships; the model writes none."""
+
+    def test_the_shipped_round_loads_with_its_pictures(self):
+        from support import signoff
+        decisions, images = signoff.load_decisions(ROOT / "plugin" / "demo" / "round-01.json")
+        self.assertEqual(len(images), 2)
+        self.assertIn("Synthetic data only", decisions["notice"])
+
+    def test_the_command_copies_that_folder_and_stays_typed_only(self):
+        text = (ROOT / "plugin" / "commands" / "demo.md").read_text(encoding="utf-8")
+        self.assertIn("${CLAUDE_PLUGIN_ROOT}/demo", text)
+        self.assertIn("disable-model-invocation: true", text)
+
+
 if __name__ == "__main__":
     unittest.main()

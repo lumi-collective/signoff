@@ -29,9 +29,9 @@ Instructions for coding agents working on Signoff. The README says what it does 
   (`inbox`, `off`; default `off`) list the values the mod accepts. Its test, `tests/register.test.tsx`, stays out of
   `plugin/`: `tests/mod_test.py` runs it with a copy of `plugin/`. It runs in CI on Claude Code's stable and latest
   channels, and on next, whose failure leaves the run green.
-- `plugin/commands/demo.md`: `/signoff:demo`, typed only (`disable-model-invocation: true`); its body asks the model
-  to write one synthetic round in a `mktemp -d` folder, run Signoff on it, and give the user the `rm -r` command
-  without running it.
+- `plugin/commands/demo.md`: `/signoff:demo`, typed only (`disable-model-invocation: true`); its body has the model
+  copy `plugin/demo/` (round 1 of `examples/demo`, two mockups) into a `mktemp -d` folder, run Signoff on it, and
+  give the user the `rm -r` command without running it.
 - `plugin/skills/signoff/SKILL.md`: the skill that tells an agent when to use Signoff. Its description is in every
   session's skill list, so it stays short; the inbox's text is in `plugin/skills/signoff-inbox/SKILL.md`, whose
   description loads it only while the inbox is in play. SKILL.md loads whole on every use, so it stays under 9 KiB

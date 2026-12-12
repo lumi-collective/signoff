@@ -43,8 +43,8 @@ auto-update.
 
 The rest of this page says in detail what the plugin runs, reads and writes.
 
-To try it, type `/signoff:demo` in a session. It writes a small synthetic round in a temporary folder, outside
-your project, and runs only when you type it.
+To try it, type `/signoff:demo` in a session. It copies a synthetic round with two
+mockups, shipped with the plugin, into a temporary folder, outside your project, and runs only when you type it.
 
 ## What it runs
 
