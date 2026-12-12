@@ -47,6 +47,8 @@ type World = {
   /** Every path the mod stat'ed or listed, in order. */
   looked: string[]
   listFailures: number
+  /** A path in existsFails refuses one $.fs.exists, then leaves the set: a race the next look does not meet. */
+  existsFails: Set<string>
   openExit: number
   /** What `signoff inbox rows <cwd>` prints and exits with. */
   rowsOut: { stdout: string; exitCode: number; isStdoutTruncated?: boolean }
@@ -171,6 +173,7 @@ function world(
     fsCalls: 0,
     looked: [],
     listFailures: 0,
+    existsFails: new Set(),
     openExit: 0,
     rowsOut: { stdout: `${JSON.stringify(ROWS)}\n`, exitCode: 0 },
     requestsOut: undefined,
@@ -228,7 +231,11 @@ function world(
   const missing = { deny: 'ENOENT: no such file or directory' }
   const dirOf = (path: string) => Object.keys(w.files).filter(f => f.startsWith(`${path}/`))
   on('env.get', (_, e) => ({ value: env[e.name] }))
-  on('fs.exists', (_, e) => (w.fsCalls++, { value: e.path in w.files || dirOf(e.path).length > 0 }))
+  on('fs.exists', (_, e) => {
+    w.fsCalls++
+    if (w.existsFails.delete(e.path)) return { deny: 'EIO: i/o error' }
+    return { value: e.path in w.files || dirOf(e.path).length > 0 }
+  })
   const MANIFEST = '/.claude-plugin/plugin.json' // under $.plugin.root, wherever the kit puts it
   const fileAt = (path: string): File | undefined =>
     w.files[path] ?? (path.endsWith(MANIFEST) && !path.startsWith(home) && w.manifest !== undefined ? { text: w.manifest, mtimeMs: NOW } : undefined)
@@ -4688,6 +4695,20 @@ test('a live inbox with no project noted for the session takes the plan over by 
   expect(await exitPlan($)).toEqual({ deny: DENY })
   await after(1000)
   expect([opens(w), w.toasts, w.plan, w.spawns.map(s => s.cwd)]).toEqual([[], [], held('review'), [`${ROOT}/src`]])
+})
+
+// The look's project rule throws once (a race between its exists and stat), the start's own look does not: the
+// inbox lives, so nothing starts and no toast says it was not running.
+test('a live inbox whose project rule throws once at the call: Claude Code\'s own path, no start, no toast', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on)
+  unnoted(w)
+  w.openStarts = true
+  await start($)
+  await after(1000)
+  w.existsFails.add(`${ROOT}/src/.git`)
+  expect(await exitPlan($)).toEqual(w.nativeAnswer)
+  await after(1000)
+  expect([w.existsFails.size, opens(w), w.toasts, w.spawns, w.plan, w.native]).toEqual([0, [], [], [], null, [PLAN]])
 })
 
 test('a review kept from an earlier load is started again at the load by the project rule', { options: { plan: 'inbox' } }, async ($, on) => {

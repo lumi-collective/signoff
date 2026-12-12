@@ -544,21 +544,25 @@ const isOwn = (plan: PlanReview, session: string) => plan.topic.endsWith(`-plan-
 const planFolder = () => (typeof look.options.folder === 'string' && look.options.folder ? look.options.folder : '.signoff')
 
 // The look's steps, at the call: the last look may be five seconds old. The session root, when an inbox lives and the
-// session is in a project; null when an inbox lives but the session is in none; undefined when no inbox lives.
+// session is in a project; null when an inbox lives but the session is in none, or that look failed; undefined when
+// no inbox lives.
 async function reviewRoot($: Engine, signal?: AbortSignal): Promise<string | null | undefined> {
+  let home
   try {
-    const home = await findHome($, signal)
-    if (home && (await alive($, home))) {
-      if (await findProject($, home).catch(() => undefined)) return look.root
-      // The hooks note a project only while an inbox runs (a fresh home has no projects/), so project_root()'s own
-      // rule decides until they do. Only a gate: signoff plan runs in the session root, and a pass is for that root.
-      const root = await $.session.root()
-      return (await projectRoot($, root)) ? root : null
-    }
+    home = await findHome($, signal)
+    if (!home || !(await alive($, home))) return undefined
   } catch {
-    // no inbox.lock: no inbox
+    return undefined // no inbox.lock: no inbox
   }
-  return undefined
+  try {
+    if (await findProject($, home).catch(() => undefined)) return look.root
+    // The hooks note a project only while an inbox runs (a fresh home has no projects/), so project_root()'s own
+    // rule decides until they do. Only a gate: signoff plan runs in the session root, and a pass is for that root.
+    const root = await $.session.root()
+    return (await projectRoot($, root)) ? root : null
+  } catch {
+    return null // the inbox lives: a failed look for the project starts none beside it
+  }
 }
 
 // No inbox lives at a plan's call: `signoff inbox open --no-open` starts one (measured cold at 0.2 s, its lock fresh
