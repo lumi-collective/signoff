@@ -47,8 +47,10 @@ type World = {
   /** Every path the mod stat'ed or listed, in order. */
   looked: string[]
   listFailures: number
-  /** A path in existsFails refuses one $.fs.exists, then leaves the set: a race the next look does not meet. */
-  existsFails: Set<string>
+  /** A path in listFails refuses one $.fs.list, then leaves the set: a race the next look does not meet. */
+  listFails: Set<string>
+  /** The next rootFails calls of $.session.root() are refused: armed just before the call that should meet it. */
+  rootFails: number
   /** Run by `inbox open` once it has written its lock: a test arms a failure for the look after the start. */
   onOpen: (() => void) | undefined
   openExit: number
@@ -175,7 +177,8 @@ function world(
     fsCalls: 0,
     looked: [],
     listFailures: 0,
-    existsFails: new Set(),
+    listFails: new Set(),
+    rootFails: 0,
     onOpen: undefined,
     openExit: 0,
     rowsOut: { stdout: `${JSON.stringify(ROWS)}\n`, exitCode: 0 },
@@ -236,7 +239,6 @@ function world(
   on('env.get', (_, e) => ({ value: env[e.name] }))
   on('fs.exists', (_, e) => {
     w.fsCalls++
-    if (w.existsFails.delete(e.path)) return { deny: 'EIO: i/o error' }
     return { value: e.path in w.files || dirOf(e.path).length > 0 }
   })
   const MANIFEST = '/.claude-plugin/plugin.json' // under $.plugin.root, wherever the kit puts it
@@ -263,11 +265,20 @@ function world(
     w.fsCalls++
     w.looked.push(`list:${e.path}`)
     if (w.listFailures > 0) return (w.listFailures--, { deny: 'EIO: i/o error' })
-    const names = dirOf(e.path).map(f => f.slice(e.path.length + 1)).filter(n => !n.includes('/'))
-    // As $.fs.list gives it: a file's own time, 0 for a folder or a link.
-    const entry = (f: File | undefined) =>
-      f?.kind === 'dir' || f?.isLink ? { kind: f.kind ?? 'file', mtimeMs: 0, isLink: !!f.isLink } : { kind: 'file' as const, mtimeMs: f?.mtimeMs ?? 0, isLink: false }
-    return { value: names.map(name => ({ name, size: 1, ...entry(w.files[`${e.path}/${name}`]) })) }
+    if (w.listFails.delete(e.path)) return { deny: 'EIO: i/o error' }
+    // As $.fs.list gives it, each entry as it stands: a file with its own time; a folder the table holds files
+    // under; a link (dangling too) as `other`, never followed. 0 for a folder or a link.
+    const names = new Set([
+      ...dirOf(e.path).map(f => f.slice(e.path.length + 1).split('/')[0]),
+      ...Object.keys(links).filter(l => l.startsWith(`${e.path}/`) && !l.slice(e.path.length + 1).includes('/')).map(l => l.slice(e.path.length + 1)),
+    ])
+    const entry = (path: string) => {
+      const f = w.files[path]
+      if (path in links || f?.isLink) return { kind: 'other' as const, mtimeMs: 0, isLink: true }
+      if (f?.kind === 'dir' || (!f && dirOf(path).length > 0)) return { kind: 'dir' as const, mtimeMs: 0, isLink: false }
+      return { kind: 'file' as const, mtimeMs: f?.mtimeMs ?? 0, isLink: false }
+    }
+    return { value: [...names].map(name => ({ name, size: 1, ...entry(`${e.path}/${name}`) })) }
   })
   // As measured: an abort of a dispatch rejects the process.run it started. The kit hands that abort to no hook
   // beneath, so the plugin that interrupts a call says when the call begins and when it is interrupted.
@@ -387,6 +398,7 @@ function world(
   on('session.cwd', () => ({ value: w.cwd }))
   on('session.root', async () => {
     await w.rootGate
+    if (w.rootFails > 0) return (w.rootFails--, { deny: 'EIO: i/o error' })
     return { value: w.root }
   })
   on('session.id', async () => {
@@ -4513,9 +4525,9 @@ for (const [why, options] of [
 
 // The mod's projectRoot and project_root() in common.py, on one table: tests/test_hooks.py runs the same cases
 // against common.py, so a change on one side alone fails there or here (the top folder's row pins Python only: at
-// / the mod would ask the kit for `//.git`). Keep the table strict JSON. A marker is a folder (dir), a file or a
-// link to a folder; the session folder is `from`, ROOT/src when absent; `root` null: none.
-type RootCase = { why: string; home?: string; from?: string; markers: Record<string, 'dir' | 'file' | 'link'>; root: string | null }
+// / the mod would ask the kit for `//.git`). Keep the table strict JSON. A marker is a folder (dir), a file, a link
+// to a folder or a link to nothing (dangling); the session folder is `from`, ROOT/src when absent; `root` null: none.
+type RootCase = { why: string; home?: string; from?: string; markers: Record<string, 'dir' | 'file' | 'link' | 'dangling'>; root: string | null }
 // project_root cases: begin
 const PROJECT_ROOT_CASES: RootCase[] = [
   {"why": "a .git folder marks the project", "markers": {"/work/demo/.git": "dir"}, "root": "/work/demo"},
@@ -4523,6 +4535,9 @@ const PROJECT_ROOT_CASES: RootCase[] = [
   {"why": "the nearest marker wins: a .signoff folder under an outer repository", "markers": {"/work/.git": "dir", "/work/demo/.signoff": "dir"}, "root": "/work/demo"},
   {"why": "a .signoff that is a link marks nothing", "markers": {"/work/.git": "dir", "/work/demo/.signoff": "link"}, "root": "/work"},
   {"why": "a .signoff that is a file marks nothing", "markers": {"/work/.git": "dir", "/work/demo/.signoff": "file"}, "root": "/work"},
+  {"why": "a .git that is a link marks the project", "markers": {"/work/demo/.git": "link"}, "root": "/work/demo"},
+  {"why": "a .git link to nothing marks it too: its target is never looked at", "markers": {"/work/demo/.git": "dangling"}, "root": "/work/demo"},
+  {"why": "a .signoff link to nothing marks nothing", "markers": {"/work/.git": "dir", "/work/demo/.signoff": "dangling"}, "root": "/work"},
   {"why": "the session folder itself can be the root", "from": "/work/demo/src", "markers": {"/work/demo/src/.signoff": "dir", "/work/demo/.git": "dir"}, "root": "/work/demo/src"},
   {"why": "the home folder is never one, and the look goes on above it", "home": "/work/demo", "markers": {"/work/demo/.git": "dir", "/work/.git": "file"}, "root": "/work"},
   {"why": "a home folder above the project is skipped too", "home": "/work", "markers": {"/work/.git": "dir"}, "root": null},
@@ -4535,12 +4550,15 @@ for (const c of PROJECT_ROOT_CASES) {
   test(`the mod finds the project root as project_root() does: ${c.why}`, { options: { folder: 'notes', plan: 'inbox' } }, async ($, on) => {
     // A relative folder that is no marker, so the round planted at the expected root marks nothing itself.
     const links: Record<string, string> = {}
-    for (const [path, kind] of Object.entries(c.markers)) if (kind === 'link') links[path] = '/work/elsewhere'
+    for (const [path, kind] of Object.entries(c.markers)) {
+      if (kind === 'link') links[path] = '/work/elsewhere'
+      if (kind === 'dangling') links[path] = '/work/missing'
+    }
     const { w, after } = world(on, { env: { HOME: c.home ?? HOME, SIGNOFF_INBOX_HOME: SO }, cwd: c.from ?? `${ROOT}/src`, links })
     delete w.files[`${ROOT}/.git`]
     for (const [path, kind] of Object.entries(c.markers)) {
-      // The kit's file table knows a folder, or a link's target, by what it holds.
-      w.files[kind === 'file' ? path : `${path}/HEAD`] = { text: '', mtimeMs: NOW }
+      // The kit's file table knows a folder, or a link's target, by what it holds; a dangling link holds nothing.
+      if (kind !== 'dangling') w.files[kind === 'file' ? path : `${path}/HEAD`] = { text: '', mtimeMs: NOW }
     }
     if (c.root) w.files[`${c.root}/notes/${TOPIC}/round-03.json`] = { text: '{}', mtimeMs: NOW }
     await reviewing($, w, after)
@@ -4715,31 +4733,44 @@ test('a live inbox with no project noted for the session takes the plan over by 
   expect([opens(w), w.toasts, w.plan, w.spawns.map(s => s.cwd)]).toEqual([[], [], held('review'), [`${ROOT}/src`]])
 })
 
-// The look's project rule throws once (a race between its exists and stat), the start's own look does not: the
-// inbox lives, so nothing starts and no toast says it was not running.
-test('a live inbox whose project rule throws once at the call: Claude Code\'s own path, no start, no toast', { options: { plan: 'inbox' } }, async ($, on) => {
+// A listing that fails is no marker there, as project_root() takes an lstat that fails: the walk goes on up to the
+// project's .git, and the review takes the plan in the session root.
+test('a listing that fails once at the session folder: the project rule goes on up and the review takes the plan', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on)
+  unnoted(w)
+  w.openStarts = true
+  await start($)
+  w.listFails.add(`${ROOT}/src`)
+  expect(await exitPlan($)).toEqual({ deny: DENY })
+  await after(1000)
+  expect([w.listFails.size, opens(w), w.toasts, w.plan, w.spawns.map(s => s.cwd)]).toEqual([0, [], [], held('review'), [`${ROOT}/src`]])
+})
+
+// The look's session root fails once at the call (the look before it and the one after do not): the inbox lives,
+// so nothing starts and no toast says it was not running.
+test('a live inbox whose project look throws once at the call: Claude Code\'s own path, no start, no toast', { options: { plan: 'inbox' } }, async ($, on) => {
   const { w, after } = world(on)
   unnoted(w)
   w.openStarts = true
   await start($)
   await after(1000)
-  w.existsFails.add(`${ROOT}/src/.git`)
+  w.rootFails = 1
   expect(await exitPlan($)).toEqual(w.nativeAnswer)
   await after(1000)
-  expect([w.existsFails.size, opens(w), w.toasts, w.spawns, w.plan, w.native]).toEqual([0, [], [], [], null, [PLAN]])
+  expect([w.rootFails, opens(w), w.toasts, w.spawns, w.plan, w.native]).toEqual([0, [], [], [], null, [PLAN]])
 })
 
 // The start's own project check passes; the look after the start throws once (armed by the start, so the check
 // before it meets no failure): the start did not bring a review, and the toast says so.
-test('a start that worked, then a project rule that throws once in the look after it: Claude Code\'s own path and the did-not-start toast', { options: { plan: 'inbox' } }, async ($, on) => {
+test('a start that worked, then a project look that throws once in the look after it: Claude Code\'s own path and the did-not-start toast', { options: { plan: 'inbox' } }, async ($, on) => {
   const { w, after } = world(on, { lock: false })
   unnoted(w)
   w.openStarts = true
-  w.onOpen = () => void w.existsFails.add(`${ROOT}/src/.git`)
+  w.onOpen = () => void (w.rootFails = 1)
   await start($)
   expect(await exitPlan($)).toEqual(w.nativeAnswer)
   await after(1000)
-  expect([w.existsFails.size, opens(w), w.toasts, w.spawns, w.plan, w.native]).toEqual([0, [START], [NOT_STARTED_TOAST], [], null, [PLAN]])
+  expect([w.rootFails, opens(w), w.toasts, w.spawns, w.plan, w.native]).toEqual([0, [START], [NOT_STARTED_TOAST], [], null, [PLAN]])
 })
 
 test('a review kept from an earlier load is started again at the load by the project rule', { options: { plan: 'inbox' } }, async ($, on) => {

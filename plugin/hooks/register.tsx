@@ -592,18 +592,17 @@ function newTopic(now: number, session: string): string {
 }
 
 // project_root() in common.py, where signoff plan puts a relative folder: from the real folder up, the nearest that
-// has a .git or holds a .signoff folder that is no link, never the home folder or /.
+// has a .git of any kind or holds a .signoff folder that is no link, never the home folder or /. Each folder's own
+// listing gives its entries as they stand, so no link is followed (stat would follow one); a failed listing is no
+// marker there.
 async function projectRoot($: Engine, from: string): Promise<string | undefined> {
   const home = await $.env.get('HOME')
   const real = async (path: string) => (await $.fs.stat(path, { resolve: true }).catch(() => undefined))?.realPath
   const homeReal = isAbsolute(home) ? await real(home) : undefined
-  const isMarker = async (path: string) => {
-    if (!(await $.fs.exists(path))) return false
-    const stat = await $.fs.stat(path)
-    return stat.kind === 'dir' && !stat.isLink
-  }
   for (let up = await real(from); up && up !== '/'; up = up.slice(0, up.lastIndexOf('/')) || '/') {
-    if (up !== homeReal && ((await $.fs.exists(`${up}/.git`)) || (await isMarker(`${up}/.signoff`)))) return up
+    if (up === homeReal) continue
+    const entries = await $.fs.list(up).catch(() => [])
+    if (entries.some(e => e.name === '.git' || (e.name === '.signoff' && e.kind === 'dir' && !e.isLink))) return up
   }
   return undefined
 }

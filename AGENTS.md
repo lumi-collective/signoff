@@ -595,7 +595,9 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   plugin, so `inbox hook` always exits 0 (exit 2 would block a prompt or a stop), prints nothing (SessionStart and
   UserPromptSubmit stdout goes into the model's context) but the hand-over below, and writes nothing while
   `inbox_on()` is false, nor for
-  input it cannot read, a session id that is not a plain id, or a `cwd` outside any project. Otherwise it writes,
+  input it cannot read, a session id that is not a plain id, or a `cwd` outside any project.
+  `project_root()` reads markers by `lstat`: any `.git` counts, a `.signoff` only as a folder (no link, no junction).
+  Otherwise it writes,
   atomically, 0600 in 0700 folders, `projects/<id>.json` (`schema, id, root, name`; when absent, so an optional `todo` the user set,
   which the hooks never write, stays) and
   `sessions/<session>.json` (`schema, session, project, pid, state, at`; `state` is `idle`, `working` or

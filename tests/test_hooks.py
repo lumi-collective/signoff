@@ -1055,14 +1055,15 @@ class ProjectRootInStep(unittest.TestCase):
     def test_the_table_holds_every_arm(self):
         cases = project_root_cases()
         kinds = {(path.rsplit("/", 1)[1], kind) for c in cases for path, kind in c["markers"].items()}
-        self.assertEqual(kinds, {(".git", "dir"), (".git", "file"), (".signoff", "dir"), (".signoff", "link"),
-                                 (".signoff", "file")})
+        self.assertEqual(kinds, {(".git", "dir"), (".git", "file"), (".git", "link"), (".git", "dangling"),
+                                 (".signoff", "dir"), (".signoff", "link"), (".signoff", "file"),
+                                 (".signoff", "dangling")})
         self.assertTrue(any("home" in c for c in cases))
         self.assertTrue(any("/.git" in c["markers"] for c in cases))
         self.assertTrue(any(c["root"] is None for c in cases))
 
     def test_project_root_agrees_with_the_table(self):
-        exists = Path.exists
+        lstat = os.lstat
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, HOME=str(Path(tmp) / "home")):
             if signoff.project_root(tmp) is not None:  # the cases with no root would find the one around TMPDIR
                 self.skipTest("the temporary folder lies inside a project")
@@ -1079,7 +1080,7 @@ class ProjectRootInStep(unittest.TestCase):
                 top = False
                 for path, kind in c["markers"].items():
                     if path == "/.git":
-                        top = True  # the real top folder: never planted, only seen through Path.exists
+                        top = True  # the real top folder: never planted, only seen through os.lstat
                         continue
                     p = at(path)
                     p.parent.mkdir(parents=True, exist_ok=True)
@@ -1087,13 +1088,15 @@ class ProjectRootInStep(unittest.TestCase):
                         p.mkdir()
                     elif kind == "file":
                         p.write_bytes(b"")
+                    elif kind == "dangling":
+                        p.symlink_to(base / "work" / "missing", target_is_directory=True)
                     else:
                         p.symlink_to(base / "work" / "elsewhere", target_is_directory=True)
 
-                def seen(self, *args, **kwargs):
-                    return str(self) == "/.git" or exists(self, *args, **kwargs)
+                def seen(path, *args, **kwargs):
+                    return lstat(base if str(path) == "/.git" else path, *args, **kwargs)
 
-                at_top = mock.patch.object(Path, "exists", seen) if top else contextlib.nullcontext()
+                at_top = mock.patch.object(os, "lstat", seen) if top else contextlib.nullcontext()
                 with mock.patch.dict(os.environ, HOME=str(at(c.get("home", "/home/test")))), at_top:
                     found = signoff.project_root(start)
                 self.assertEqual(found, at(c["root"]) if c["root"] else None)

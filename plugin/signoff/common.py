@@ -187,17 +187,29 @@ MAX_REF = 300  # characters of a todo item's first line that name it in a reques
 
 def project_root(path):
     """The root of the project a decisions file or folder belongs to, or None. The server knows no project root, so
-    it looks up from the decisions folder: the nearest folder that has a .git (a folder or a file) or holds a .signoff
-    folder (not a link: decisions under a link resolve to its target, so they would not map here). The home folder is
-    never one (a dotfiles repo there would show the login name). A decisions folder with neither marker has no
-    project."""
+    it looks up from the decisions folder: the nearest folder that has a .git or holds a .signoff folder. Both are
+    read with lstat and no link is followed: any .git counts (a folder, a file, a link), a .signoff only as a folder
+    that is no link and no junction (decisions under a link resolve to its target, so they would not map here). A
+    marker lstat cannot read is no marker. The home folder is never one (a dotfiles repo there would show the login
+    name). A decisions folder with neither marker has no project."""
     path = Path(path).resolve()
     home = Path.home().resolve()
     for up in [path] + list(path.parents):
-        marker = up / DEFAULT_FOLDER
-        if ((up / ".git").exists() or marker.is_dir() and not marker.is_symlink()) and up != home and up.name:
+        if (_lstat(up / ".git") or _is_plain_folder(_lstat(up / DEFAULT_FOLDER))) and up != home and up.name:
             return up
     return None
+
+
+def _lstat(path):
+    try:
+        return os.lstat(str(path))
+    except OSError:
+        return None
+
+
+def _is_plain_folder(st):
+    # A junction lstats as a folder on Windows: its name-surrogate reparse tag tells it apart.
+    return st is not None and stat.S_ISDIR(st.st_mode) and not getattr(st, "st_reparse_tag", 0) & 0x20000000
 
 
 def project_name(path):

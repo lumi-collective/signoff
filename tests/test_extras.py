@@ -596,6 +596,51 @@ class ProjectName(unittest.TestCase):
         self.assertIsNone(signoff.project_root(self.base / "linked"))
         self.assertIsNone(signoff.project_root(self.base / "linked" / ".signoff" / "topic"))
 
+    @unittest.skipIf(os.name == "nt", "symlinks need extra rights on Windows")
+    def test_a_dangling_git_link_marks_the_root(self):
+        # .git is read with lstat: that it is there is enough, its target is never looked at.
+        self.topic("dangling", "sub")
+        (self.base / "dangling" / ".git").symlink_to(self.base / "nowhere")
+        self.assertEqual(signoff.project_root(self.base / "dangling" / "sub"), self.base / "dangling")
+
+    @unittest.skipIf(os.name == "nt", "symlinks need extra rights on Windows")
+    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root reads a closed folder")
+    def test_links_into_a_closed_folder_are_read_without_following(self):
+        closed = self.topic("closed")
+        self.topic("proj", "sub")
+        (self.base / "proj" / ".git").symlink_to(closed / "git")
+        (self.base / "proj" / "sub" / ".signoff").symlink_to(closed / "signoff", target_is_directory=True)
+        closed.chmod(0o000)
+        self.addCleanup(closed.chmod, 0o700)
+        self.assertEqual(signoff.project_root(self.base / "proj" / "sub"), self.base / "proj")
+
+    def test_no_marker_is_stat_with_following(self):
+        self.topic("plain", ".signoff")
+        self.topic("plain", "sub")
+
+        def refuse(real):
+            def spy(*args, **kwargs):
+                if Path(str(args[0])).name in (".git", ".signoff"):
+                    raise AssertionError("a marker was stat with following: %s" % args[0])
+                return real(*args, **kwargs)
+            return spy
+        with mock.patch.object(Path, "exists", refuse(Path.exists)), \
+                mock.patch.object(Path, "is_dir", refuse(Path.is_dir)), \
+                mock.patch.object(os, "stat", refuse(os.stat)), \
+                mock.patch.object(os.path, "exists", refuse(os.path.exists)), \
+                mock.patch.object(os.path, "isdir", refuse(os.path.isdir)):
+            self.assertEqual(signoff.project_root(self.base / "plain" / "sub"), self.base / "plain")
+
+    @unittest.skipUnless(os.name == "nt", "junctions are a Windows folder kind")
+    def test_a_signoff_junction_marks_no_root_and_a_git_junction_does(self):
+        import _winapi
+        self.topic("shared", "topic")
+        self.topic("joined", "sub")
+        _winapi.CreateJunction(str(self.base / "shared"), str(self.base / "joined" / "sub" / ".signoff"))
+        self.assertIsNone(signoff.project_root(self.base / "joined" / "sub"))
+        _winapi.CreateJunction(str(self.base / "shared"), str(self.base / "joined" / ".git"))
+        self.assertEqual(signoff.project_root(self.base / "joined" / "sub"), self.base / "joined")
+
     def test_a_signoff_folder_at_home_makes_home_no_root(self):
         self.topic(".signoff", "t")
         self.topic("sub")
