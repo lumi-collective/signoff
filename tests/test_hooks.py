@@ -406,7 +406,23 @@ class LiveWaiting(HookBase):
         self.run_hook(self.event("Stop", session=b), env=env)
         self.assertEqual(self.flag(), b"")
 
-    @unittest.skipIf(sys.platform == "win32", "_alive() takes every pid there for alive (no inbox on Windows)")
+    def test_a_wait_keeps_the_turns_time_only_for_the_same_process(self):
+        # A session's at is the time _alive() checks its pid against: beside a new pid an old at reads as dead.
+        old = "2026-01-01T00:00:00Z"
+        path = self.home / "sessions" / "3f2a9c1e-0b7d-4e55-9a10-6c2b8d4e7f01.json"
+        path.parent.mkdir()
+        env = {k: v for k, v in self.env.items() if k != "SIGNOFF_CLAUDE_PID"}
+        for was, now, keeps in ((4321, 4321, True), (None, None, True), (4321, 4322, False), (None, 4321, False)):
+            signoff.write_atomic(path, json.dumps({"schema": 1, "session": path.stem, "project": self.pid,
+                                                   "pid": was, "state": "idle", "at": old}))
+            self.asks(env=dict(env, SIGNOFF_CLAUDE_PID=str(now)) if now else env)
+            s = self.session()
+            self.assertEqual((s["state"], s["pid"], s["waiting"], s["at"] == old), ("idle", now, "permission", keeps),
+                             (was, now))
+            self.run_hook(self.event("PostToolUse"), env=dict(env, SIGNOFF_CLAUDE_PID="4323"))  # a clear, too
+            s = self.session()
+            self.assertEqual((s["state"], s["pid"], "waiting" in s, s["at"] == old), ("idle", 4323, False, False))
+
     def test_a_dead_session_does_not_keep_the_flag_on(self):
         # A Claude Code killed while it waited leaves its file as it was: it must not cost every tool call a Python.
         self.asks(session="dead-1", env=dict(self.env, SIGNOFF_CLAUDE_PID=str(dead_pid())))
@@ -471,10 +487,7 @@ class HandOver(HookBase):
         write_request(self.home, self.pid, self.R[1])
         self.other()
         self.assertEqual(self.start(), "")
-        changes = [{"state": "ended"}, {"pid": None}, {"project": "f" * 16}]
-        if sys.platform != "win32":  # _alive() takes every pid there for alive (no inbox on Windows)
-            changes.insert(1, {"pid": dead_pid()})
-        for change in changes:
+        for change in ({"state": "ended"}, {"pid": dead_pid()}, {"pid": None}, {"project": "f" * 16}):
             self.other(**change)
             self.assertEqual(len(self.lines(self.start())), 1, change)
         old = self.other()
@@ -1420,6 +1433,96 @@ class Home(unittest.TestCase):
             p = subprocess.run([sys.executable, "-I", "-B", SCRIPT, "inbox"], capture_output=True, timeout=30, cwd=tmp)
             self.assertEqual(p.returncode, 1)  # the plain run: "inbox" is a missing decisions file
             self.assertIn(b"inbox", p.stderr)
+
+
+def utc(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def log(values):
+    """Every measurement on stderr before any assert, so a red run on the CI still reports each one."""
+    for key, value in values.items():
+        sys.stderr.write("\n  %s: %r" % (key, value))
+    sys.stderr.write("\n")
+
+
+class Alive(unittest.TestCase):
+    """_alive(pid, since): on POSIX os.kill, which never reads since; on Windows OpenProcess with a handle that may
+    only query, where a process made more than 2 s after since (a runs/ entry's started, a session's at) is
+    another one under a reused pid. It never raises."""
+
+    @unittest.skipUnless(sys.platform == "win32", "the Windows branch")
+    def test_windows_ended_own_reused_and_out_of_range(self):
+        gone = subprocess.Popen([sys.executable, "-c", "pass"])
+        gone.wait()
+        before = time.time()
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        values = {"an ended child": signoff._alive(gone.pid),
+                  "this process": signoff._alive(os.getpid()),
+                  "this process, since now": signoff._alive(os.getpid(), signoff.utc_now()),
+                  "this process, since long before it started": signoff._alive(os.getpid(), "1970-01-01T00:00:01Z"),
+                  "a child, since a minute before it started": signoff._alive(child.pid, utc(before - 60)),
+                  "a child, since just before it started": signoff._alive(child.pid, utc(before)),
+                  "0": signoff._alive(0), "2**32 + 4": signoff._alive(2 ** 32 + 4), "-1": signoff._alive(-1),
+                  "True": signoff._alive(True)}
+        log(values)
+        self.assertEqual(values, {"an ended child": False, "this process": True, "this process, since now": True,
+                                  "this process, since long before it started": False,
+                                  "a child, since a minute before it started": False,
+                                  "a child, since just before it started": True,
+                                  "0": False, "2**32 + 4": False, "-1": False, "True": False})
+
+    @unittest.skipUnless(sys.platform == "win32", "the Windows branch")
+    def test_windows_access_denied_other_errors_and_the_rights_asked(self):
+        import _winapi
+        import ctypes
+        values = {}
+        for label, error in (("access denied", ctypes.WinError(5)), ("invalid parameter", ctypes.WinError(87)),
+                             ("not an OSError", RuntimeError("x"))):
+            with mock.patch.object(_winapi, "OpenProcess", side_effect=error):
+                values[label] = (signoff._alive(os.getpid()), signoff._alive(os.getpid(), signoff.utc_now()))
+        with mock.patch.object(_winapi, "GetExitCodeProcess", return_value=0):
+            values["exited"] = signoff._alive(os.getpid())
+        with mock.patch.object(_winapi, "OpenProcess", wraps=_winapi.OpenProcess) as spy:
+            signoff._alive(os.getpid())
+            signoff._alive(os.getpid(), signoff.utc_now())
+        values["rights asked"] = sorted({c[0][0] for c in spy.call_args_list})
+        values["pid 4 (System; logged only)"] = (signoff._alive(4), signoff._alive(4, signoff.utc_now()))
+        log(values)
+        self.assertEqual(values["access denied"], (True, False))
+        self.assertEqual(values["invalid parameter"], (False, False))
+        self.assertEqual(values["not an OSError"], (False, False))
+        self.assertIs(values["exited"], False)
+        self.assertEqual(values["rights asked"], [0x1000])  # PROCESS_QUERY_LIMITED_INFORMATION only
+
+    def test_a_bad_time_is_no_time(self):
+        for since in (None, 5, 1.5, b"2026-01-01T00:00:00Z", ["x"], "", "now", "2026-99-99T00:00:00Z",
+                      "2026-01-01 00:00:00"):
+            self.assertIs(signoff._alive(os.getpid(), since), True, since)
+
+    def test_each_reader_passes_its_time(self):
+        at, started, project = "2026-01-02T03:04:05Z", "2026-01-02T03:04:06Z", "a" * 16
+        s = {"schema": 1, "session": "s1", "project": project, "pid": 4321, "state": "working", "at": at,
+             "waiting": "permission"}
+        with tempfile.TemporaryDirectory() as tmp, patch_all("_alive", return_value=True) as spy:
+            home = Path(tmp).resolve()
+            for folder in ("sessions", "runs"):
+                (home / folder).mkdir()
+            (home / "sessions" / "s1.json").write_text(json.dumps(s), encoding="utf-8")
+            e = {"schema": 1, "run": "ab" * 8, "project": None, "folder": str(home), "rounds": ["round-01.json"],
+                 "mode": "waiter", "pid": 4322, "started": started}
+            (home / "runs" / "r.json").write_text(json.dumps(e), encoding="utf-8")
+            for label, call, args in (
+                    ("a waiting session", lambda: signoff._may_wait(s), (4321, at)),
+                    ("another session", lambda: signoff._session_elsewhere(home, project, "s2", "1"), (4321, at)),
+                    ("the inbox's live sessions", lambda: signoff.InboxServer._live([s], {project: {"name": "p"}}),
+                     (4321, at)),
+                    ("a plan's waited rounds", lambda: signoff._waited_on(home, home), (4322, started))):
+                spy.reset_mock()
+                call()
+                self.assertEqual([tuple(c[0]) for c in spy.call_args_list], [args], label)
 
 
 if __name__ == "__main__":

@@ -2141,7 +2141,7 @@ def _waited_on(home, folder):
     names, runs = set(), home / "runs"
     for path in runs.glob("[!.]*.json") if runs.is_dir() else ():
         e = _read_json(path) if _recent(path, RUNS_MAX_AGE) else None
-        if _entry_ok(e) and "ended" not in e and _alive(e["pid"]) and _same([e["folder"]], str(folder)):
+        if _entry_ok(e) and "ended" not in e and _alive(e["pid"], e["started"]) and _same([e["folder"]], str(folder)):
             names.update(e["rounds"])
     return names
 

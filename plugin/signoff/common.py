@@ -95,37 +95,31 @@ def try_lock(path, create=True):
     """Take an exclusive advisory lock on path without waiting. Returns the descriptor that holds it (unlock() lets
     go, as does the process ending; it is not inherited by child processes), or None when another one holds it.
     Lock files are empty files of their own: on Windows a lock also blocks reading the bytes it covers.
-    NoLocks when the file system cannot lock; any other OSError (a link, FIFO, socket or folder at path, or no
-    access) is no lock. A FIFO or socket gives NO_LOCKS errors too, so only a regular file's count."""
-    if sys.platform == "win32":  # as before: every failure but a held lock or a missing file is NoLocks
-        try:
-            fd = os.open(str(path), os.O_RDWR | (os.O_CREAT if create else 0), 0o600)
-        except OSError as e:
-            if not create and isinstance(e, FileNotFoundError):
-                raise
-            raise NoLocks(e.errno, e.strerror)
-        try:
-            import msvcrt
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-            return fd
-        except OSError as e:
-            os.close(fd)
-            if isinstance(e, BlockingIOError) or e.errno == errno.EACCES:
-                return None
-            raise NoLocks(e.errno, e.strerror)
-    import fcntl
-    # Non-blocking, so a FIFO there cannot stall the open; never through a link.
-    fd = os.open(str(path), os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | (os.O_CREAT if create else 0), 0o600)
+    NoLocks when the file system cannot lock (on POSIX only: on Windows every error but a held lock is a plain
+    OSError); any other OSError (a link, FIFO, socket or folder at path, or no access) is no lock. A FIFO or socket
+    gives NO_LOCKS errors too, so only a regular file's count."""
+    win = sys.platform == "win32"
+    if win:
+        import msvcrt
+        # No O_NOFOLLOW there: a link to a regular file is followed (docs/limits.md).
+        fd = os.open(str(path), os.O_RDWR | (os.O_CREAT if create else 0), 0o600)
+    else:
+        import fcntl
+        # Non-blocking, so a FIFO there cannot stall the open; never through a link.
+        fd = os.open(str(path), os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW | (os.O_CREAT if create else 0), 0o600)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError(errno.EINVAL, "not a regular file")
         try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if win:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as e:
             if isinstance(e, BlockingIOError) or e.errno == errno.EACCES:
                 os.close(fd)
                 return None
-            if e.errno in NO_LOCKS:
+            if not win and e.errno in NO_LOCKS:
                 raise NoLocks(e.errno, e.strerror)
             raise
         return fd
@@ -305,11 +299,24 @@ def _recent(path, max_age):
         return False
 
 
-def _alive(pid):
-    """Whether a run's process is still there. A run killed some other way than Ctrl+C, SIGTERM or SIGHUP leaves no
-    ended in its entry."""
-    if sys.platform == "win32":
-        return True  # os.kill would end the process there; the inbox does not run on Windows yet
+def _epoch(stamp):
+    """Seconds since 1970 for a time like 2026-01-01T12:00:00Z, or None: the pattern alone lets 2026-99-99 through."""
+    try:
+        return datetime.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=datetime.timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def _alive(pid, since=None):
+    """Whether a run's or a session's process is still there. A run killed some other way than Ctrl+C, SIGTERM or
+    SIGHUP leaves no ended in its entry. since, the time its file was written (a runs/ entry's started, a session's
+    at), is read on Windows only: a process made more than 2 s after it is another one under a reused pid."""
+    if sys.platform == "win32":  # os.kill would end the process there
+        try:
+            return _alive_windows(pid, _epoch(since) if isinstance(since, str) else None)
+        except Exception:  # a hook must never fail on a look
+            return False
     try:
         os.kill(pid, 0)
     except PermissionError:
@@ -317,6 +324,37 @@ def _alive(pid):
     except (OSError, OverflowError):  # OverflowError: a pid past the C int, so no process has it
         return False
     return True
+
+
+def _alive_windows(pid, since):
+    if type(pid) is not int or not 0 < pid < 2 ** 32:
+        return False
+    import _winapi
+    try:
+        handle = _winapi.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION, nothing more
+    except OSError as e:
+        # Access denied: a process is there (another user's, or a system one); with a time it is not the one meant.
+        return getattr(e, "winerror", None) == 5 and since is None
+    try:
+        if _winapi.GetExitCodeProcess(handle) != 259:  # STILL_ACTIVE
+            return False
+        return since is None or _created(handle) <= since + 2
+    finally:
+        _winapi.CloseHandle(handle)
+
+
+def _created(handle):
+    """A process's creation time, in seconds since 1970."""
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # its own, so no argtypes are set for anyone else
+    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
+    kernel32.GetProcessTimes.restype = wintypes.BOOL
+    times = [wintypes.FILETIME() for _ in range(4)]
+    if not kernel32.GetProcessTimes(handle, *[ctypes.byref(t) for t in times]):
+        raise ctypes.WinError(ctypes.get_last_error())
+    # 100 ns units since 1601-01-01, which is 11644473600 s before 1970-01-01.
+    return ((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime) / 1e7 - 11644473600
 
 
 def _entry_ok(e):

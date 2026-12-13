@@ -38,11 +38,11 @@ WAITING_FLAG = "waiting.flag"  # in the home: a byte while some session may wait
 def _may_wait(s):
     """Whether a session file says its session waits on the user and may still live. No pid (Windows) counts: a
     stale "yes" costs a Python start at a tool call, a stale "no" would keep a row that is no longer true."""
-    # shortcut: a reused pid keeps a killed session's wait (and the flag) on until its file is SESSIONS_MAX_AGE old;
-    # compare the process's start time with the file's if that bites.
+    # shortcut: on POSIX a reused pid keeps a killed session's wait (and the flag) on until its file is
+    # SESSIONS_MAX_AGE old; Windows compares the process's start with the file's at.
     pid = s.get("pid") if isinstance(s, dict) else None
     return (isinstance(s, dict) and s.get("waiting") == "permission" and s.get("state") != "ended"
-            and (pid is None or (type(pid) is int and pid > 0 and _alive(pid))))
+            and (pid is None or (type(pid) is int and pid > 0 and _alive(pid, s.get("at")))))
 
 
 def _any_waits(home):
@@ -113,7 +113,9 @@ def inbox_hook():
          "state": HOOK_STATES.get(name, "working"), "at": utc_now()}
     if name not in HOOK_STATES and old and old.get("state") in HOOK_STATES.values() and isinstance(old.get("at"), str) \
             and SAVED_PATTERN.fullmatch(old["at"]):
-        s["state"], s["at"] = old["state"], old["at"]  # a wait starts or ends mid-turn: the state stays
+        s["state"] = old["state"]  # a wait starts or ends mid-turn: the state stays
+        if old.get("pid") == s["pid"]:  # and its time, for the same process only: _alive() checks pid against at
+            s["at"] = old["at"]
     # Claude Code's environment, inherited through hook.sh, says a session runs in the background (claude --bg), the
     # only kind `claude attach` reaches (CLI 2.1.319: ATTENDED 0 and a job folder there, 1 and none interactively).
     # ATTENDED decides when it is set: a claude started from a background session's shell inherits its job folder.
@@ -140,7 +142,7 @@ def _session_elsewhere(home, project, session, claude):
         s = _read_json(path, 4096) if path.stem != session and _recent(path, SESSIONS_MAX_AGE) else None
         pid = s.get("pid") if s else None
         if (s and s.get("project") == project and s.get("state") != "ended" and type(pid) is int and pid > 0
-                and str(pid) != claude and _alive(pid)):
+                and str(pid) != claude and _alive(pid, s.get("at"))):
             return True
     return False
 

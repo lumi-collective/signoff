@@ -128,3 +128,7 @@ On Windows:
   still gives the working folder.
 - With a `PATH` that starts with an empty element (`;…`), cmd finds no `py` for `signoff.cmd` and says `'py' is
   not recognized`. Remove the leading `;` from `PATH`.
+- A round's lock file that is a link to a regular file is followed there, because Python has no `O_NOFOLLOW`
+  on Windows. Only someone who can already write in the topic folder can put one there.
+- On a file system that cannot lock, a run stops with a line that says to move the lock file away, which does not
+  help there. Keep the rounds on a local disk.

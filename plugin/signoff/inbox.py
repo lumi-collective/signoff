@@ -14,9 +14,9 @@ from pathlib import Path
 
 from common import (BAD_ENV_PORT, CONTROL_CHARS, DEFAULT_FOLDER, DENSITIES, EXIT_DONE, EXIT_ERROR, EXIT_TIMEOUT, HEX16,
                     MAX_REF, MAX_REQUEST_TEXT, PALETTES, SAVED_PATTERN, NoLocks, SESSIONS_MAX_AGE, SORTS, THEMES, _alive,
-                    _entry_ok, _json_object, _mtime, _one_line, _read_file, _read_json, _recent, env_port, inbox_alive,
-                    inbox_home, json_loads, plugin_version, port_in_use, project_id, project_name, project_root,
-                    read_prefs, read_regular, read_request, taken_port, try_lock, unlock, utc_now, write_atomic)
+                    _entry_ok, _epoch, _json_object, _mtime, _one_line, _read_file, _read_json, _recent, env_port,
+                    inbox_alive, inbox_home, json_loads, plugin_version, port_in_use, project_id, project_name,
+                    project_root, read_prefs, read_regular, read_request, taken_port, try_lock, unlock, utc_now, write_atomic)
 from history import _History
 from rounds import (DecisionsError, HISTORY_ROUTE, MAX_CONTEXT, MAX_ROUND_BODY, RUNS_MAX_AGE, Round, _Rounds, _Server,
                     _closes, _fence, _indent, _inline, _inside, _leading_tabs, _marker, _open_browser, _who,
@@ -258,15 +258,6 @@ ANSWER_TEXT = ("These rounds are answered, but the Signoff run that asked them e
                "again.")
 MAX_ROW_ITEMS = 60  # item titles a round's row carries for the list's search
 MAX_ROW_TEXT = 200  # characters of each
-
-
-def _epoch(stamp):
-    """Seconds since 1970 for a time like 2026-01-01T12:00:00Z, or None: the pattern alone lets 2026-99-99 through."""
-    try:
-        return datetime.datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(
-            tzinfo=datetime.timezone.utc).timestamp()
-    except ValueError:
-        return None
 
 
 def _put_back(e, mtime):
@@ -894,11 +885,11 @@ class InboxServer(_Server):
         and that does not wait. `attach` is the session id's first 8 hex digits, for a background session only:
         `claude attach` reaches no other (CLI 2.1.319)."""
         waiting, idle, now = [], [], time.time()
-        # shortcut: a live pid is taken as the session's; a session killed while it waited, its pid reused, stays a
-        # counted row until its file is SESSIONS_MAX_AGE old. Compare `at` with the process's start time if that bites.
+        # shortcut: on POSIX a live pid is taken as the session's (Windows compares `at` with the process's start); a
+        # session killed while it waited, its pid reused, stays a counted row until its file is SESSIONS_MAX_AGE old.
         for s in sessions:
             p, pid = projects.get(s["project"]), s.get("pid")
-            if not p or s["state"] == "ended" or type(pid) is not int or pid <= 0 or not _alive(pid):
+            if not p or s["state"] == "ended" or type(pid) is not int or pid <= 0 or not _alive(pid, s["at"]):
                 continue
             short = s["session"][:8]
             row = dict(_who(s["project"], p["name"]),
@@ -1150,9 +1141,9 @@ class InboxServer(_Server):
             e = _read_json(path)
             if not _entry_ok(e):
                 continue
-            # shortcut: a live pid is taken as the run's; a pid reused by another process keeps a killed run listed
-            # until its entry is RUNS_MAX_AGE old. Compare `started` with the process's start time if that bites.
-            if "ended" not in e and _alive(e["pid"]):
+            # shortcut: on POSIX a live pid is taken as the run's (Windows compares `started` with the process's
+            # start); a pid reused by another process keeps a killed run listed until its entry is RUNS_MAX_AGE old.
+            if "ended" not in e and _alive(e["pid"], e["started"]):
                 live.setdefault((e["folder"], tuple(e["rounds"])), []).append(e)
             elif e["project"] is not None and e.get("mode") == "plan":
                 planned.update((e["folder"], n) for n in e["rounds"])

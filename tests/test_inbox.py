@@ -1842,6 +1842,19 @@ class InboxLive(InboxTest):
         for row in data["waiting"][1:] + data["idle"]:
             self.assertLessEqual(set(row), {"project", "name", "mono", "color", "kind", "since", "attach"})
 
+    def test_a_look_passes_each_runs_started_and_each_sessions_at(self):
+        # On Windows _alive() takes a process made after that time for another one under a reused pid.
+        e = self.register()
+        s = self.waits(self.BG)
+        server = self.start()
+        with patch_all("_alive", return_value=True) as spy:
+            with server.scan_lock:
+                server._scan()
+            self.assertIn(((e["pid"], e["started"]), {}), spy.call_args_list)
+            spy.reset_mock()
+            self.page()  # its request runs on the server's thread, which takes the look's lock
+            self.assertIn(((s["pid"], s["at"]), {}), spy.call_args_list)
+
 
 def question(qid, rec="a", **extra):
     item = {"id": qid, "title": "Question " + qid,

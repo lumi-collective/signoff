@@ -1170,7 +1170,6 @@ class CliPlan(unittest.TestCase):
         self.answer(1, folder / PLAN_TOPIC)
         self.handed_over(proc, 1, folder / PLAN_TOPIC)
 
-    @unittest.skipIf(sys.platform == "win32", "_alive() takes every pid there for alive, so the gone call still holds")
     def test_a_new_call_closes_the_open_older_rounds_and_takes_the_next_number(self):
         self.seed(1)
         self.seed(2, done=True)
@@ -1203,7 +1202,6 @@ class CliPlan(unittest.TestCase):
         self.answer(6, choice="revise")
         self.handed_over(proc, 6)
 
-    @unittest.skipIf(sys.platform == "win32", "_alive() takes every pid there for alive, so the killed call still holds")
     def test_the_past_decisions_page_opens_a_plan_topic(self):
         # Old rounds stay readable: a topic as two plan reviews leave it, the first replaced, the second answered.
         self.live()
@@ -1843,6 +1841,143 @@ class Launcher(unittest.TestCase):
                                                            runs[key].stderr))
                 self.assertIn("'py' is not recognized", runs[key].stderr,
                               (key, "docs/limits.md: a leading ';' finds no py"))
+
+
+# A second process with its own locks: one command per line on stdin (lock <path>, unlock, stat <path>), one answer
+# per line on stdout. Python's own handle: a lock of this test's process would not stop its own second ask.
+LOCKER = r"""
+import os, sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+import common
+held = None
+for line in sys.stdin:
+    op, _, path = line.rstrip("\n").partition(" ")
+    try:
+        if op == "lock":
+            fd = common.try_lock(Path(path))
+            held = fd if fd is not None else held
+            out = "busy" if fd is None else "got"
+        elif op == "unlock":
+            common.unlock(held)
+            held, out = None, "ok"
+        else:
+            out = str(os.stat(path).st_mtime_ns)
+    except OSError as e:
+        out = "%s errno %s winerror %s" % (type(e).__name__, e.errno, getattr(e, "winerror", None))
+    print(out, flush=True)
+"""
+
+
+@unittest.skipUnless(sys.platform == "win32", "msvcrt.locking: Windows")
+class WindowsLock(unittest.TestCase):
+    """try_lock on Windows: only a held lock is busy (EACCES or BlockingIOError); any other error is a plain OSError,
+    never NoLocks; and a lock file must be a regular file, as on POSIX. Measurements go to stderr before the asserts."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.home = Path(self._tmp.name).resolve()
+        (self.home / "inbox.lock").write_bytes(b"")
+
+    def locker(self):
+        proc = subprocess.Popen([sys.executable, "-I", "-B", "-c", LOCKER, str(ROOT / "plugin" / "signoff")],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, universal_newlines=True)
+        self.addCleanup(proc.wait, 20)
+        self.addCleanup(proc.stdin.close)
+
+        def ask(line):
+            proc.stdin.write(line + "\n")
+            proc.stdin.flush()
+            return proc.stdout.readline().strip()
+        return ask
+
+    def log(self, values):
+        for key, value in values.items():
+            sys.stderr.write("\n  %s: %r" % (key, value))
+        sys.stderr.write("\n")
+
+    def test_two_processes_on_one_inbox_lock(self):
+        path = str(self.home / "inbox.lock")
+        a, b = self.locker(), self.locker()
+        values = {"a": a("lock " + path), "b": b("lock " + path)}
+        values["a lets go"] = a("unlock")
+        values["b again"] = b("lock " + path)
+        values["a after b"] = a("lock " + path)
+        self.log(values)
+        self.assertEqual(sorted((values["a"], values["b"])), ["busy", "got"])
+        self.assertEqual((values["a"], values["b again"], values["a after b"]), ("got", "got", "busy"))
+
+    def test_a_touch_of_a_held_lock_shows_and_keeps_it_held(self):
+        # The inbox touches inbox.lock at each look while it holds it; the mod and the hooks read that time.
+        path = self.home / "inbox.lock"
+        fd = signoff.try_lock(path)
+        self.assertIsNotNone(fd)
+        self.addCleanup(signoff.unlock, fd)
+        when = int(time.time()) - 1000
+        try:
+            os.utime(str(path), (when, when))
+            touched = "ok"
+        except OSError as e:
+            touched = "%s errno %s winerror %s" % (type(e).__name__, e.errno, getattr(e, "winerror", None))
+        other = self.locker()
+        values = {"python": sys.version.split()[0], "utime": touched, "seen": other("stat " + str(path)),
+                  "set": str(when * 10 ** 9), "other process's lock": other("lock " + str(path))}
+        self.log(values)
+        self.assertEqual(values["utime"], "ok")
+        self.assertEqual(values["seen"], values["set"])
+        self.assertEqual(values["other process's lock"], "busy")
+
+    def test_a_folder_at_a_lock_is_a_plain_error_and_a_missing_file_stays_missing(self):
+        folder = self.home / "x.lock"
+        folder.mkdir()
+        (folder / "kept").write_bytes(b"")
+        with self.assertRaises(OSError) as caught:
+            signoff.try_lock(folder)
+        self.log({"a folder": repr(caught.exception)})
+        self.assertNotIsInstance(caught.exception, signoff.NoLocks)
+        with self.assertRaises(FileNotFoundError):
+            signoff.try_lock(self.home / "none.lock", create=False)
+
+    def test_a_folder_at_a_rounds_lock_stops_the_run(self):
+        # A run takes round locks while inbox.lock is there and no inbox holds it.
+        rounds = Rounds(2)
+        self.addCleanup(rounds.cleanup)
+        lock = rounds.path / "round-01.json.lock"
+        lock.mkdir()
+        (lock / "kept").write_bytes(b"")  # as a repository could bring it
+        proc = start(rounds, "--timeout", "0.05", env=dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home)))
+        self.addCleanup(stop_all)
+        try:
+            out, err = proc.communicate(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out, err = proc.communicate()
+        self.log({"exit": proc.returncode, "stdout": out, "stderr": err.replace(str(rounds.path), "<topic>")})
+        self.assertEqual((proc.returncode, out), (1, ""), err)
+        self.assertEqual(len(err.strip().splitlines()), 1, err)
+        self.assertIn("move it away", err)
+        self.assertIn(str(lock), err)
+
+    def test_a_lock_file_that_links_to_a_regular_file(self):
+        # Logged only: Python has no O_NOFOLLOW on Windows, so the link is expected to be followed.
+        target = self.home / "target.lock"
+        target.write_bytes(b"")
+        link = self.home / "link.lock"
+        try:
+            os.symlink(str(target), str(link))
+        except OSError as e:
+            self.skipTest("no link: %s" % e)
+        try:
+            fd = signoff.try_lock(link)
+            got = "got" if fd is not None else "busy"
+        except OSError as e:
+            fd, got = None, repr(e)
+        other = self.locker()
+        values = {"through the link": got, "the target from another process": other("lock " + str(target))}
+        if fd is not None:
+            signoff.unlock(fd)
+        self.log(values)
 
 
 class WriteAtomic(unittest.TestCase):
