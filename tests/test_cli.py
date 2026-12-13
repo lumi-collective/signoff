@@ -1762,8 +1762,9 @@ class Launcher(unittest.TestCase):
     def test_cmd_with_a_leading_empty_path_element(self):
         # PATH=;<System32>;<py folder> makes the fixed launcher say "'py' is not recognized" (measured on the CI
         # runner and on a PC): that exit is pinned, as docs/limits.md says. The trailing ';', the middle ';;' and
-        # the '.' control are still measurements: logged, their exits not asserted until a later commit pins them.
-        # The working folder's py.bat never running is asserted for every fixed run in its folder.
+        # the '.' control are still measurements: logged, their exits not asserted until a later commit pins them
+        # (the '.' control then becomes an assertIn, as it shows cmd reaches the last element). The working
+        # folder's py.bat never running is asserted for the leading, the middle and the trailing run in its folder.
         fixed = ROOT / "plugin" / "bin" / "signoff.cmd"
         marker = "marker-%s" % os.urandom(8).hex()
         with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as clean, \
@@ -1802,11 +1803,11 @@ class Launcher(unittest.TestCase):
                                              ("fixed, no leading ';'", fixed, plain, clean),
                                              ("0.6.1, no leading ';'", old, plain, clean),
                                              ("fixed, leading ';'", fixed, leading, clean),
-                                             ("0.6.1, leading ';'", old, leading, clean),
                                              ("fixed, trailing ';'", fixed, trailing, clean),
                                              ("0.6.1, trailing ';'", old, trailing, clean),
                                              ("fixed, middle ';;'", fixed, middle, clean),
                                              ("0.6.1, middle ';;'", old, middle, clean),
+                                             ("fixed, middle ';;', py.bat folder", fixed, middle, work),
                                              ("fixed, System32 and a trailing ';', py.bat folder", fixed,
                                               system32 + os.pathsep, work),
                                              ("fixed, System32 and '.', py.bat folder", fixed,
@@ -1826,8 +1827,9 @@ class Launcher(unittest.TestCase):
                 return runs[key].stdout + runs[key].stderr
 
             # The security invariant: the working folder's py.bat never runs, whatever the exit; also when the
-            # empty element comes last with no py before it.
-            for key in ("fixed, leading ';', py.bat folder", "fixed, System32 and a trailing ';', py.bat folder"):
+            # empty element comes in the middle, or last with no py before it.
+            for key in ("fixed, leading ';', py.bat folder", "fixed, middle ';;', py.bat folder",
+                        "fixed, System32 and a trailing ';', py.bat folder"):
                 self.assertNotIn(marker, output(key), key)
             # The positive control: without the variable, cmd runs the working folder's py.bat first.
             self.assertIn(marker, output("0.6.1, leading ';', py.bat folder"))
@@ -1841,8 +1843,6 @@ class Launcher(unittest.TestCase):
                                                            runs[key].stderr))
                 self.assertIn("'py' is not recognized", runs[key].stderr,
                               (key, "docs/limits.md: a leading ';' finds no py"))
-            if runs["0.6.1, leading ';'"].returncode == 0:
-                self.assertEqual(runs["0.6.1, leading ';'"].stdout, home + "\n", runs["0.6.1, leading ';'"].stderr)
 
 
 class WriteAtomic(unittest.TestCase):
