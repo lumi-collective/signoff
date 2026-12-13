@@ -130,5 +130,5 @@ On Windows:
   not recognized`. Remove the leading `;` from `PATH`.
 - A round's lock file that is a link to a regular file is followed there, because Python has no `O_NOFOLLOW`
   on Windows. Only someone who can already write in the topic folder can put one there.
-- On a file system that cannot lock, a run stops with a line that says to move the lock file away, which does not
-  help there. Keep the rounds on a local disk.
+- On a file system that cannot lock, a run stops with exit 1 and a line that does not help there. Keep the rounds
+  on a local disk.

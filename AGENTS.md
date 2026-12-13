@@ -335,16 +335,13 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   of each live run in `runs/`, each file once however many runs wait on it; when another process holds one, that
   run's rounds are shown read only and saves get 409 until a look takes the lock, never for good (a file system
   that cannot lock: one stderr line, best effort, as for a run, and read only on Windows; a lock that is no regular
-  file or cannot be
-  opened: read only). It lets go at its
-  next look after the run ended or died, unless the open rounds are orphan rounds (open rounds in a regular file of
-  the user's own, with no outcome file, of no plan review's run), which stay (an orphan row has
-  `orphan: true`, its page says the run that asked has ended and the answer goes to the project's sessions, and
-  once every round of the group is done the inbox writes its answer request: see the request rule). Saves go
-  through `check_answers` and the run's own writer, so a waiter wakes on the answers file. One inbox per home: it
-  holds `inbox.lock` while it lives, trying for about half a second first (no test). Tests:
-  `test_inbox.py::InboxHeld+InboxOrphan+InboxLife+InboxPlan`,
-  `test_cli.py::CliInbox`.
+  file or cannot be opened: read only). It lets go at its next look after the run ended or died, unless the open
+  rounds are orphan rounds (open rounds in a regular file of the user's own, with no outcome file, of no plan
+  review's run), which stay (an orphan row has `orphan: true`, its page says the run that asked has ended and the
+  answer goes to the project's sessions, and once every round of the group is done the inbox writes its answer
+  request: see the request rule). Saves go through `check_answers` and the run's own writer, so a waiter wakes on
+  the answers file. One inbox per home: it holds `inbox.lock` while it lives, trying for about half a second first
+  (no test). Tests: `test_inbox.py::InboxHeld+InboxOrphan+InboxLife+InboxPlan`, `test_cli.py::CliInbox`.
 - **The inbox reads a project's todo file and never writes it.** The first of `_bmad-output/todo.md`, `TODO.md`,
   `todo.md` under the root in `projects/<id>.json` that is a file inside the root, at most `MAX_TODO` bytes; or,
   when that file has a `todo` key (set by hand), the file it names and no other (`project_todo`): a string, checked

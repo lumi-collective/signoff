@@ -1843,8 +1843,8 @@ class Launcher(unittest.TestCase):
                               (key, "docs/limits.md: a leading ';' finds no py"))
 
 
-# A second process with its own locks: one command per line on stdin (lock <path>, unlock, stat <path>), one answer
-# per line on stdout. Python's own handle: a lock of this test's process would not stop its own second ask.
+# A second process with its own locks, as an inbox and a run are: one command per line on stdin (lock <path>,
+# unlock, stat <path>), one answer per line on stdout.
 LOCKER = r"""
 import os, sys
 sys.path.insert(0, sys.argv[1])

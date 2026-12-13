@@ -425,7 +425,11 @@ class LiveWaiting(HookBase):
 
     def test_a_dead_session_does_not_keep_the_flag_on(self):
         # A Claude Code killed while it waited leaves its file as it was: it must not cost every tool call a Python.
-        self.asks(session="dead-1", env=dict(self.env, SIGNOFF_CLAUDE_PID=str(dead_pid())))
+        dead = dead_pid()
+        (self.home / "sessions").mkdir()
+        signoff.write_atomic(self.home / "sessions" / "dead-1.json", json.dumps(dict(
+            dead, schema=1, session="dead-1", project=self.pid, state="working", waiting="permission",
+            waiting_at=dead["at"])))
         self.asks()
         self.run_hook(self.event("PostToolUse"))
         self.assertEqual(self.flag(), b"")
@@ -437,8 +441,11 @@ class LiveWaiting(HookBase):
 
 
 def dead_pid():
+    """A pid whose process has ended, and a session time 3 s before it started: on Windows a process that takes
+    the freed pid is made more than 2 s after that time, so it never reads as the session's."""
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3))
     p = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, timeout=30)
-    return int(p.stdout)
+    return {"pid": int(p.stdout), "at": at}
 
 
 class HandOver(HookBase):
@@ -487,7 +494,7 @@ class HandOver(HookBase):
         write_request(self.home, self.pid, self.R[1])
         self.other()
         self.assertEqual(self.start(), "")
-        for change in ({"state": "ended"}, {"pid": dead_pid()}, {"pid": None}, {"project": "f" * 16}):
+        for change in ({"state": "ended"}, dead_pid(), {"pid": None}, {"project": "f" * 16}):
             self.other(**change)
             self.assertEqual(len(self.lines(self.start())), 1, change)
         old = self.other()
