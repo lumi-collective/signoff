@@ -1758,6 +1758,73 @@ class Launcher(unittest.TestCase):
                 self.assertNotIn(marker, done.stdout + done.stderr)
                 self.assertEqual((done.returncode, done.stdout), want, done.stderr)
 
+    @unittest.skipUnless(sys.platform == "win32", "cmd.exe runs signoff.cmd on Windows only")
+    def test_cmd_with_a_leading_empty_path_element(self):
+        # On a Windows PC, PATH=;<System32>;<py folder> made the fixed launcher say "'py' is not recognized".
+        # This test is the measurement: it prints what the old and the fixed launcher do with such a PATH, and a
+        # later commit pins the exits the CI runner shows. What must hold is asserted now.
+        fixed = ROOT / "plugin" / "bin" / "signoff.cmd"
+        marker = "marker-%s" % os.urandom(8).hex()
+        with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as clean, \
+                tempfile.TemporaryDirectory() as stand_in, tempfile.TemporaryDirectory() as old_dir, \
+                tempfile.TemporaryDirectory() as home:
+            Path(work, "py.bat").write_text("@echo %s\n" % marker)
+            Path(stand_in, "py.cmd").write_text(
+                '@if not "%%1"=="-3" exit /b 99\n@"%s" %%2 %%3 %%4 %%5 %%6 %%7 %%8 %%9\n' % sys.executable)
+            # The 0.6.1 launcher: the fixed one without setlocal and set, with an absolute script path, so it
+            # cannot fail for want of the script in its temporary folder.
+            lines = fixed.read_text().splitlines()
+            old_lines = [line for line in lines if line != "setlocal" and not line.startswith("set ")]
+            self.assertEqual(len(old_lines), len(lines) - 2, lines)
+            self.assertEqual(old_lines[-1], self.PY_LINE)
+            script = str(ROOT / "plugin" / "signoff" / "signoff.py")
+            old_lines[-1] = 'py -3 -I "%s" %%*' % script
+            old = Path(old_dir, "signoff.cmd")
+            old.write_text("\n".join(old_lines) + "\n")
+            dropped = ("NODEFAULTCURRENTDIRECTORYINEXEPATH", "PATH")
+            env = {k: v for k, v in os.environ.items() if k.upper() not in dropped}
+            env["SIGNOFF_INBOX_HOME"] = home
+            system32 = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32")
+            leading = ";" + system32 + os.pathsep + stand_in
+
+            def run(launcher, path, cwd):
+                return subprocess.run([str(launcher), "inbox", "home"], cwd=cwd, env=dict(env, PATH=path),
+                                      capture_output=True, universal_newlines=True, timeout=30)
+
+            plain = system32 + os.pathsep + stand_in
+            # Every run first, its line in the log, then the asserts: a failing one still leaves the measurement.
+            runs = {}
+            for key, launcher, path, cwd in (("fixed, leading ';', py.bat folder", fixed, leading, work),
+                                             ("0.6.1, leading ';', py.bat folder", old, leading, work),
+                                             ("fixed, no leading ';'", fixed, plain, clean),
+                                             ("0.6.1, no leading ';'", old, plain, clean),
+                                             ("fixed, leading ';'", fixed, leading, clean),
+                                             ("0.6.1, leading ';'", old, leading, clean)):
+                done = runs[key] = run(launcher, path, cwd)
+                first = (done.stderr.splitlines() or [""])[0]
+                # No folder of the machine goes into the log.
+                for folder, label in ((home, "<home>"), (work, "<py.bat folder>"), (clean, "<work>"),
+                                      (stand_in, "<py>"), (old_dir, "<old>"), (str(ROOT), "<repo>"),
+                                      (system32, "<System32>")):
+                    first = first.replace(folder, label)
+                sys.stderr.write("\n  %s: exit %d, marker shown: %s, stderr: %s\n"
+                                 % (key, done.returncode, marker in done.stdout + done.stderr,
+                                    json.dumps(first[:200])))
+
+            def output(key):
+                return runs[key].stdout + runs[key].stderr
+
+            # The security invariant: the working folder's py.bat never runs, whatever the exit.
+            self.assertNotIn(marker, output("fixed, leading ';', py.bat folder"))
+            # The positive control: without the variable, cmd runs the working folder's py.bat first.
+            self.assertIn(marker, output("0.6.1, leading ';', py.bat folder"))
+            # The controls: the same order without the leading ";" runs the py on PATH, through either launcher.
+            for key in ("fixed, no leading ';'", "0.6.1, no leading ';'"):
+                self.assertEqual((runs[key].returncode, runs[key].stdout), (0, home + "\n"), (key, runs[key].stderr))
+            for key in ("0.6.1, leading ';'", "fixed, leading ';'"):
+                if runs[key].returncode == 0:
+                    self.assertEqual(runs[key].stdout, home + "\n", (key, runs[key].stderr))
+
 
 class WriteAtomic(unittest.TestCase):
     """The answers file and its Markdown copy go out through a temporary file, synced, then renamed."""
