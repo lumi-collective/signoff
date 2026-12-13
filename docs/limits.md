@@ -126,3 +126,5 @@ On Windows:
   is the safe way.
 - `signoff.cmd` tells cmd to look for `py` on `PATH` only, not in the working folder first. A `PATH` that holds `.`
   still gives the working folder.
+- With a `PATH` that starts with an empty element (`;…`), cmd finds no `py` for `signoff.cmd` and says `'py' is
+  not recognized`. Remove the leading `;` from `PATH`.
