@@ -1759,10 +1759,10 @@ class Launcher(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "cmd.exe runs signoff.cmd on Windows only")
     def test_cmd_with_a_leading_empty_path_element(self):
         # PATH=;<System32>;<py folder> makes the fixed launcher say "'py' is not recognized" (measured on the CI
-        # runner and on a PC): that exit is pinned, as docs/limits.md says. The trailing ';', the middle ';;' and
-        # the '.' control are still measurements: logged, their exits not asserted until a later commit pins them
-        # (the '.' control then becomes an assertIn, as it shows cmd reaches the last element). The working
-        # folder's py.bat never running is asserted for the leading, the middle and the trailing run in its folder.
+        # runner and on a PC): that exit is pinned, as docs/limits.md says. An empty element at the end, or in the
+        # middle before the py, still runs (exit 0, the home), as CI measured on both Windows legs. The '.'
+        # control shows this arrangement can run the working folder's py.bat. The py.bat never running is asserted
+        # for the leading, the middle and the trailing run in its folder.
         fixed = ROOT / "plugin" / "bin" / "signoff.cmd"
         marker = "marker-%s" % os.urandom(8).hex()
         with tempfile.TemporaryDirectory() as work, tempfile.TemporaryDirectory() as clean, \
@@ -1802,9 +1802,7 @@ class Launcher(unittest.TestCase):
                                              ("0.6.1, no leading ';'", old, plain, clean),
                                              ("fixed, leading ';'", fixed, leading, clean),
                                              ("fixed, trailing ';'", fixed, trailing, clean),
-                                             ("0.6.1, trailing ';'", old, trailing, clean),
                                              ("fixed, middle ';;'", fixed, middle, clean),
-                                             ("0.6.1, middle ';;'", old, middle, clean),
                                              ("fixed, middle ';;', py.bat folder", fixed, middle, work),
                                              ("fixed, System32 and a trailing ';', py.bat folder", fixed,
                                               system32 + os.pathsep, work),
@@ -1831,9 +1829,14 @@ class Launcher(unittest.TestCase):
                 self.assertNotIn(marker, output(key), key)
             # The positive control: without the variable, cmd runs the working folder's py.bat first.
             self.assertIn(marker, output("0.6.1, leading ';', py.bat folder"))
-            # The controls: the same order without the leading ";" runs the py on PATH, through either launcher.
-            for key in ("fixed, no leading ';'", "0.6.1, no leading ';'"):
+            # Without the leading ";" the py on PATH runs, through either launcher; with an empty element at the
+            # end or in the middle too (pinned for the fixed launcher).
+            for key in ("fixed, no leading ';'", "0.6.1, no leading ';'", "fixed, trailing ';'",
+                        "fixed, middle ';;'"):
                 self.assertEqual((runs[key].returncode, runs[key].stdout), (0, home + "\n"), (key, runs[key].stderr))
+            # The '.' control: System32 then '.' runs the working folder's py.bat, so the asserts above mean something.
+            self.assertIn(marker, output("fixed, System32 and '.', py.bat folder"),
+                          "this arrangement must be able to run the working folder's py.bat")
             # Pinned: the fixed launcher finds no py after a leading ';' (docs/limits.md, On Windows: "With a
             # `PATH` that starts with an empty element").
             for key in ("fixed, leading ';', py.bat folder", "fixed, leading ';'"):
@@ -1883,6 +1886,7 @@ class WindowsLock(unittest.TestCase):
     def locker(self):
         proc = subprocess.Popen([sys.executable, "-I", "-B", "-c", LOCKER, str(ROOT / "plugin" / "signoff")],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, universal_newlines=True)
+        self.addCleanup(proc.stdout.close)  # runs last: after stdin is closed and the process has ended
         self.addCleanup(proc.wait, 20)
         self.addCleanup(proc.stdin.close)
 
@@ -1960,7 +1964,7 @@ class WindowsLock(unittest.TestCase):
         self.assertIn(str(lock), err)
 
     def test_a_lock_file_that_links_to_a_regular_file(self):
-        # Logged only: Python has no O_NOFOLLOW on Windows, so the link is expected to be followed.
+        # Pins docs/limits.md: a lock file that links to a regular file is followed there (no O_NOFOLLOW on Windows).
         target = self.home / "target.lock"
         target.write_bytes(b"")
         link = self.home / "link.lock"
@@ -1978,6 +1982,9 @@ class WindowsLock(unittest.TestCase):
         if fd is not None:
             signoff.unlock(fd)
         self.log(values)
+        note = "docs/limits.md: a lock file that links to a regular file is followed there"
+        self.assertEqual(values["through the link"], "got", note)
+        self.assertEqual(values["the target from another process"], "busy", note)
 
 
 class WriteAtomic(unittest.TestCase):
