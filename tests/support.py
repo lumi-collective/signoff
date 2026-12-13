@@ -31,11 +31,12 @@ import hooks  # noqa: E402
 import rounds  # noqa: E402
 import history  # noqa: E402
 import inbox  # noqa: E402
+import oslayer  # noqa: E402  (no ctypes at its top: it loads on every OS)
 
 
 # Before the split every reader of a name read the one global in signoff.py, so one patch reached them all. The
 # modules import names one by one, so a patch goes to every module that binds the name.
-MODULES = (signoff, common, hooks, rounds, history, inbox)
+MODULES = (signoff, common, hooks, rounds, history, inbox, oslayer)
 
 
 @contextlib.contextmanager
@@ -122,6 +123,38 @@ def unix_connect(path, timeout):
         sock.close()  # the wrapped socket owns the handle now
         raise OSError("unix_connect: settimeout on the wrapped socket failed: %r" % (e,)) from e
     return sock
+
+
+def unix_listen(path):
+    """Windows only: an AF_UNIX stream socket bound and listening at path through ws2_32, bound as the W1 test
+    binds its server side, so a live socket file is there. Returns the function that closes it (the file stays).
+    Its own ctypes, never the plugin's."""
+    import ctypes  # here, not at the top: every test imports this file, on every OS
+
+    raw = os.fsencode(path)
+    if len(raw) >= 108 or b"\0" in raw:
+        raise OSError("unix_listen: the path takes %d bytes, at most 107 fit" % len(raw))
+    ws2 = ctypes.WinDLL("ws2_32", use_last_error=True)
+    handle = ctypes.c_size_t
+    for name, restype, argtypes in (
+            ("WSASocketW", handle, (ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint,
+                                    ctypes.c_uint)),
+            ("bind", ctypes.c_int, (handle, ctypes.c_char_p, ctypes.c_int)),
+            ("listen", ctypes.c_int, (handle, ctypes.c_int)),
+            ("closesocket", ctypes.c_int, (handle,))):
+        getattr(ws2, name).restype = restype
+        getattr(ws2, name).argtypes = argtypes
+    h = ws2.WSASocketW(1, socket.SOCK_STREAM, 0, None, 0, 0x01 | 0x80)  # OVERLAPPED | NO_HANDLE_INHERIT
+    if h == handle(-1).value:
+        code = ctypes.get_last_error()
+        raise OSError(code, "unix_listen: WSASocketW failed, WSA error %d" % code)
+    addr = ctypes.create_string_buffer(b"\x01\x00" + raw, 110)  # sun_family 1, then sun_path
+    for call, args in (("bind", (addr, 110)), ("listen", (1,))):
+        if getattr(ws2, call)(h, *args) != 0:
+            code = ctypes.get_last_error()
+            ws2.closesocket(h)
+            raise OSError(code, "unix_listen: %s failed, WSA error %d" % (call, code))
+    return lambda: ws2.closesocket(h)
 
 
 def png_bytes():

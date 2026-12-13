@@ -200,6 +200,23 @@ send requests to `127.0.0.1`. The rules, in short:
 - **Boards are sandboxed:** their own token, which opens nothing else; `Content-Security-Policy: sandbox
   allow-scripts`; an `<iframe sandbox="allow-scripts">` without `allow-same-origin`. A board cannot read the page,
   its storage or its token, and cannot save.
+- **The Signoff home on Windows:** the home is also the control channel's access check. The inbox does not run on
+  Windows yet; the check is in place for when it does. Before the inbox uses the home there, it checks it with the
+  Windows security calls, and on anything it does not expect it stops with one line and exit 1:
+  - The home must be a folder, not a link, junction or other reparse point. Its owner must be you, or the owner
+    your process gives new files (in an elevated console that can be Administrators).
+  - While the home's access list is not yet the inbox's own, the inbox reads every entry in it, at every depth, at
+    most 10,000. Each must be yours and no reparse point (the inbox's own `inbox.sock` aside), and its allow rules
+    may name only SYSTEM, Administrators, the owner and you. Deny rules are fine. This first walk reads only each
+    entry's own rules: until the new list is on, entries still carry what they inherit from the folder above.
+  - Then it puts the inbox's list on the home: full access for SYSTEM, Administrators and you, inherited by all
+    in it, nothing inherited from above. A second walk, over every rule this time, catches what came in between.
+  - Nothing is removed. A refusal leaves the home as it was, except that a failing second walk leaves the new,
+    stricter list on. The line names the entry and says what to do: restore the home's permissions, or move the
+    home away.
+  - Any error in the check is a refusal, never a pass. Once the list is the inbox's own, later starts skip the walk.
+  - `signoff inbox open` makes its log only after the same check. An orphan round's file is read only when its
+    owner is you.
 
 The full model, and what is in and out of scope: [SECURITY.md](../SECURITY.md). Report a vulnerability privately
 there.

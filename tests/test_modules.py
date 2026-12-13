@@ -15,11 +15,12 @@ FOLDER = ROOT / "plugin" / "signoff"
 # Each file and the files it imports at its top. Nobody imports signoff: run as __main__, it would load a second
 # time, with classes of its own that an except clause of the first would not catch.
 GRAPH = {"signoff": {"common", "hooks"}, "common": set(), "hooks": {"common"}, "rounds": {"common"},
-         "history": {"common", "rounds"}, "inbox": {"common", "rounds", "history"}}
-# The only imports of a file beside it inside a function, by function: main() loads the rest after the hooks'
-# branches, and __getattr__ gives signoff.<name> to the tests.
+         "history": {"common", "rounds"}, "inbox": {"common", "rounds", "history"}, "oslayer": set()}
+# The only imports of a file beside it inside a function or a branch: main() loads the rest after the hooks'
+# branches, __getattr__ gives signoff.<name> to the tests, and inbox.py loads oslayer on Windows only.
 LATE = {("signoff", "main"): {"history", "inbox", "rounds"},
-        ("signoff", "__getattr__"): {"common", "history", "hooks", "inbox", "rounds"}}
+        ("signoff", "__getattr__"): {"common", "history", "hooks", "inbox", "rounds"},
+        ("inbox", "If"): {"oslayer"}}
 
 
 def parse(name):
@@ -69,6 +70,18 @@ class Modules(unittest.TestCase):
             self.assertTrue(free, left)
             for n in free:
                 del left[n]
+
+    def test_oslayer_loads_ctypes_inside_its_functions_only(self):
+        # It loads on every OS (the tests import it), and the inbox imports it on Windows only (AD-41).
+        top = set()
+        for node in parse("oslayer").body:
+            if isinstance(node, ast.Import):
+                top |= {a.name for a in node.names}
+            elif isinstance(node, ast.ImportFrom):
+                top.add(node.module)
+        self.assertNotIn("ctypes", top)
+        self.assertIn("ctypes", {a.name for n in ast.walk(parse("oslayer")) if isinstance(n, ast.Import)
+                                 for a in n.names})
 
     def test_a_file_beside_is_imported_inside_a_function_only_where_listed(self):
         # A long run (an inbox, a waiter) holds every module from its start: an import later could meet a plugin

@@ -42,7 +42,7 @@ Instructions for coding agents working on Signoff. The README says what it does 
   capped too. It links each by a relative path and they hold no `${...}`. It reads one option of `plugin.json`,
   `folder`. Tests:
   `test_skill.py::SkillTest`.
-- `plugin/signoff/*.py`: the server and command line, six files, Python 3.9+, standard library only. `signoff.py` is
+- `plugin/signoff/*.py`: the server and command line, seven files, Python 3.9+, standard library only. `signoff.py` is
   the command line (`main`) and the one file the launchers and hooks run; it puts its own folder first on `sys.path`
   (`-I` leaves it off) and turns off bytecode writing before it imports the others. `common.py` holds what they share
   (the Signoff home, locks, the atomic write, the project, request files, ports); `rounds.py` a run
@@ -52,6 +52,8 @@ Instructions for coding agents working on Signoff. The README says what it does 
   below it (`hooks.py` and `rounds.py` from `common.py`, `history.py` also from `rounds.py`, `inbox.py` also from
   `history.py`, `signoff.py` from `common.py` and `hooks.py`), so a hook loads only `common` and `hooks`. Every
   importable name is still `signoff.<name>`. The inbox needs Unix sockets, so it does not run on Windows yet.
+  `oslayer.py` holds the Windows calls of the home check (its owner, walk and DACL), loads `ctypes` inside its
+  functions, reads no JSON and imports none of the others; only `inbox.py` imports it, on Windows.
   Test: `test_modules.py::Modules`.
 - `plugin/signoff/page.html`: the page's template: its markup, the theme part, and a line `__PART:<name>__` for each
   part (`page.css`, then the script in `page-common.js`, `page-inbox.js`, `page-items.js` and `page-rounds.js`: one
@@ -175,7 +177,13 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   and other pairs go on. Each connection gets its own thread and 5 seconds in all. After `stop` the inbox closes
   its control socket before it answers, and a request already taken gets `{error}`, never a link. Tests:
   `test_inbox.py::InboxStopping`, `test_contract_http.py::InboxPort`. The home must be a folder of
-  the user's own, not a link. No route, log line or file ever holds a link or a token. Its routes,
+  the user's own, not a link. On Windows the home must also be no reparse point and owned by the user (`TokenUser`
+  or `TokenOwner`). Until its DACL is the inbox's protected one (SY, BA, the user), the inbox walks it (at most
+  10,000 entries, any reparse point but `inbox.sock` refused, each entry the user's with ACEs only for SY, BA, OW or
+  the user: explicit ones first, all on the second walk), writes that DACL, and walks it again; a failure, or any
+  error in the check, is one stderr line and exit 1, nothing removed or changed but that DACL when the second walk
+  fails. `signoff inbox open` makes `logs/inbox.log` only after the same check. Tests:
+  `test_oslayer.py::Home+Wiring+Parsing`. No route, log line or file ever holds a link or a token. Its routes,
   all under a live page token with the same Host rule: `GET /<page>/` (the list), `GET /<page>/state` (the
   count as in `state.json`, JSON), `GET /<page>/run/<n>/` (a
   run's rounds on today's page), `GET /<page>/run/<n>/img/<k>`, `POST /<page>/run/<n>/save/<round>` (today's
@@ -698,7 +706,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   stays ignored; on Windows a stopped process gets no signal it can catch; `--history` and the `inbox` commands
   keep the default for both). `signoff inbox home` exits 0, or 1 for a relative home; `signoff inbox hook` always
   exits 0. `signoff inbox
-  serve` exits 0 when stopped, 1 when it cannot start (another inbox, no Unix sockets, a bad `SIGNOFF_PORT` or a
+  serve` exits 0 when stopped, 1 when it cannot start (another inbox, a home that fails its check, no Unix sockets, a bad `SIGNOFF_PORT` or a
   port in use, each one line), 130 on Ctrl+C; `open`
   and `stop` exit 0, or 1 when no inbox answers (`open` also for a bad `SIGNOFF_PORT` when it would start one, and at once,
   not after its 15 s, when the inbox it started has ended and none other holds `inbox.lock`, as on a taken port); `open` with a target also exits 1 for a malformed target, and

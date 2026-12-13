@@ -22,6 +22,11 @@ from rounds import (DecisionsError, HISTORY_ROUTE, MAX_CONTEXT, MAX_ROUND_BODY, 
                     _closes, _fence, _indent, _inline, _inside, _leading_tabs, _marker, _open_browser, _who,
                     answers_path_for, markdown_blocks, page_source, ssh_without_browser)
 
+if sys.platform == "win32":
+    import oslayer  # the home's owner, walk and DACL there (AD-38); None elsewhere, and a test may stand one in
+else:
+    oslayer = None
+
 
 # The agent's open item: "- [ ] text"; an item waiting on the user starts "- [ ] (waiting on you: <what>) text".
 _TODO_ITEM = re.compile(r"^( *)[-*+] \[([ xX])\](?: (.*))?$")
@@ -512,11 +517,16 @@ class InboxServer(_Server):
         # Before the home and inbox.lock are made: a page that cannot be put together must not turn the inbox on.
         self.page = page_source()
         home.mkdir(parents=True, mode=0o700, exist_ok=True)
-        st = os.lstat(str(home))
-        if stat.S_ISLNK(st.st_mode) or st.st_uid != os.getuid():  # the inbox runs on POSIX only
-            raise DecisionsError("%s is a link or is not yours; the inbox keeps its socket only in a folder of your "
-                                 "own" % home)
-        os.chmod(str(home), 0o700)  # one that already was there, made by hand, may be open to others
+        if oslayer:  # Windows: no getuid or chmod there
+            refused = oslayer.check_home(str(home))
+            if refused:
+                raise DecisionsError(refused)
+        else:
+            st = os.lstat(str(home))
+            if stat.S_ISLNK(st.st_mode) or st.st_uid != os.getuid():
+                raise DecisionsError("%s is a link or is not yours; the inbox keeps its socket only in a folder of "
+                                     "your own" % home)
+            os.chmod(str(home), 0o700)  # one that already was there, made by hand, may be open to others
         self.home, self.held, self.control = home, None, None
         self.scan_lock, self.closed = threading.RLock(), threading.Event()
         self.stopping = False  # set by a stop, before its answer: no link from then on
@@ -1114,7 +1124,7 @@ class InboxServer(_Server):
         except OSError:
             return False
         # The user's own file only: a folder gone and made again by another user in a shared place gets no answers.
-        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() \
+        if not stat.S_ISREG(st.st_mode) or not (oslayer.owned(str(path)) if oslayer else st.st_uid == os.getuid()) \
                 or path.with_name(path.stem + ".outcome.json").exists():
             return False
         answers = answers_path_for(path)
@@ -1405,6 +1415,10 @@ def _inbox_open(no_open, target=None):
 
         try:
             home.mkdir(parents=True, mode=0o700, exist_ok=True)
+            refused = oslayer and oslayer.check_home(str(home))  # Windows: the log only in a home that passes
+            if refused:
+                print("signoff: %s" % refused, file=sys.stderr)
+                return EXIT_ERROR
             log.parent.mkdir(mode=0o700, exist_ok=True)
             fd = os.open(str(log), os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
             with os.fdopen(fd, "ab") as out:

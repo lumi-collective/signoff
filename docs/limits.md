@@ -132,3 +132,7 @@ On Windows:
   on Windows. Only someone who can already write in the topic folder can put one there.
 - On a file system that cannot lock, a run stops with exit 1 and a line that does not help there. Keep the rounds
   on a local disk.
+- Windows checks access when a handle is opened. Another user who opened a folder in the Signoff home with the
+  right to add files before the inbox put its access list on the home can still create files through that handle
+  afterwards. That needs a home under a folder that user can write, such as one set with `SIGNOFF_INBOX_HOME` or a
+  moved `LOCALAPPDATA`; the default home under your profile is not.
