@@ -44,7 +44,7 @@ jobs:
     name: browser end to end (${{ matrix.os }})
     if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 20 # above the e2e's own 900 s limit, so a hang ends with its message
     strategy:
       fail-fast: false
       matrix:

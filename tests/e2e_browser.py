@@ -44,7 +44,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DEMO = ROOT / "examples" / "demo"
-TOTAL_TIMEOUT = 420  # seconds for the whole run; a hang fails the job instead of eating minutes
+TOTAL_TIMEOUT = 900  # seconds for the whole run; a hang fails the job instead of eating minutes. CI's Ubuntu leg takes
+# about 410 s, and the inbox steps that Windows skips today (about 220 s on a Mac) will run there too.
 WINDOWS = sys.platform == "win32"
 PROCS = []  # everything to kill in every exit path
 WORK = []  # the temporary folder
