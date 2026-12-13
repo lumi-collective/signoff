@@ -74,6 +74,55 @@ def free_port():
         return s.getsockname()[1]
 
 
+def unix_connect(path, timeout):
+    """Windows only: an AF_UNIX stream socket connected to path through ws2_32, handed to Python as a socket with
+    timeout set (Python on Windows has no socket.AF_UNIX). Its own ctypes, never the plugin's, so one bug cannot
+    hide itself on both sides of the contract suite. The connect blocks with no timeout: call it where a hang cannot
+    stall the run. A failure raises OSError, its errno the WSAGetLastError() code."""
+    import ctypes  # here, not at the top: every test imports this file, on every OS
+
+    class SockaddrUn(ctypes.Structure):
+        _fields_ = (("sun_family", ctypes.c_ushort), ("sun_path", ctypes.c_char * 108))
+
+    raw = os.fsencode(path)  # UTF-8 on Windows (PEP 529)
+    if len(raw) >= 108 or b"\0" in raw:
+        raise OSError("unix_connect: the path takes %d bytes, at most 107 fit" % len(raw))
+    ws2 = ctypes.WinDLL("ws2_32")  # an instance of its own: its argtypes are nobody else's
+    handle = ctypes.c_size_t  # SOCKET is pointer-sized; INVALID_SOCKET is all its bits set
+    for name, restype, argtypes in (
+            ("WSASocketW", handle, (ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint,
+                                    ctypes.c_uint)),
+            ("connect", ctypes.c_int, (handle, ctypes.c_void_p, ctypes.c_int)),
+            ("closesocket", ctypes.c_int, (handle,)),
+            ("WSAGetLastError", ctypes.c_int, ())):
+        getattr(ws2, name).restype = restype
+        getattr(ws2, name).argtypes = argtypes
+    # WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT, as the inbox opens its own (socket, imported at the top,
+    # has called WSAStartup).
+    h = ws2.WSASocketW(1, socket.SOCK_STREAM, 0, None, 0, 0x01 | 0x80)
+    if h == handle(-1).value:
+        code = ws2.WSAGetLastError()
+        raise OSError(code, "unix_connect: WSASocketW failed, WSA error %d" % code)
+    addr = SockaddrUn(1, raw)
+    # The length passed is the struct's size (110), as Microsoft's AF_UNIX sample passes it.
+    if ws2.connect(h, ctypes.byref(addr), ctypes.sizeof(addr)) != 0:  # SOCKET_ERROR
+        code = ws2.WSAGetLastError()
+        ws2.closesocket(h)
+        raise OSError(code, "unix_connect: connect failed, WSA error %d" % code)
+    try:
+        sock = socket.socket(1, socket.SOCK_STREAM, 0, fileno=h)
+    except Exception as e:  # not wrapped: the handle is still ours to close
+        code = ws2.WSAGetLastError()
+        ws2.closesocket(h)
+        raise OSError(code, "unix_connect: wrapping the handle failed (%r), WSA error %d" % (e, code))
+    try:
+        sock.settimeout(timeout)
+    except Exception:
+        sock.close()  # the wrapped socket owns the handle now
+        raise
+    return sock
+
+
 def png_bytes():
     """A valid 2x2 PNG, made here so no binary fixture is needed."""
     def chunk(kind, data):

@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 from support import (ROOT, Folder, Rounds, Running, capitals, done_record, free_port, patch_all, png_bytes,
-                     sample_decisions, write_outside)
+                     sample_decisions, unix_connect, write_outside)
 from test_extras import BOARD, HistoryRoot, with_board
 
 import signoff
@@ -4360,6 +4360,291 @@ class InboxCli(unittest.TestCase):
         self.assertEqual(resp.status, 200, body)
         out, err = waiter.communicate(timeout=20)
         self.assertEqual((waiter.returncode, out), (0, "%s\n" % rounds.answers(1)), err)
+
+
+@unittest.skipUnless(sys.platform == "win32", "W1: an AF_UNIX socket made through ws2_32")
+class WindowsAfUnix(unittest.TestCase):
+    """W1: can Python wrap an AF_UNIX stream socket that ws2_32 made, and use it with settimeout, sendall and recv?
+    A red sends the control channel on Windows to named pipes, so it must mean the wrapping failed: every step goes
+    to stderr with its Winsock error code before any assert, a raw send and recv is the control, and every call that
+    can block runs in a daemon thread joined with a limit. The server side is this class's own ctypes; the client is
+    support.unix_connect."""
+
+    def setUp(self):
+        import ctypes  # here, not at the top: the module loads on every OS
+        self.ct = ctypes
+        self.invalid = ctypes.c_size_t(-1).value  # INVALID_SOCKET in SOCKET's own unsigned type
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        # After step 7: a leftover here is logged, never a red.
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        if os.path.exists(self.tmp):
+            self.log("the temporary folder stayed")
+
+    def log(self, text):
+        sys.stderr.write("\n  W1 %s\n" % text.replace(self.tmp, "<tmp>"))
+        sys.stderr.flush()
+
+    def ws2(self):
+        """ws2_32 through a ctypes instance of its own, so its argtypes are not unix_connect's."""
+        ct = self.ct
+        ws2 = ct.WinDLL("ws2_32")
+        handle, cint = ct.c_size_t, ct.c_int
+        for name, restype, argtypes in (
+                ("WSASocketW", handle, (cint, cint, cint, ct.c_void_p, ct.c_uint, ct.c_uint)),
+                ("bind", cint, (handle, ct.c_char_p, cint)),
+                ("listen", cint, (handle, cint)),
+                ("accept", handle, (handle, ct.c_void_p, ct.c_void_p)),
+                ("send", cint, (handle, ct.c_char_p, cint, cint)),
+                ("recv", cint, (handle, ct.c_char_p, cint, cint)),
+                ("closesocket", cint, (handle,)),
+                ("WSAGetLastError", cint, ())):
+            getattr(ws2, name).restype = restype
+            getattr(ws2, name).argtypes = argtypes
+        return ws2
+
+    def start(self, fn):
+        box = {}
+
+        def run():
+            try:
+                box["value"] = fn()
+            except Exception as e:
+                box["error"] = e
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        return thread, box
+
+    def wait(self, name, started, limit=10.0, fail=True):
+        """(value, error) of a started call; one that does not return within limit is logged as a hang."""
+        thread, box = started
+        thread.join(limit)
+        if thread.is_alive():
+            self.log("%s: hang, no return within %.0f s" % (name, limit))
+            if fail:
+                self.fail("%s: hang" % name)
+            return None, "hang"
+        return box.get("value"), box.get("error")
+
+    def listen(self, ws2, path):
+        """WSASocketW, bind and listen on path, given as UTF-8 bytes (os.fsencode on Windows, PEP 529): (handle or
+        None, what happened). The length is the struct's size (110) when the path fits sun_path, else its offset
+        plus the path's bytes plus a NUL (only the over-long probe)."""
+        raw = os.fsencode(path)
+        size = 110 if len(raw) < 108 else 2 + len(raw) + 1
+        addr = self.ct.create_string_buffer(b"\x01\x00" + raw, max(size, 110))  # sun_family 1, then sun_path
+        h = ws2.WSASocketW(1, socket.SOCK_STREAM, 0, None, 0, 0x01 | 0x80)  # OVERLAPPED | NO_HANDLE_INHERIT
+        if h == self.invalid:
+            return None, "WSASocketW failed, WSA error %d" % ws2.WSAGetLastError()
+        for call, args in (("bind", (addr, size)), ("listen", (1,))):
+            if getattr(ws2, call)(h, *args) != 0:
+                code = ws2.WSAGetLastError()
+                ws2.closesocket(h)
+                return None, "%s failed (%d path bytes, length %d), WSA error %d" % (call, len(raw), size, code)
+        return h, "bound and listening (%d path bytes, length %d)" % (len(raw), size)
+
+    def accept(self, ws2, listener):
+        h = ws2.accept(listener, None, None)
+        return h, ws2.WSAGetLastError() if h == self.invalid else 0
+
+    def raw_send(self, ws2, h, data):
+        deadline = time.monotonic() + 5
+        while data:
+            n = ws2.send(h, data, len(data), 0)
+            if n > 0:
+                data = data[n:]
+                continue
+            code = ws2.WSAGetLastError()
+            if code == 10035 and time.monotonic() < deadline:  # WSAEWOULDBLOCK: the client's settimeout
+                time.sleep(0.05)
+                continue
+            raise OSError(code, "send failed, WSA error %d" % code)
+
+    def raw_recv(self, ws2, h, count):
+        buf, got, deadline = self.ct.create_string_buffer(count), b"", time.monotonic() + 5
+        while len(got) < count:
+            n = ws2.recv(h, buf, count - len(got), 0)
+            if n > 0:
+                got += buf.raw[:n]
+                continue
+            if n == 0:
+                raise OSError("recv: the peer closed after %d bytes" % len(got))
+            code = ws2.WSAGetLastError()
+            if code == 10035 and time.monotonic() < deadline:
+                time.sleep(0.05)
+                continue
+            raise OSError(code, "recv failed, WSA error %d" % code)
+        return got
+
+    @staticmethod
+    def read(sock, count):
+        got = b""
+        while len(got) < count:
+            part = sock.recv(count - len(got))
+            if not part:
+                break
+            got += part
+        return got
+
+    def close(self, ws2, name, socks, handles, path):
+        for key, sock in socks:
+            try:
+                sock.close()
+                self.log("7. %s %s: closed" % (name, key))
+            except OSError as e:
+                self.log("7. %s %s: close failed: %r" % (name, key, e))
+        for key, h in handles:
+            done = ws2.closesocket(h)
+            self.log("7. %s %s: %s" % (name, key, "closed" if done == 0 else
+                                       "closesocket failed, WSA error %d" % ws2.WSAGetLastError()))
+        try:
+            os.unlink(path)
+            self.log("7. %s socket file: unlinked" % name)
+        except OSError as e:
+            self.log("7. %s socket file: unlink failed: %r" % (name, e))
+
+    def test_a_wrapped_af_unix_handle_sends_receives_and_times_out(self):
+        version = sys.getwindowsversion()
+        self.log("1. Python %s, Windows %d.%d build %d"
+                 % (sys.version.split()[0], version.major, version.minor, version.build))
+        ws2 = self.ws2()
+        path = os.path.join(self.tmp, "inbox.sock")
+        state = {"listener": None, "accepted": None, "server": None, "client": None}
+        result = {}
+        try:
+            # 2. The server.
+            listener, what = self.listen(ws2, path)
+            try:
+                st = os.lstat(path)
+                found = "mode %o, st_reparse_tag 0x%x, st_file_attributes 0x%x" % (
+                    st.st_mode, getattr(st, "st_reparse_tag", 0), getattr(st, "st_file_attributes", 0))
+            except OSError as e:
+                found = "lstat failed: %r" % e
+            self.log("2. server: %s; the socket file: %s" % (what, found))
+            if listener is None:
+                self.fail("2. server: %s (the test's own setup, not W1)" % what)
+            state["listener"] = listener
+
+            # 3. Client and server meet, each through ctypes.
+            accepting = self.start(lambda: self.accept(ws2, listener))
+            client, error = self.wait("3. client unix_connect", self.start(lambda: unix_connect(path, 10.0)))
+            self.log("3. client unix_connect: %s" % ("failed: %r" % error if error else "connected"))
+            if error:
+                self.fail("3. client unix_connect: %s (a wrap failure is W1's red, a connect failure the test's)"
+                          % error)
+            state["client"] = client
+            value, error = self.wait("3. server accept", accepting)
+            accepted, code = value or (self.invalid, None)
+            self.log("3. server accept: %s" % (
+                "failed: %r" % error if error else "WSA error %d" % code if accepted == self.invalid else "accepted"))
+            if error or accepted == self.invalid:
+                self.fail("3. server accept failed (the test's own setup, not W1)")
+            state["accepted"] = accepted
+
+            # 4. The control: raw ws2_32 send and recv, before the server's handle is wrapped.
+            def control():
+                self.raw_send(ws2, client.fileno(), b"ping")
+                there = self.raw_recv(ws2, accepted, 4)
+                self.raw_send(ws2, accepted, b"pong")
+                return there, self.raw_recv(ws2, client.fileno(), 4)
+            value, error = self.wait("4. control", self.start(control))
+            result["control"] = error is None and value == (b"ping", b"pong")
+            self.log("4. control, raw send and recv: %s" % ("failed: %r" % (error,) if error else repr(value)))
+
+            # 5. W1: the accepted handle wrapped, 4096 bytes there and back through Python's socket.
+            def w1():
+                server = socket.socket(1, socket.SOCK_STREAM, 0, fileno=accepted)
+                state["server"] = server  # it owns the handle now
+                server.settimeout(10.0)
+                client.settimeout(10.0)
+                payload = os.urandom(4096)
+                client.sendall(payload)
+                there = self.read(server, 4096)
+                server.sendall(there)
+                back = self.read(client, 4096)
+                return len(there), len(back), back == payload, int(server.family), int(client.family)
+            value, error = self.wait("5. W1", self.start(w1))
+            result["w1"] = value
+            self.log("5. W1: %s" % ("failed: %r" % (error,) if error else
+                                    "%d bytes there, %d back, equal %s, family server %d, client %d" % value))
+
+            # 6. The timeout on a silent connection.
+            def silent():
+                client.settimeout(5.0)
+                begin = time.monotonic()
+                try:
+                    client.recv(1)
+                except socket.timeout as e:  # TimeoutError on 3.10+
+                    return type(e).__name__, time.monotonic() - begin
+                return "data", time.monotonic() - begin
+            value, error = self.wait("6. timeout", self.start(silent), limit=20.0)
+            result["timeout"] = value
+            self.log("6. timeout: %s" % ("failed: %r" % (error,) if error else "%s after %.2f s" % value))
+        finally:
+            # 7. Each socket closed once, then the file unlinked, all before the folder's cleanup.
+            socks = [(k, state[k]) for k in ("client", "server") if state[k] is not None]
+            handles = [(k, state[k]) for k in ("listener", "accepted")
+                       if state[k] is not None and not (k == "accepted" and state["server"] is not None)]
+            self.close(ws2, "main", socks, handles, path)
+
+        self.probe_path_lengths(ws2)
+        self.probe_non_ascii(ws2)
+
+        self.assertTrue(result["control"], "4. control failed: the raw connection carried nothing, so the test is "
+                                           "suspect, not W1")
+        self.assertIsNotNone(result["w1"], "W1 failed: see step 5 in the log")
+        self.assertEqual(result["w1"][:3], (4096, 4096, True), "W1 failed: the bytes there and back")
+        self.assertEqual(result["w1"][3:], (1, 1), "W1 failed: family")
+        self.assertIsNotNone(result["timeout"], "W1 failed: see step 6 in the log")
+        kind, elapsed = result["timeout"]
+        self.assertNotEqual(kind, "data", "W1 failed: data on a silent connection")
+        self.assertGreaterEqual(elapsed, 4.5, "W1 failed: the timeout came early")
+        self.assertLessEqual(elapsed, 15.0, "W1 failed: the timeout came late")
+
+    def probe_path_lengths(self, ws2):
+        """Logged only: bind with a path of 100 bytes, and of 109 (over sun_path's 108)."""
+        for total in (100, 109):
+            rest = total - len(os.fsencode(os.path.join(self.tmp, "")))
+            if rest < 1:
+                self.log("extra: a %d-byte path: skipped, the temporary folder is longer" % total)
+                continue
+            path = os.path.join(self.tmp, "s" * rest)
+            try:
+                h, what = self.listen(ws2, path)
+                self.log("extra: a %d-byte path: %s" % (total, what))
+                if h is not None:
+                    self.close(ws2, "extra %d-byte" % total, [], [("listener", h)], path)
+            except Exception as e:
+                self.log("extra: a %d-byte path: %r" % (total, e))
+
+    def probe_non_ascii(self, ws2):
+        """Logged only: bind and connect in a folder named with a non-ASCII letter, the path as UTF-8 bytes."""
+        path = os.path.join(self.tmp, "ü", "inbox.sock")
+        socks, handles = [], []
+        try:
+            os.mkdir(os.path.dirname(path))
+            h, what = self.listen(ws2, path)
+            self.log("extra: a folder named \\u00fc (UTF-8 bytes): %s" % what)
+            if h is None:
+                return
+            handles.append(("listener", h))
+            accepting = self.start(lambda: self.accept(ws2, h))
+            client, error = self.wait("extra: \\u00fc connect", self.start(lambda: unix_connect(path, 10.0)),
+                                      fail=False)
+            self.log("extra: a folder named \\u00fc, connect: %s" % ("failed: %r" % (error,) if error else "connected"))
+            if client is not None:
+                socks.append(("client", client))
+                value, error = self.wait("extra: \\u00fc accept", accepting, fail=False)
+                self.log("extra: a folder named \\u00fc, accept: %s" % (
+                    "failed: %r" % (error,) if error else "WSA error %d" % value[1] if value[1] else "accepted"))
+                if value and value[0] != self.invalid:
+                    handles.append(("accepted", value[0]))
+        except Exception as e:
+            self.log("extra: a folder named \\u00fc: %r" % e)
+        finally:
+            if handles:
+                self.close(ws2, "extra \\u00fc", socks, handles, path)
 
 
 if __name__ == "__main__":
