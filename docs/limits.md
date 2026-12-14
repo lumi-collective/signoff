@@ -132,6 +132,11 @@ On Windows:
   on Windows. Only someone who can already write in the topic folder can put one there.
 - On a file system that cannot lock, a run stops with exit 1 and a line that does not help there. Keep the rounds
   on a local disk.
+- Signoff writes a file to a temporary file and then renames it over the old one. Windows refuses that rename while
+  another program has the old file open, so Signoff tries again four times within about 0.75 s. A program that
+  reads a Signoff file without pause can still make a write fail: the page then shows an error, and the next change,
+  Accept or Done saves the round again. On GitHub's Windows machines, two readers that each looked once a second
+  made none of about 170 writes fail.
 - Windows checks access when a handle is opened. Another user who opened a folder in the Signoff home with the
   right to add files before the inbox put its access list on the home can still create files through that handle
   afterwards. That needs a home under a folder that user can write, such as one set with `SIGNOFF_INBOX_HOME` or a

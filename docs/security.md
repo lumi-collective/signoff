@@ -210,9 +210,9 @@ send requests to `127.0.0.1`. The rules, in short:
     may name only SYSTEM, Administrators, the owner and you. Deny rules are fine. This first walk reads only each
     entry's own rules: until the new list is on, entries still carry what they inherit from the folder above.
   - Then it puts the inbox's list on the home: full access for SYSTEM, Administrators and you, inherited by what is
-    in it, nothing inherited from above. A folder in it that keeps its own protected list (Python 3.13 or newer
-    makes one for SYSTEM, Administrators and its owner) keeps that list, and the walks still check it. A second
-    walk, over every rule this time, catches what came in between.
+    in it, nothing inherited from above. A folder in it that keeps its own protected list (Python 3.12.4 and newer
+    make one for SYSTEM, Administrators and its owner; python.org's 3.9 to 3.11 installers do not) keeps that list,
+    and the walks still check it. A second walk, over every rule this time, catches what came in between.
   - Nothing is removed. A refusal leaves the home as it was, except that a failing second walk leaves the new,
     stricter list on. The line names the entry and says what to do: restore the home's permissions, or move the
     home away.
