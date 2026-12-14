@@ -576,9 +576,7 @@ class HandOver(HookBase):
         self.assertLessEqual(len(out.encode("utf-8")), 6000)
 
     def test_files_that_are_not_requests_are_skipped(self):
-        write_request(self.home, self.pid, self.R[1])
         folder = self.home / "requests" / self.pid
-        (folder / (self.R[2] + ".json")).write_text("{not json", encoding="utf-8")
         write_request(self.home, self.pid, self.R[3], kind="other")
         write_request(self.home, self.pid, self.R[4], id=self.R[5])  # its id is not its name
         write_request(self.home, self.pid, self.R[6], text=7)
@@ -588,6 +586,9 @@ class HandOver(HookBase):
         write_request(self.home, self.pid, self.R[9], kind="vulns", ref="vulns", refs=["lodash@4.17.20"],
                       text="Please fix these vulnerabilities in this project, each by updating to its fixed "
                            "version: lodash@4.17.20 → 4.17.21.")
+        (folder / (self.R[2] + ".json")).write_text("{not json", encoding="utf-8")
+        self.assertEqual(self.start(), "")  # nothing to hand over: no head line either
+        write_request(self.home, self.pid, self.R[1])
         good = json.loads((folder / (self.R[1] + ".json")).read_text(encoding="utf-8"))
         (folder / ".tmp-1.json").write_text(json.dumps(good), encoding="utf-8")
         (folder / "NOT-AN-ID.json").write_text(json.dumps(dict(good, id="NOT-AN-ID")), encoding="utf-8")

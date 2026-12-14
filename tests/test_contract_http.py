@@ -760,7 +760,7 @@ class Exits(unittest.TestCase):
             data["items"].append(bad)
             folder.write(data)
             bad_commands.append([str(folder.target)])
-        for args in [[], ["--no-such-option"], [str(rounds.path / "missing.json")], [str(rounds.target)],
+        for args in [[], ["--no-such-option"], ["--no-opn"], [str(rounds.path / "missing.json")], [str(rounds.target)],
                      [str(svg.target)]] + bad_commands:
             done = subprocess.run(COMMAND + args + ["--no-open"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                   universal_newlines=True, encoding="utf-8", timeout=30)
