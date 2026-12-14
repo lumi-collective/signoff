@@ -160,14 +160,14 @@ class ConnectArms(unittest.TestCase):
         def close(self):
             self.closed = True
 
-    def connect(self, result, code=0, ready=True, so_error=0):
+    def connect(self, result, code=0, ready=True, so_error=0, failed=False):
         sock, selected = self.Sock(so_error), []
         api = types.SimpleNamespace(connect=lambda *a: result, ctypes=types.SimpleNamespace(
             get_last_error=lambda: code, create_string_buffer=lambda raw, n: raw))
 
         def select(r, w, x, timeout):
             selected.append(timeout)
-            return [], (w if ready else []), []
+            return [], (w if ready else []), (x if failed else [])
         error = None
         with mock.patch.object(oslayer, "_api", return_value=api), \
                 mock.patch.object(oslayer, "_new_socket", return_value=sock), \
@@ -204,6 +204,12 @@ class ConnectArms(unittest.TestCase):
 
     def test_would_block_then_a_refusal_in_so_error(self):
         error, selected = self.connect(-1, oslayer.WSAEWOULDBLOCK, so_error=10061)
+        self.assertIsInstance(error, ConnectionRefusedError)
+        self.assertEqual((error.errno, selected), (10061, [1.5]))
+
+    def test_would_block_then_a_failed_socket_is_a_refusal_not_a_timeout(self):
+        # Windows reports a failed non-blocking connect in select's exception list, not as writable.
+        error, selected = self.connect(-1, oslayer.WSAEWOULDBLOCK, ready=False, so_error=10061, failed=True)
         self.assertIsInstance(error, ConnectionRefusedError)
         self.assertEqual((error.errno, selected), (10061, [1.5]))
 

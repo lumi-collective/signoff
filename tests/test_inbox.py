@@ -4136,11 +4136,11 @@ class InboxCli(unittest.TestCase):
             p.communicate()
         # A detached inbox lets go of inbox.lock before it exits, still holding its log: Windows deletes no open
         # file, so the folder goes once that process has ended. The retry is rmtree on this test's own folder: on 3.9 a
-        # second TemporaryDirectory.cleanup() does nothing.
+        # second TemporaryDirectory.cleanup() does nothing, and the first raises NotADirectoryError for a held file.
         deadline = time.monotonic() + 10
         try:
             self._tmp.cleanup()
-        except PermissionError:
+        except (PermissionError, NotADirectoryError):
             if POSIX:
                 raise
             while True:
