@@ -715,6 +715,9 @@ class Exits(unittest.TestCase):
         data = sample_decisions()
         data["items"][0]["images"][0]["src"] = "mockups/a.svg"  # never served: it can carry scripts
         svg.write(data)
+        good = Folder()  # a round that would start: only the mistyped option may stop it
+        self.addCleanup(good.cleanup)
+        good.write(sample_decisions())
         bad_commands = []
         # The last three: a bidi override, a trailing line break (it runs on paste), and a text over the length cap.
         for commands in ([], [{"text": "ls", "run": True}], [{"text": "ls" + chr(0x202E) + " -l"}],
@@ -760,8 +763,8 @@ class Exits(unittest.TestCase):
             data["items"].append(bad)
             folder.write(data)
             bad_commands.append([str(folder.target)])
-        for args in [[], ["--no-such-option"], ["--no-opn"], [str(rounds.path / "missing.json")], [str(rounds.target)],
-                     [str(svg.target)]] + bad_commands:
+        for args in [[], ["--no-such-option"], [str(good.target), "--no-opn"], [str(rounds.path / "missing.json")],
+                     [str(rounds.target)], [str(svg.target)]] + bad_commands:
             done = subprocess.run(COMMAND + args + ["--no-open"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                   universal_newlines=True, encoding="utf-8", timeout=30)
             self.assertEqual((done.returncode, done.stdout), (1, ""), (args, done.stderr))
