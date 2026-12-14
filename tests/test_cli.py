@@ -334,6 +334,7 @@ class CliInbox(unittest.TestCase):
         stop_all()
         while self.held:
             signoff.unlock(self.held.pop())
+        self.doCleanups()  # the stand-in inbox's locks go first: Windows removes no open file
         self.rounds.cleanup()
         self._tmp.cleanup()
 

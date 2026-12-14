@@ -219,8 +219,10 @@ def policy(resp):
 
 
 def contents(folder):
-    """Every file under folder and its bytes, to show nothing was written."""
-    return {str(p): p.read_bytes() for p in sorted(folder.rglob("*")) if p.is_file()}
+    """Every file under folder and its bytes, to show nothing was written. On Windows a lock file reads as None: the
+    inbox's lock on its first byte refuses a read, and a lock file is always empty."""
+    return {str(p): None if WINDOWS and p.suffix == ".lock" else p.read_bytes()
+            for p in sorted(folder.rglob("*")) if p.is_file()}
 
 
 class Refusals(unittest.TestCase):
@@ -1755,7 +1757,9 @@ class InboxRows(unittest.TestCase):
         reply = self.ask({"op": "rows", "project": self.pid})
         number = reply.get("inbox")
         self.assertTrue(type(number) is int and 0 < number < 2 ** 31, reply)  # the inbox's own, for open's target
-        want = {"rounds": [{"run": 0, "round": 0, "title": "Panel  ]8;; check project/.signoff/topic", "item": 0,
+        # The project's folder becomes its name; the rest of the path stays as the agent wrote it (\ on Windows).
+        title = "Panel  ]8;; check " + os.path.join("project", ".signoff", "topic")
+        want = {"rounds": [{"run": 0, "round": 0, "title": title, "item": 0,
                             "items": [{"item": k, "title": t} for k, t in enumerate(self.titles)]}], "more": 0,
                 "inbox": number}
         self.assertEqual(reply, want)

@@ -553,6 +553,7 @@ class InboxTest(unittest.TestCase):
     def tearDown(self):
         if self.server:
             self.stop()
+        self.doCleanups()  # a test's own locks and chdir go first: Windows removes no open file or current folder
         self._tmp.cleanup()
 
     def write(self, path, data):
@@ -1714,7 +1715,9 @@ class InboxState(InboxTest):
             (self.home / "state.json").rename(self.home / "moved")  # out of the way; the next look writes
             self.wait_state(3)
         lines = [line for line in err.getvalue().splitlines() if line.startswith("signoff inbox: could not")]
-        self.assertEqual(lines, ["signoff inbox: could not write state.json (IsADirectoryError)"])  # once
+        # Windows refuses a replace over a folder as access denied.
+        kind = "IsADirectoryError" if POSIX else "PermissionError"
+        self.assertEqual(lines, ["signoff inbox: could not write state.json (%s)" % kind])  # once
         self.assertEqual([p.name for p in self.home.iterdir() if p.name.startswith(".tmp-")], [])
 
 

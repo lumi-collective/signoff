@@ -215,8 +215,10 @@ class ConnectArms(unittest.TestCase):
 
     def test_would_block_then_another_code_in_so_error(self):
         error, selected = self.connect(-1, oslayer.WSAEWOULDBLOCK, so_error=10060)
+        # Not a refusal. On Windows OSError(10060) is a TimeoutError: Python maps the Winsock codes itself.
+        self.assertIsInstance(error, OSError)
         self.assertNotIsInstance(error, ConnectionRefusedError)
-        self.assertEqual((type(error), error.errno, selected), (OSError, 10060, [1.5]))
+        self.assertEqual((error.errno, selected), (10060, [1.5]))
 
 
 @unittest.skipUnless(CHANNEL, "the inbox needs its control socket")
