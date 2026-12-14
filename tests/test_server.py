@@ -89,6 +89,13 @@ class Binding(ServerTest):
         self.assertEqual(signoff._Server.allow_reuse_address, sys.platform != "win32")
         self.assertIs(signoff._Server.allow_reuse_port, False)
 
+    @unittest.skipUnless(sys.platform == "win32", "SO_EXCLUSIVEADDRUSE is Windows' own")
+    def test_a_bound_server_holds_its_port_exclusively_on_windows(self):
+        # I22: no other socket, another user's included, binds the port beside it.
+        value = self.run_.server.socket.getsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE)
+        sys.stderr.write("\n  14b SO_EXCLUSIVEADDRUSE on a bound run: %r\n" % value)
+        self.assertTrue(value)
+
     def test_url(self):
         self.assertEqual(self.run_.server.url, "http://%s/%s/" % (self.run_.host, self.run_.token))
 

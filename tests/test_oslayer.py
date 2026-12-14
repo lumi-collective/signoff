@@ -3,6 +3,7 @@ stand-in, and the real check on NTFS (Windows only). Each refusal has a twin tha
 refuses everything nor one that passes everything stays green."""
 import contextlib
 import io
+import json
 import os
 import re
 import shutil
@@ -11,6 +12,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import types
 import unittest
@@ -25,6 +27,7 @@ import inbox
 import oslayer
 
 WINDOWS = sys.platform == "win32"
+CHANNEL = hasattr(socket, "AF_UNIX") or WINDOWS  # the control socket: Python's own, or oslayer's on Windows
 SY, BA, OW, EVERYONE = "S-1-5-18", "S-1-5-32-544", "S-1-3-4", "S-1-1-0"
 USER = "S-1-5-21-1004336348-1177238915-682003330-1001"
 FULL = 0x1F01FF
@@ -113,10 +116,34 @@ class Parsing(unittest.TestCase):
         self.assertEqual(oslayer.aces(good), [(0, 0, FULL, USER)])
 
 
-@unittest.skipUnless(hasattr(socket, "AF_UNIX"), "the inbox server needs Unix sockets (14b lifts this)")
+class SocketPath(unittest.TestCase):
+    """The control socket's path is checked inside oslayer's own calls, before any Winsock call: Winsock cuts a long
+    path without an error (W1), so a client could reach another file. Every OS: the check needs no ctypes."""
+
+    def test_the_limit_is_the_inbox_s(self):
+        self.assertEqual(oslayer.MAX_SOCKET_PATH, inbox.MAX_SOCKET_PATH)
+
+    def test_a_long_path_or_a_nul_is_refused_before_winsock(self):
+        fits = "C:\\" + "é" * ((oslayer.MAX_SOCKET_PATH - 3) // 2)  # two bytes each in UTF-8, as Winsock reads it
+        self.assertLessEqual(len(fits.encode("utf-8")), oslayer.MAX_SOCKET_PATH)
+        for path in (fits + "éé", "C:\\" + "a" * oslayer.MAX_SOCKET_PATH, "C:\\home\0\\inbox.sock"):
+            for call in (lambda p: oslayer.listen(p), lambda p: oslayer.connect(p, 1.0)):
+                with mock.patch.object(oslayer, "_api", side_effect=AssertionError("Winsock reached")):
+                    with self.assertRaises(OSError) as caught:
+                        call(path)
+                self.assertNotIsInstance(caught.exception, ConnectionRefusedError)  # never read as a dead socket
+                self.assertIn("control socket", str(caught.exception))
+        with mock.patch.object(oslayer, "_api", side_effect=RuntimeError("Winsock reached")):
+            for call in (lambda p: oslayer.listen(p), lambda p: oslayer.connect(p, 1.0)):
+                with self.assertRaises(RuntimeError):  # the twin: a path that fits goes on to Winsock
+                    call(fits)
+
+
+@unittest.skipUnless(CHANNEL, "the inbox needs its control socket")
 class Wiring(unittest.TestCase):
-    """inbox.py with oslayer stood in for: a refusal stops InboxServer and inbox open before inbox.lock or the log;
-    a pass lets them go on as today. sys.platform stays as it is."""
+    """inbox.py with oslayer stood in for: a refusal stops InboxServer, inbox serve and inbox open before inbox.lock
+    or the log; a pass lets them go on as today. sys.platform stays as it is, and on Windows the stand-in keeps the
+    real control socket."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -130,7 +157,7 @@ class Wiring(unittest.TestCase):
         def check_home(path):
             self.seen.append((path, (self.home / "logs").exists(), (self.home / "inbox.lock").exists()))
             return answer
-        return types.SimpleNamespace(check_home=check_home, owned=mock.Mock(return_value=answer))
+        return types.SimpleNamespace(**dict(vars(oslayer), check_home=check_home, owned=mock.Mock(return_value=answer)))
 
     def test_a_refused_home_starts_no_inbox(self):
         with patch_all("oslayer", self.layer("the Signoff home is not yours; move it")):
@@ -154,7 +181,7 @@ class Wiring(unittest.TestCase):
         out, err, started = io.StringIO(), io.StringIO(), []
 
         def popen(*args, **kwargs):
-            started.append(args)
+            started.append((args, kwargs))
             raise OSError("no child in this test")
         with patch_all("oslayer", self.layer(answer)), mock.patch.object(subprocess, "Popen", popen), \
                 mock.patch.dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home)), \
@@ -175,6 +202,28 @@ class Wiring(unittest.TestCase):
         self.assertEqual(self.seen, [(str(self.home), False, False)])
         self.assertTrue((self.home / "logs" / "inbox.log").is_file())
 
+    def test_inbox_open_starts_the_inbox_detached(self):
+        # AD-40: start_new_session does nothing on Windows; there the child gets its own console-less process group,
+        # and no CREATE_BREAKAWAY_FROM_JOB (W5: the plain child outlives Claude Code and the terminal).
+        kwargs = self.open(None)[3][0][1]
+        if WINDOWS:
+            self.assertEqual(kwargs.get("creationflags"), subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+            self.assertNotIn("start_new_session", kwargs)
+        else:
+            self.assertIs(kwargs.get("start_new_session"), True)
+            self.assertNotIn("creationflags", kwargs)
+
+    def test_inbox_serve_on_a_refused_home_exits_1(self):
+        err = io.StringIO()
+        with patch_all("oslayer", self.layer("the Signoff home is not yours; move it")), \
+                mock.patch.dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home)), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(err):
+            code = signoff.main(["inbox", "serve"])
+        self.assertEqual((code, out.getvalue(), err.getvalue()), (1, "", "signoff: the Signoff home is not yours; move it\n"))
+        self.assertEqual(self.seen, [(str(self.home), False, False)])
+        for name in ("inbox.lock", "inbox.sock", "inbox.json", "logs"):
+            self.assertFalse((self.home / name).exists(), name)
+
     def test_an_orphan_round_is_read_only_when_the_owner_check_says_so(self):
         self.home.mkdir()
         path = self.home / "round-01.json"
@@ -185,6 +234,250 @@ class Wiring(unittest.TestCase):
             with patch_all("oslayer", layer):
                 self.assertIs(inbox.InboxServer._open_round(server, path), owned)
             layer.owned.assert_called_once_with(str(path))
+
+
+@unittest.skipUnless(WINDOWS, "the control socket through ws2_32 runs on Windows")
+class Socket(unittest.TestCase):
+    """14b: the inbox's control socket on Windows (AD-37, I1, I13). Every step goes to stderr with its error code
+    before any assert, so a red on CI says which step failed; every call that can block runs on a daemon thread
+    joined with a limit. Where the listener is under test, the other side is support.unix_connect or
+    support.unix_listen, never oslayer."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.closers = []
+        self.addCleanup(self.cleanup)
+
+    def cleanup(self):
+        for close in reversed(self.closers):  # the inbox and the sockets first: Windows deletes no open file
+            try:
+                close()
+            except Exception as e:
+                self.log("cleanup: %r" % (e,))
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        if os.path.exists(self.tmp):
+            self.log("the temporary folder stayed")
+
+    def log(self, text):
+        sys.stderr.write("\n  14b %s\n" % text.replace(self.tmp, "<tmp>"))
+        sys.stderr.flush()
+
+    def call(self, name, fn, limit=10.0):
+        """fn() on a daemon thread joined with limit: (value, error, seconds), logged; a hang fails the test."""
+        box, started = {}, time.monotonic()
+
+        def run():
+            try:
+                box["value"] = fn()
+            except BaseException as e:
+                box["error"] = e
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        thread.join(limit)
+        seconds = time.monotonic() - started
+        if thread.is_alive():
+            self.log("%s: hang, no return within %.0f s" % (name, limit))
+            self.fail("%s: hang" % name)
+        error = box.get("error")
+        self.log("%s: %.2f s, %s" % (name, seconds, "ok" if error is None else "%s %r (errno %s, winerror %s)" % (
+            type(error).__name__, error, getattr(error, "errno", None), getattr(error, "winerror", None))))
+        return box.get("value"), error, seconds
+
+    def stat(self, path):
+        try:
+            st = os.lstat(path)
+        except OSError as e:
+            self.log("lstat %s: %r" % (path, e))
+            return None
+        self.log("lstat %s: mode %o, reparse tag %#x, attributes %#x" % (
+            path, st.st_mode, getattr(st, "st_reparse_tag", 0), getattr(st, "st_file_attributes", 0)))
+        return st
+
+    def listen(self, path):
+        listener, error, _ = self.call("oslayer.listen", lambda: oslayer.listen(path))
+        self.assertIsNone(error)
+        self.closers.append(listener.close)
+        return listener
+
+    def dead(self, path):
+        """A socket file nothing listens on: bound and closed through support.unix_listen."""
+        close = support.unix_listen(path)
+        close()
+        self.assertEqual(getattr(self.stat(path), "st_reparse_tag", None), oslayer.SOCKET_TAG)
+
+    def home(self):
+        home = os.path.join(self.tmp, "home")
+        os.mkdir(home, 0o700)
+        return home
+
+    def inbox(self, home):
+        server, error, _ = self.call("InboxServer", lambda: inbox.InboxServer(Path(home)), limit=30)
+        if server is not None:
+            self.closers.append(server.close)
+        return server, error
+
+    def test_the_socket_file_is_the_user_s_alone(self):
+        path = os.path.join(self.tmp, "inbox.sock")
+        listener = self.listen(path)
+        st = self.stat(path)
+        api = oslayer._api()
+        user, token_owner = oslayer._token(api)
+        h = oslayer._open(api, path, oslayer.READ_CONTROL, oslayer.OPEN_REPARSE | oslayer.BACKUP)
+        try:
+            owner, control, acl = oslayer._security(api, h)
+        finally:
+            api.CloseHandle(h)
+        entries = oslayer.aces(acl) if acl is not None else None
+        inheritable = os.get_handle_inheritable(listener.fileno())
+        self.log("socket file: owner %s (TokenUser %s, TokenOwner %s), control %#x, ACEs %r; listener inheritable %r"
+                 % (owner, user, token_owner, control, entries, inheritable))
+        p = subprocess.run(["icacls", path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True, errors="replace", timeout=120)
+        self.log("icacls -> %d: %s" % (p.returncode, p.stdout.strip()))  # an outside view, logged only
+        self.assertEqual(st.st_reparse_tag, oslayer.SOCKET_TAG)
+        self.assertIn(owner, (user, token_owner))
+        self.assertIsNotNone(acl)
+        self.assertIsNone(oslayer.foreign(acl, user, False))
+        self.assertIs(inheritable, False)
+
+    def test_a_foreign_entry_on_the_socket_file_stops_the_inbox(self):
+        path = os.path.join(self.tmp, "inbox.sock")
+        with mock.patch.object(oslayer, "foreign", return_value="gives access to %s" % EVERYONE):
+            _, error, _ = self.call("oslayer.listen, foreign stood in", lambda: oslayer.listen(path))
+        self.assertIsInstance(error, oslayer.Refused)
+        self.assertIn(EVERYONE, str(error))
+        self.assertIn(path, str(error))
+        self.stat(path)  # the file stays: nothing is removed, the next start finds it dead
+        _, error, _ = self.call("unix_connect after the refusal", lambda: support.unix_connect(path, 5))
+        self.assertEqual(getattr(error, "errno", None), 10061)  # the listener was closed
+
+    def test_a_dead_socket_file_is_replaced(self):
+        home = self.home()
+        path = os.path.join(home, "inbox.sock")
+        self.dead(path)
+        server, error = self.inbox(home)
+        self.assertIsNone(error)
+        self.assertEqual(getattr(self.stat(path), "st_reparse_tag", None), oslayer.SOCKET_TAG)
+        client, error, _ = self.call("unix_connect to the new inbox", lambda: support.unix_connect(path, 5))
+        self.assertIsNone(error)
+        with client:
+            client.sendall(b'{"op": "open"}\n')
+            line, error, _ = self.call("the reply", lambda: client.makefile("rb").readline(65536))
+        self.log("reply: %d bytes" % len(line or b""))  # never the link itself
+        self.assertTrue(json.loads(line.decode("utf-8"))["link"].startswith("http://127.0.0.1:"))
+        reply, error, _ = self.call("inbox_request", lambda: inbox.inbox_request(home, "rows", project="0" * 16))
+        self.assertIsNone(error)
+        self.assertEqual(reply["rounds"], [])
+
+    def test_anything_else_at_the_path_stops_the_inbox(self):
+        home = self.home()
+        path = os.path.join(home, "inbox.sock")
+        with open(path, "wb") as f:
+            f.write(b"keep")
+        _, error = self.inbox(home)
+        self.assertIsInstance(error, inbox.DecisionsError)
+        self.assertIn("not the inbox's socket", str(error))
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"keep")
+        os.unlink(path)
+        self.closers.append(support.unix_listen(path))  # a live listener: its socket file stays
+        _, error = self.inbox(home)
+        self.assertIsInstance(error, inbox.DecisionsError)
+        self.assertIn("something listens", str(error))
+        self.assertEqual(getattr(self.stat(path), "st_reparse_tag", None), oslayer.SOCKET_TAG)
+        self.assertFalse(os.path.exists(os.path.join(home, "inbox.json")))
+
+    def test_a_path_too_long_is_refused_before_winsock(self):
+        folder = os.path.join(self.tmp, "d" * max(1, oslayer.MAX_SOCKET_PATH - len(self.tmp)))
+        os.mkdir(folder)
+        path = os.path.join(folder, "inbox.sock")
+        self.log("path: %d bytes" % len(os.fsencode(path)))
+        for name, fn in (("listen", lambda: oslayer.listen(path)), ("connect", lambda: oslayer.connect(path, 1))):
+            _, error, _ = self.call(name, fn)
+            self.assertIsInstance(error, OSError)
+            self.assertNotIsInstance(error, ConnectionRefusedError)
+        self.assertEqual(os.listdir(folder), [])
+
+    def test_closing_the_listener_frees_a_blocked_accept(self):
+        listener = self.listen(os.path.join(self.tmp, "inbox.sock"))
+        box = {}
+
+        def accept():
+            try:
+                box["value"] = listener.accept()
+            except BaseException as e:
+                box["error"] = e
+        thread = threading.Thread(target=accept, daemon=True)
+        thread.start()
+        thread.join(0.5)
+        self.log("accept after 0.5 s: %s" % ("blocked" if thread.is_alive() else "returned %r" % (box,)))
+        self.assertTrue(thread.is_alive())
+        listener.close()
+        thread.join(5)
+        error = box.get("error")
+        self.log("accept after the close: %s, %r (errno %s)" % ("hang" if thread.is_alive() else "returned", error,
+                                                                getattr(error, "errno", None)))
+        self.assertFalse(thread.is_alive(), "accept: hang after the close")
+        self.assertIsInstance(error, OSError)
+        _, error, seconds = self.call("accept on the closed listener", listener.accept, limit=5)
+        self.assertIsInstance(error, OSError)
+
+    def test_a_connect_and_an_accept_carry_4096_bytes_each_way(self):
+        path = os.path.join(self.tmp, "inbox.sock")
+        listener = self.listen(path)
+        client, error, _ = self.call("oslayer.connect", lambda: oslayer.connect(path, 5))
+        self.assertIsNone(error)
+        self.closers.append(client.close)
+        accepted, error, _ = self.call("accept", listener.accept)
+        self.assertIsNone(error)
+        conn = accepted[0]
+        self.closers.append(conn.close)
+        self.log("client timeout %r, inheritable %r; accepted inheritable %r" % (
+            client.gettimeout(), client.get_inheritable(), conn.get_inheritable()))
+        conn.settimeout(5)
+        data = os.urandom(4096)
+        _, error, _ = self.call("client sendall", lambda: client.sendall(data))
+        self.assertIsNone(error)
+        got, error, _ = self.call("accepted recv", lambda: self.read(conn, 4096))
+        _, error2, _ = self.call("accepted sendall", lambda: conn.sendall(data[::-1]))
+        back, error3, _ = self.call("client recv", lambda: self.read(client, 4096))
+        self.assertEqual((got, back), (data, data[::-1]))
+        self.assertEqual(client.gettimeout(), 5)
+        self.assertIs(client.get_inheritable(), False)
+        self.assertIs(conn.get_inheritable(), False)
+
+    @staticmethod
+    def read(sock, count):
+        got = b""
+        while len(got) < count:
+            part = sock.recv(count - len(got))
+            if not part:
+                break
+            got += part
+        return got
+
+    def test_the_connect_errors_of_a_missing_and_a_dead_socket(self):
+        missing, dead = os.path.join(self.tmp, "missing.sock"), os.path.join(self.tmp, "dead.sock")
+        self.dead(dead)
+        for path in (missing, dead):  # the independent client's codes, logged beside oslayer's
+            self.call("unix_connect %s" % os.path.basename(path), lambda: support.unix_connect(path, 2))
+        _, error, _ = self.call("oslayer.connect missing.sock", lambda: oslayer.connect(missing, 2))
+        self.assertIsInstance(error, OSError)  # any OSError: the callers read it as no inbox
+        _, error, _ = self.call("oslayer.connect dead.sock", lambda: oslayer.connect(dead, 2))
+        self.assertIsInstance(error, ConnectionRefusedError)
+        self.assertEqual(error.errno, 10061)
+
+    def test_a_connect_is_bounded_by_its_timeout(self):
+        # A listener that never accepts, its backlog 1: each connect must come back within its timeout, whether it
+        # gets in, is refused or waits.
+        path = os.path.join(self.tmp, "inbox.sock")
+        self.closers.append(support.unix_listen(path))
+        for n in range(6):
+            sock, error, seconds = self.call("oslayer.connect %d" % n, lambda: oslayer.connect(path, 1.0), limit=10)
+            if sock is not None:
+                self.closers.append(sock.close)
+            self.assertLess(seconds, 3)
+            self.assertTrue(sock is not None or isinstance(error, OSError), error)
 
 
 @unittest.skipUnless(WINDOWS, "the home's ACL check runs on Windows")

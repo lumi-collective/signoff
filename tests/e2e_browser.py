@@ -4958,20 +4958,22 @@ def run():
     run_settled(work)
     run_number(work)
     run_old_mark(work)
+    began = time.monotonic()
+    run_inbox(work)
+    run_inbox_search(work)
+    run_live(work)
+    run_hidden(work)
+    run_parked(work)
+    run_parked_typed(work)
+    run_focus_link(work)
+    run_held(work)
+    run_connection(work)
     if WINDOWS:
-        print("SKIP: the inbox (it needs a Unix socket; not on Windows yet)", flush=True)
+        print("SKIP: signoff plan (its Windows path is a later change)", flush=True)
     else:
-        run_inbox(work)
-        run_inbox_search(work)
-        run_live(work)
-        run_hidden(work)
-        run_parked(work)
-        run_parked_typed(work)
-        run_focus_link(work)
-        run_held(work)
-        run_connection(work)
         run_plan(work)
-        run_round_age(work)
+    run_round_age(work)
+    print("the inbox part took %.0f s" % (time.monotonic() - began), flush=True)  # the Windows leg's time on CI
     topic = work / "2026-01-05-settings"
     topic.mkdir()
     shutil.copytree(str(DEMO / "mockups"), str(topic / "mockups"))
@@ -5137,7 +5139,7 @@ def main():
           "read only when done; "
           "an old file's mark of the agent's shows its note in the comment box, another item's save sends it back "
           "as it was, and a pick on it makes it the user's; "
-          + ("" if WINDOWS else "inbox: the empty state, the sidebar's view and project filters, "
+          + ("inbox: the empty state, the sidebar's view and project filters, "
              "each project's other open items closed behind a count row that opens them, "
              "a waiting round and a waiting todo item grouped by project under the summary line, its steps counted, "
              "its Markdown as text with one https "
@@ -5175,9 +5177,9 @@ def main():
              "puts the list back and a 404 ends the looks; a round's page from "
              "the inbox asks for the count when shown again, and its banner says the inbox is lost after a failed "
              "save or that look, and comes back as it was with the next save; the past-decisions page says the "
-             "inbox stopped; "
-             "a plan round from signoff plan: two options, none preselected, the plan open, Approve and Done, exit 0, "
-             "the answers the mod takes as an approval; "
+             "inbox stopped; " +
+             ("" if WINDOWS else "a plan round from signoff plan: two options, none preselected, the plan open, "
+              "Approve and Done, exit 0, the answers the mod takes as an approval; ") +
              "a round asked 3 days ago: the 2-day pill on its row (from the file's time, the clock on the run's "
              "start) and the note in its open row, its page's opening time, pill and note, in Focus too; its context "
              "on the row's second line, in its open row, found by the search and at the top of its page; ") +

@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import signal
+import socket
 import socketserver
 import stat
 import sys
@@ -1682,6 +1683,8 @@ class _Server(http.server.ThreadingHTTPServer):
     def server_bind(self):
         # http.server would look up 127.0.0.1's name here, which nothing uses; on a macOS CI machine that lookup
         # took 35 s in every new process.
+        if sys.platform == "win32":  # I22: no other socket, another user's included, binds the port beside this one
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
@@ -2003,7 +2006,8 @@ def _server_id(home):
 def _inbox_refused(rounds, home):
     """Whether the live inbox shows none of these open rounds: it locks every round of a run it takes in, and a
     round it refuses (one from before a key the round uses) gets no lock. Any lock held, a file system
-    that cannot lock, or an inbox gone since: no, as the waiter then waits as before. Returns None, 'refused', or
+    that cannot lock (on POSIX only: on Windows that is 'unlockable'), or an inbox gone since: no, as the waiter
+    then waits as before. Returns None, 'refused', or
     'unlockable' (said on stderr) for a lock that is no lock file: the inbox shows this run's rounds read only for
     good. Every lock is looked at, as a held one before it does not keep the inbox from refusing a bad one."""
     held = False

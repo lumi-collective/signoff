@@ -30,6 +30,27 @@ import signoff
 SCRIPT = str(ROOT / "plugin" / "signoff" / "signoff.py")
 ANSWER = {"answers": {"layout": {"choice": "one", "comment": "from the inbox"}}, "free_text": "", "done": False}
 POSIX = sys.platform != "win32"
+CHANNEL = hasattr(socket, "AF_UNIX") or not POSIX  # the control socket: Python's own, or oslayer's on Windows
+SOCKET_TAG = 0x80000023  # IO_REPARSE_TAG_AF_UNIX: on Windows the socket file reads through lstat as a regular file
+LINKS = "links need extra rights on Windows"
+MODES = "POSIX file modes"
+# A live session of this process whose `at` is older than the process: Windows reads the pid as reused (AD-39).
+OLD_AT = "a session of this process with an `at` from before it started reads as a reused pid on Windows"
+
+
+def raw_client(path, timeout):
+    """A client of the control socket that is not the plugin's: Python's own, or support.unix_connect on Windows."""
+    if not POSIX:
+        return unix_connect(str(path), timeout)
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(timeout)
+    s.connect(str(path))
+    return s
+
+
+def is_socket(path):
+    st = os.lstat(str(path))
+    return stat.S_ISSOCK(st.st_mode) or getattr(st, "st_reparse_tag", 0) == SOCKET_TAG
 
 
 def walk(nodes):
@@ -421,7 +442,7 @@ class TodoReader(unittest.TestCase):
             self.assertEqual((texts(todos[0]["title"]), error), ("\ufffd\ufffd broken utf-8", None))
 
 
-@unittest.skipUnless(POSIX, "links and a FIFO; the inbox does not run on Windows yet")
+@unittest.skipUnless(POSIX, "links and a FIFO; " + LINKS)
 class TodoPathKey(unittest.TestCase):
     """The `todo` key of a project file: a path relative to the root, checked as a decisions file's pictures are,
     with no fallback to TODO_FILES, so a typo shows an error instead of another file."""
@@ -497,7 +518,7 @@ def entry(folder, rounds, project=None, mode="waiter", pid=None, **extra):
     return data
 
 
-@unittest.skipUnless(POSIX, "the control socket is a Unix socket; the inbox does not run on Windows yet")
+@unittest.skipUnless(CHANNEL, "the inbox needs its control socket")
 class InboxTest(unittest.TestCase):
     """A home, a project with a todo.md and a topic folder of two rounds (a picture and a board), and an inbox
     server on a thread. Runs are registered by writing their entry, as a waiter does."""
@@ -944,8 +965,9 @@ class InboxReview(InboxTest):
         self.assertEqual(resp.status, 200, body)  # and Done there: its run's own gate, one round
 
     def test_another_run_ending_on_the_folder_keeps_an_open_round_page(self):
-        a = self.run_on("round-01.json", "round-02.json", started="2026-11-06T00:00:00Z")
-        self.run_on("round-01.json", started="2026-11-06T00:00:01Z")
+        # This process's pid with a time after its start: on Windows an older time reads as a reused pid.
+        a = self.run_on("round-01.json", "round-02.json", started=stamp(1))
+        self.run_on("round-01.json", started=stamp(0))
         self.start()
         start, page = self.open()
         self.view(page)
@@ -965,9 +987,8 @@ class InboxReview(InboxTest):
 
     def test_a_slow_control_client_does_not_hold_up_the_others(self):
         self.start()
-        slow = socket.socket(socket.AF_UNIX)
+        slow = raw_client(self.home / "inbox.sock", 10)
         self.addCleanup(slow.close)
-        slow.connect(str(self.home / "inbox.sock"))
         slow.sendall(b"{")  # and then nothing
         began = time.monotonic()
         self.assertIn("link", signoff.inbox_request(self.home, "open"))
@@ -1132,6 +1153,7 @@ class InboxTodoKey(InboxTest):
         self.assertEqual(self.send(page, {"kind": "later", "project": self.pid, "ref": self.WAITING_REF})[0].status,
                          409)
 
+    @unittest.skipUnless(POSIX, LINKS)
     def test_a_bad_key_keeps_the_project_with_a_fixed_error(self):
         outside = self.root.parent / "outside"
         outside.mkdir()
@@ -1398,8 +1420,9 @@ class InboxPrefs(InboxTest):
         self.assertEqual((saved["schema"], saved["theme"], saved["palette"], saved["density"]),
                          (1, "dark", "gruvbox", "comfortable"))
         self.assertRegex(saved["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-        self.assertEqual(stat.S_IMODE(self.home.stat().st_mode), 0o700)
+        if POSIX:  # Windows: the home's DACL stands for the modes (test_oslayer.py::Home)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(self.home.stat().st_mode), 0o700)
         self.assertEqual([p.name for p in self.home.iterdir() if p.name.startswith(".tmp-")], [])
         for path_ in (page, page + "run/0/"):
             self.assertEqual(self.shown(self.view(path_)[0]), self.GOOD, path_)
@@ -1456,13 +1479,15 @@ class InboxPrefs(InboxTest):
             data, html = self.view(page)
             self.assertEqual(self.shown(data), want, raw)
             self.assertNotIn(b"</script><", html.split(b'id="signoff-data">', 1)[1].split(b"</script>", 1)[0])
-        path.unlink()
-        os.mkfifo(str(path))  # no writer: reading it must not hang the page
-        self.assertEqual(self.shown(self.view(page)[0]), self.DEFAULT)
+        if hasattr(os, "mkfifo"):  # POSIX FIFOs
+            path.unlink()
+            os.mkfifo(str(path))  # no writer: reading it must not hang the page
+            self.assertEqual(self.shown(self.view(page)[0]), self.DEFAULT)
         path.unlink()
         path.mkdir()  # not a file
         self.assertEqual(self.shown(self.view(page)[0]), self.DEFAULT)
 
+    @unittest.skipUnless(POSIX, LINKS)
     def test_a_link_at_prefs_json_is_replaced_and_its_target_left_alone(self):
         self.start()
         page = self.open()[1]
@@ -1569,7 +1594,8 @@ class InboxState(InboxTest):
 
     def two_live_runs_on_one_round(self):
         """Run A waits on round-01, the newer run B on round-01 and round-02: two groups, one round in both."""
-        for names, ago in ((["round-01.json"], 600), (["round-01.json", "round-02.json"], 60)):
+        # Both after this process started: on Windows an older time with its pid reads as a reused pid.
+        for names, ago in ((["round-01.json"], 1), (["round-01.json", "round-02.json"], 0)):
             e = entry(self.topic, names, project=self.pid, started=stamp(ago))
             self.write(self.home / "runs" / (e["run"] + ".json"), e)
 
@@ -1588,7 +1614,8 @@ class InboxState(InboxTest):
         start, page = self.open()
         raw = (self.home / "state.json").read_bytes()
         route = self.request("GET", page + "state")[1]
-        self.assertEqual(stat.S_IMODE((self.home / "state.json").stat().st_mode), 0o600)
+        if POSIX:  # Windows: the home's DACL stands for the modes (test_oslayer.py::Home)
+            self.assertEqual(stat.S_IMODE((self.home / "state.json").stat().st_mode), 0o600)
         for body in (raw, route):
             data = json.loads(body)
             self.assertEqual(sorted(data), ["at", "backs", "projects", "schema", "waiting"])
@@ -1754,6 +1781,7 @@ class InboxLive(InboxTest):
             rows = [r for r in self.page()[0]["waiting"] if r["kind"] == "session"]
             self.assertEqual([r["attach"] for r in rows], [attach], (name, extra))
 
+    @unittest.skipUnless(POSIX, OLD_AT)
     def test_an_idle_session_is_in_idle_and_counts_nowhere(self):
         i = self.session("idle-1", state="idle", at=stamp(signoff.IDLE_AFTER + 5), bg=True)
         self.session("fresh-1", state="idle", at=stamp(5))  # its turn ended a moment ago: not idle yet
@@ -1767,6 +1795,7 @@ class InboxLive(InboxTest):
         self.assertEqual(data["idle"], [{"project": self.pid, "name": "project", "mono": "PR",
                                          "color": data["idle"][0]["color"], "since": i["at"], "attach": None}])
 
+    @unittest.skipUnless(POSIX, OLD_AT)
     def test_a_waiting_session_is_not_idle_too(self):
         self.session("both-1", state="idle", at=stamp(600), waiting="permission", waiting_at=stamp(300))
         self.start()
@@ -1798,6 +1827,7 @@ class InboxLive(InboxTest):
         data = self.page()[0]
         self.assertEqual(([r["kind"] for r in data["waiting"]], data["idle"]), (["todo"], []))
 
+    @unittest.skipUnless(POSIX, OLD_AT)
     def test_no_message_prompt_or_session_text_reaches_the_page(self):
         self.waits(self.BG, bg=True, message="SENTINEL-MSG", prompt="SENTINEL-PROMPT", transcript_path="SENTINEL-PATH",
                    tool_input={"command": "SENTINEL-INPUT"})
@@ -1881,7 +1911,9 @@ class InboxControl(InboxTest):
             for base, _, names in os.walk(str(folder)):
                 for n in names:
                     p = os.path.join(base, n)
-                    if not stat.S_ISSOCK(os.lstat(p).st_mode):
+                    if not POSIX and n.endswith(".lock"):  # a held lock cannot be read there; it is always empty
+                        found[p] = None
+                    elif not is_socket(p):
                         found[p] = Path(p).read_bytes()
         return found
 
@@ -1950,9 +1982,7 @@ class InboxControl(InboxTest):
         self.start()
         for raw in (b'{"op": "open"' + b" " * 5000 + b"}\n", b'{"op": ["open"]}\n', b'{"op": "rows", "project": '
                     + json.dumps(self.pid).encode() + b", " + b'"x": "' + b"y" * 5000 + b'"}\n'):
-            with socket.socket(socket.AF_UNIX) as s:
-                s.settimeout(5)
-                s.connect(str(self.home / "inbox.sock"))
+            with raw_client(self.home / "inbox.sock", 5) as s:
                 s.sendall(raw)
                 reply = json.loads(s.makefile("rb").readline())
             self.assertEqual(sorted(reply), ["error"], raw[:30])
@@ -1972,7 +2002,7 @@ class InboxRows(InboxTest):
     def test_open_rounds_and_their_undecided_items_by_number(self):
         _, other = self.case([one_round(question("x"), title="Elsewhere", tab=None)])
         self.write(self.home / "runs" / (other["run"] + ".json"),
-                   dict(other, project="f" * 16, started="2026-01-01T00:00:00Z"))  # another project's, group 0
+                   dict(other, project="f" * 16, started=stamp(1)))  # another project's, group 0
         topic, e = self.case([one_round(question("q")), one_round(question("q"), question("r"), question("s"),
                                                                   title="Second", tab=None)],
                              {1: record({}, done=True), 2: record({"q": {"choice": "b", "source": "user"},
@@ -2060,7 +2090,7 @@ class InboxRows(InboxTest):
 
     def test_oldest_run_first_and_a_held_round_listed(self):
         topic, older = self.case([one_round(question("o"), tab="Older")])
-        self.write(self.home / "runs" / (older["run"] + ".json"), dict(older, started="2026-01-01T00:00:00Z"))
+        self.write(self.home / "runs" / (older["run"] + ".json"), dict(older, started=stamp(1)))
         self.case([one_round(question("n"), tab="Newer")])
         held = signoff.try_lock(topic / "round-01.json.lock")  # another run holds the older one's round
         self.addCleanup(signoff.unlock, held)
@@ -2097,7 +2127,7 @@ class InboxRows(InboxTest):
         signoff.MAX_CONTEXT, kept = 1000, signoff.MAX_CONTEXT  # a long temporary folder must not trip the load
         self.addCleanup(setattr, signoff, "MAX_CONTEXT", kept)
         _, first = self.case([one_round(question("q"), context="answered on its page")])
-        self.write(self.home / "runs" / (first["run"] + ".json"), dict(first, started="2026-01-01T00:00:00Z"))
+        self.write(self.home / "runs" / (first["run"] + ".json"), dict(first, started=stamp(1)))
         self.case([one_round(question("r"), context=line)])
         self.start()
         page = self.open()[1]
@@ -2130,6 +2160,7 @@ class InboxRows(InboxTest):
         self.assertLess(len(json.dumps(reply)), 65536 - 1024)
 
 
+@unittest.skipUnless(POSIX, "signoff plan's Windows path is a later change (its folder pinning there)")
 class InboxPlan(InboxTest):
     """signoff plan's fixed round, as the inbox shows it: a row in Waiting on you and in the panel's rows, with no
     recommendation."""
@@ -2239,7 +2270,7 @@ class InboxTarget(InboxTest):
 
     def test_a_target_opens_that_item_in_focus_and_anything_else_the_list(self):
         _, done = self.case([one_round(question("d"))], {1: record({}, done=True)})  # group 0: its only round is done
-        self.at(done, "2026-01-01T00:00:00Z")
+        self.at(done, stamp(1))
         topic, e = self.case([one_round(question("q")), one_round(question("p"), question("r"), tab=None)])
         held = signoff.try_lock(topic / "round-02.json.lock")  # another run holds round 2: listed, so it opens
         self.addCleanup(signoff.unlock, held)
@@ -2262,9 +2293,9 @@ class InboxTarget(InboxTest):
 
     def test_a_number_from_an_inbox_before_a_restart_gives_the_list(self):
         _, first = self.case([one_round(question("a"))])
-        self.at(first, "2026-01-01T00:00:00Z")
+        self.at(first, stamp(2))
         _, second = self.case([one_round(question("b"))])
-        self.at(second, "2026-01-02T00:00:00Z")
+        self.at(second, stamp(1))
         self.start()
         k = self.ctl("rows", project=self.pid)["inbox"]
         self.assertEqual(self.landing(run=1, round=0, item=0, inbox=k), "1/#focus=0/b")
@@ -2350,6 +2381,7 @@ class InboxLife(InboxTest):
             self.assertFalse((home / "inbox.sock").exists())
         self.assertFalse(fresh.exists())
 
+    @unittest.skipUnless(POSIX, LINKS + "; a junction home is test_oslayer.py::Home's")
     def test_a_home_that_is_a_link_is_refused(self):
         real, linked = self.home.parent / "real", self.home.parent / "linked"
         real.mkdir(mode=0o755)
@@ -2410,22 +2442,22 @@ class InboxLife(InboxTest):
         self.assertEqual((info["schema"], info["port"], info["control"]), (1, self.port, str(self.home / "inbox.sock")))
         manifest = json.loads((ROOT / "plugin" / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(info["version"], manifest["version"])  # the plugin that started it
-        self.assertEqual(stat.S_IMODE((self.home / "inbox.json").stat().st_mode), 0o600)
         sock = self.home / "inbox.sock"
-        self.assertTrue(stat.S_ISSOCK(sock.lstat().st_mode))
-        self.assertEqual(stat.S_IMODE(sock.lstat().st_mode), 0o600)
+        self.assertTrue(is_socket(sock))
+        if POSIX:  # Windows: the home's DACL, and the socket file's own, read back (test_oslayer.py::Socket)
+            self.assertEqual(stat.S_IMODE((self.home / "inbox.json").stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(sock.lstat().st_mode), 0o600)
         link = signoff.inbox_request(self.home, "open")["link"]
         self.assertTrue(link.startswith("http://%s/b/" % self.host), link)
         self.assertEqual(self.request("GET", link.split(self.host, 1)[1])[0].status, 303)
         for raw in (b"nope\n", b'{"op": "token"}\n', b'["open"]\n', b"x" * 5000):
-            with socket.socket(socket.AF_UNIX) as s:
-                s.settimeout(5)
-                s.connect(str(sock))
+            with raw_client(sock, 5) as s:
                 s.sendall(raw)
                 reply = s.recv(65536)
             self.assertNotIn(b"http", reply, raw[:20])
             self.assertIn(b"error", reply, raw[:20])
 
+    @unittest.skipUnless(POSIX, "a Unix socket Python binds; the Windows twin is test_oslayer.py::Socket")
     def test_a_dead_socket_is_replaced_and_nothing_else_is(self):
         dead = socket.socket(socket.AF_UNIX)
         dead.bind(str(self.home / "inbox.sock"))
@@ -2569,6 +2601,7 @@ class InboxOrphan(InboxTest):
                          [("Round 1, asked again", 1, False)])
         self.assertEqual(len(server.groups), 2)
 
+    @unittest.skipUnless(POSIX, "os.getuid is POSIX; the Windows owner check is test_oslayer.py's (Wiring, Home)")
     def test_a_round_file_of_another_user_is_no_orphan(self):
         server = self.start()  # the home is the user's; the round files then count as another's
         pid = dead_pid()
@@ -2578,6 +2611,7 @@ class InboxOrphan(InboxTest):
         self.assertEqual(server.groups, [])
         self.assertFalse(self.locked())
 
+    @unittest.skipUnless(POSIX, LINKS)
     def test_a_listed_name_that_is_a_link_uses_one_number(self):
         os.symlink("round-01.json", str(self.topic / "round-05.json"))
         e = entry(self.topic, ["round-05.json"], project=self.pid, pid=dead_pid())
@@ -2818,9 +2852,10 @@ class InboxOrphan(InboxTest):
                          (1, "answer", "2026-11-06-inbox / round-01, round-02", signoff.ANSWER_TEXT))
         path = self.home / "requests" / self.pid / (r["id"] + ".json")
         self.assertEqual(signoff.read_request(path), r)
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-        for folder in (self.home / "requests", path.parent):
-            self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+        if POSIX:  # Windows: the home's DACL stands for the modes (test_oslayer.py::Home)
+            self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+            for folder in (self.home / "requests", path.parent):
+                self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
         for text in ("from the inbox", str(self.root), str(self.home), "round-01.json", "http"):
             self.assertNotIn(text, path.read_text(encoding="utf-8"))
         for _ in range(3):  # later looks hand nothing over again
@@ -3161,7 +3196,8 @@ class InboxParked(InboxTest):
         self.assertEqual(saved["rounds"][0]["path"], str(self.topic / "round-01.json"))
         self.assertTrue(signoff.SAVED_PATTERN.fullmatch(saved["rounds"][0]["at"]))
         self.assertEqual(saved["rounds"][0]["mtime"], (self.topic / "round-01.json").stat().st_mtime_ns)
-        self.assertEqual(os.stat(str(self.home / "parked.json")).st_mode & 0o777, 0o600)
+        if POSIX:  # Windows: the home's DACL stands for the modes (test_oslayer.py::Home)
+            self.assertEqual(os.stat(str(self.home / "parked.json")).st_mode & 0o777, 0o600)
         waiting, parked, data = self.lists(page)
         self.assertEqual((waiting, parked), (["Round 2"], [("Round 1", 0, 0, False)]))  # its run lives: agent waiting
         self.assertEqual(data["parked"][0]["since"], saved["rounds"][0]["at"])
@@ -3287,6 +3323,7 @@ class InboxParked(InboxTest):
                          [str(self.topic / "round-01.json"), str(self.topic / "round-02.json")])
         self.assertEqual(self.lists(page)[0], [])
 
+    @unittest.skipUnless(POSIX, "its first case is a link: " + LINKS)
     def test_a_parked_file_the_inbox_did_not_write_is_left_alone(self):
         self.register()
         target = self.root / "elsewhere.json"
@@ -3374,12 +3411,13 @@ class InboxParked(InboxTest):
         # Back in Parked once its folder is back (read in again, so under a new group number).
         self.assertEqual([(p[0], p[3]) for p in self.lists(page)[1]], [("Round 1", True), ("Round 2", False)])
 
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "POSIX file modes, not root")
+    @unittest.skipIf(not POSIX or os.geteuid() == 0, "POSIX file modes, not root")
     def test_a_park_keeps_a_parked_round_whose_folder_cannot_be_read_for_a_while(self):
         other, page = self.another_parked_orphan()
         other.chmod(0)  # a moment the folder cannot be read
         self.parks_round_2_while(other, page, lambda: other.chmod(0o755))
 
+    @unittest.skipUnless(POSIX, "Windows renames no folder with a file held open, and the inbox holds its round's lock")
     def test_a_park_keeps_a_parked_round_whose_folder_is_away_for_a_while(self):
         other, page = self.another_parked_orphan()
         away = other.with_name("away")
@@ -3598,6 +3636,7 @@ class InboxParked(InboxTest):
         self.start()
         self.assertEqual([p[0] for p in self.lists(self.open()[1])[1]], ["Round 2", "Round 1"])
 
+    @unittest.skipUnless(POSIX, "one path goes through a link: " + LINKS)
     def test_each_parked_path_gets_the_checks_of_a_round(self):
         outside = Path(self._tmp.name).resolve() / "outside"
         outside.mkdir()
@@ -3784,6 +3823,7 @@ class InboxHistory(InboxTest):
         self.assertEqual(self.request("GET", start)[0].status, 410)
         self.assertEqual(self.request("GET", path)[0].status, 404)  # a closed pair opens nothing
 
+    @unittest.skipUnless(POSIX, "a picture and a board go through links: " + LINKS)
     def test_pictures_and_boards_by_number_inside_the_folder(self):
         self.start()
         start, page = self.open()
@@ -3840,6 +3880,7 @@ class InboxHistory(InboxTest):
         self.assertEqual(self.request("GET", hist + before[0])[1], png_bytes())
         self.assertEqual(self.request("GET", [m for m in before if m.startswith("/")][0])[1], BOARD)
 
+    @unittest.skipUnless(POSIX, MODES + ": a chmod on Windows takes no folder's reading away")
     def test_a_folder_it_cannot_read_gives_404_and_the_inbox_goes_on(self):
         self.start()
         start, page = self.open()
@@ -3852,7 +3893,7 @@ class InboxHistory(InboxTest):
         self.assertIn("cannot list the past decisions of project", err.getvalue())
         self.assertEqual(self.request("GET", page + "history/%s/" % self.pid)[0].status, 200)
 
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "POSIX file modes, not root")
+    @unittest.skipIf(not POSIX or os.geteuid() == 0, "POSIX file modes, not root")
     def test_a_topic_it_cannot_read_is_left_out_and_the_page_shows_the_rest(self):
         self.topic_in(".signoff", "2026-11-07-other", "Other")
         self.start()
@@ -3904,6 +3945,7 @@ class InboxHistory(InboxTest):
         """The default folder moved aside, so a test can put a link in its place."""
         (self.root / ".signoff").rename(self.root / "moved")
 
+    @unittest.skipUnless(POSIX, LINKS)
     def test_a_default_folder_linked_out_of_the_root_is_not_listed(self):
         self.topic_in("docs/decisions", "2026-03-01-custom", "Custom")
         self.runs_on(self.root / "docs" / "decisions" / "2026-03-01-custom")
@@ -3925,6 +3967,7 @@ class InboxHistory(InboxTest):
         self.assertEqual(self.request("GET", page + "history/%s/img/0" % self.pid)[1], png_bytes())
         self.assertEqual(self.request("GET", page + "history/%s/img/1" % self.pid)[0].status, 404)
 
+    @unittest.skipUnless(POSIX, LINKS)
     def test_a_default_folder_link_loop_gives_404_and_one_stderr_line(self):
         self.away()
         os.symlink(".signoff", str(self.root / ".signoff"))
@@ -3936,12 +3979,14 @@ class InboxHistory(InboxTest):
         self.assertIn("cannot list the past decisions of project", err.getvalue())
         self.assertEqual(self.request("GET", page)[0].status, 200)
 
+    @unittest.skipUnless(POSIX, LINKS)
     def test_one_folder_lists_a_topic_under_each_of_its_names(self):
         os.symlink(self.topic.name, str(self.topic.parent / "2026-11-07-again"))
         self.start()
         topics = sorted(e["topic"] for e in self.history(self.open()[1])[0]["entries"])
         self.assertEqual(topics, ["2026-11-06-inbox"] * 2 + ["2026-11-07-again"] * 2)
 
+    @unittest.skipUnless(POSIX, LINKS)
     def test_a_topic_two_folders_reach_is_listed_once_under_the_first_folders_name(self):
         # docs/p and docs/p/q are both decisions folders; docs/p/q/t is a topic of the second and, through a link,
         # of the first. The folders go by path, whichever run is newer: the first folder's name wins.
@@ -3993,7 +4038,7 @@ class InboxHistory(InboxTest):
         self.assertEqual(sorted(titles), ["Demo", "Round 1", "Round 2"])
 
 
-@unittest.skipUnless(POSIX, "the control socket is a Unix socket; the inbox does not run on Windows yet")
+@unittest.skipUnless(CHANNEL, "the inbox needs its control socket")
 class InboxStopping(InboxTest):
     """A stop and an open right after it: the stopping inbox hands out no link, stop returns once inbox.lock is
     free, and an open whose inbox stopped meanwhile starts a new one."""
@@ -4074,7 +4119,7 @@ class InboxStopping(InboxTest):
         self.assertNotIn("gave no link", err.getvalue())
 
 
-@unittest.skipUnless(POSIX, "the control socket is a Unix socket; the inbox does not run on Windows yet")
+@unittest.skipUnless(CHANNEL, "the inbox needs its control socket")
 class InboxCli(unittest.TestCase):
     """The commands as the user and the hooks run them: serve, open, stop; and the waiter woken by an inbox answer."""
 
@@ -4089,7 +4134,17 @@ class InboxCli(unittest.TestCase):
             if p.poll() is None:
                 p.kill()
             p.communicate()
-        self._tmp.cleanup()
+        # A detached inbox lets go of inbox.lock before it exits, still holding its log: Windows deletes no open
+        # file, so the folder goes once that process has ended.
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                self._tmp.cleanup()
+                break
+            except PermissionError:
+                if POSIX or time.monotonic() > deadline:
+                    raise
+                time.sleep(0.2)
 
     def popen(self, *args):
         p = subprocess.Popen([sys.executable, "-I", "-B", SCRIPT] + list(args), stdout=subprocess.PIPE,
@@ -4279,8 +4334,9 @@ class InboxCli(unittest.TestCase):
         try:
             self.assertEqual(opened.returncode, 0, opened.stderr)
             self.assertTrue((self.home / "logs" / "inbox.log").is_file())
-            self.assertEqual(stat.S_IMODE((self.home / "logs" / "inbox.log").stat().st_mode), 0o600)
-            self.assertEqual(stat.S_IMODE(self.home.stat().st_mode), 0o700)
+            if POSIX:  # Windows: the home's DACL stands for the modes (test_oslayer.py::Home)
+                self.assertEqual(stat.S_IMODE((self.home / "logs" / "inbox.log").stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(self.home.stat().st_mode), 0o700)
             self.assertIn("link", signoff.inbox_request(self.home, "open"))
         finally:
             self.assertEqual(self.run_cli("inbox", "stop").returncode, 0)  # before the home goes: it is detached

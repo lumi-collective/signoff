@@ -816,7 +816,7 @@ class HookLauncher(unittest.TestCase):
         self.assertFalse((self.home / "sessions").exists())
 
     def test_on_windows_it_starts_no_python(self):
-        # The inbox does not run on Windows (no Unix sockets), so a hook there has nothing to note, even with a lock.
+        # The hooks have no Windows path yet, so a hook there notes nothing, even with a lock.
         env = dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home), PATH=str(self.bin), PYTHONDONTWRITEBYTECODE="1",
                    OS="Windows_NT")
         p = subprocess.run(["/bin/sh", str(HOOK_SH)], input=self.data, capture_output=True, env=env, timeout=30)

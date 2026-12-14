@@ -1,10 +1,14 @@
 """The Windows calls of the inbox's home check (AD-38): the home's owner, a walk of all it holds, and its protected
-DACL; and a file's owner. ctypes loads inside the functions, so the file loads on every OS; only inbox.py imports
-it, on Windows. It reads no JSON and imports none of the plugin's other files. The SID and ACL bytes are read and
-built in plain Python, so the tests check that part on every OS."""
+DACL; a file's owner; and the inbox's control socket (AD-37), an AF_UNIX socket that Python on Windows cannot make.
+ctypes loads inside the functions, so the file loads on every OS; only inbox.py imports it, on Windows. It reads no
+JSON and imports none of the plugin's other files. The SID and ACL bytes are read and built in plain Python, so the
+tests check that part on every OS."""
 import os
+import select
+import socket  # also runs WSAStartup, which Winsock needs before WSASocketW
 import struct
 
+MAX_SOCKET_PATH = 100  # inbox.py's own (a test keeps them equal): Winsock cuts a longer path without an error (W1)
 MAX_ENTRIES = 10000  # the walk's limit, on each walk
 SOCKET_TAG = 0x80000023  # IO_REPARSE_TAG_AF_UNIX: inbox.sock reads through lstat as a regular file, so the tag decides
 SE_DACL_PROTECTED = 0x1000
@@ -22,6 +26,9 @@ OPEN_REPARSE, BACKUP = 0x00200000, 0x02000000  # FILE_FLAG_OPEN_REPARSE_POINT, F
 REPARSE_POINT, DIRECTORY = 0x400, 0x10  # FILE_ATTRIBUTE_*
 OWNER_INFO, DACL_INFO, PROTECTED_DACL_INFO = 0x1, 0x4, 0x80000000  # *_SECURITY_INFORMATION
 SE_FILE_OBJECT, FILE_ATTRIBUTE_TAG_INFO, TOKEN_QUERY = 1, 9, 0x8
+AF_UNIX, SOCKADDR_UN = 1, 110  # sockaddr_un: a 2-byte family, then 108 bytes of path
+NO_INHERIT = 0x01 | 0x80  # WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT: no child process gets the socket
+WSAECONNREFUSED, WSAEWOULDBLOCK = 10061, 10035
 
 _API = None
 
@@ -103,16 +110,25 @@ def is_ours(control, acl, user):
 
 
 def _api():
-    """kernel32 and advapi32 with their own argtypes, loaded once."""
+    """kernel32, advapi32 and ws2_32 with their own argtypes, loaded once. use_last_error keeps each call's error
+    code (Winsock's too: on NT, WSAGetLastError is GetLastError) before the GIL comes back."""
     global _API
     if _API is None:
         import ctypes
         import types
         c, dword, ptr = ctypes, ctypes.c_ulong, ctypes.POINTER(ctypes.c_void_p)
+        sock = c.c_size_t  # SOCKET is pointer-sized; INVALID_SOCKET is all its bits set
         kernel32 = c.WinDLL("kernel32", use_last_error=True)
         advapi32 = c.WinDLL("advapi32", use_last_error=True)
-        api = types.SimpleNamespace(ctypes=c, dword=dword, invalid=c.c_void_p(-1).value)
+        ws2 = c.WinDLL("ws2_32", use_last_error=True)
+        api = types.SimpleNamespace(ctypes=c, dword=dword, invalid=c.c_void_p(-1).value, no_socket=sock(-1).value)
         for dll, name, restype, argtypes in (
+                (ws2, "WSASocketW", sock, (c.c_int, c.c_int, c.c_int, c.c_void_p, c.c_uint, c.c_uint)),
+                (ws2, "bind", c.c_int, (sock, c.c_char_p, c.c_int)),
+                (ws2, "listen", c.c_int, (sock, c.c_int)),
+                (ws2, "accept", sock, (sock, c.c_void_p, c.c_void_p)),
+                (ws2, "connect", c.c_int, (sock, c.c_char_p, c.c_int)),
+                (ws2, "closesocket", c.c_int, (sock,)),
                 (kernel32, "CreateFileW", c.c_void_p, (c.c_wchar_p, dword, dword, c.c_void_p, dword, dword,
                                                        c.c_void_p)),
                 (kernel32, "CloseHandle", c.c_int, (c.c_void_p,)),
@@ -286,3 +302,138 @@ def owned(path):
             api.CloseHandle(h)
     except Exception:
         return False
+
+
+def _socket_path(path):
+    """The control socket's path as Winsock reads it (UTF-8), checked before any Winsock call: a longer one is cut
+    without an error (W1), and a NUL would end it early, so either could reach another file."""
+    raw = os.fsencode(path)
+    if len(raw) > MAX_SOCKET_PATH or b"\0" in raw:
+        raise OSError("the control socket's path %s takes %d bytes or holds a NUL; at most %d bytes fit"
+                      % (path, len(raw), MAX_SOCKET_PATH))
+    return raw
+
+
+def _winsock_error(code, call):
+    """10061 as Python's own connect gives it, so the callers' branches stay as on POSIX; any other code an OSError."""
+    kind = ConnectionRefusedError if code == WSAECONNREFUSED else OSError
+    return kind(code, "%s failed (Winsock error %d)" % (call, code))
+
+
+def _new_socket(api):
+    """A new AF_UNIX stream socket, not inherited, handed to Python: socket.socket with the family given reads no
+    address, and settimeout, sendall and recv work on it (W1). The Python socket owns the handle from then on."""
+    h = api.WSASocketW(AF_UNIX, socket.SOCK_STREAM, 0, None, 0, NO_INHERIT)
+    if h == api.no_socket:
+        raise _winsock_error(api.ctypes.get_last_error(), "WSASocketW")
+    return _wrap(api, h)
+
+
+def _wrap(api, h):
+    try:
+        return socket.socket(AF_UNIX, socket.SOCK_STREAM, 0, fileno=h)
+    except BaseException:
+        api.closesocket(h)
+        raise
+
+
+def _address(api, raw):
+    return api.ctypes.create_string_buffer(b"\x01\x00" + raw, SOCKADDR_UN)  # the family, then the path and NULs
+
+
+def _check_socket_file(api, path):
+    """The socket file just bound: the AF_UNIX reparse point, owned by the user, every ACE (inherited ones too) only
+    for SY, BA, OW or the user (I1: the file's own DACL decides who may connect, not the home's)."""
+    user, token_owner = _token(api)
+    h = _open(api, path, READ_CONTROL, OPEN_REPARSE | BACKUP)
+    try:
+        _, tag = _attributes(api, h)
+        owner, _, acl = _security(api, h)
+    finally:
+        api.CloseHandle(h)
+    if tag != SOCKET_TAG:
+        problem = "is not the socket just bound (reparse tag %#x)" % tag
+    elif owner not in (user, token_owner):
+        problem = "is owned by %s, not by you" % owner
+    else:
+        problem = foreign(acl, user, False)
+    if problem:
+        raise Refused("the inbox's control socket %s %s; the inbox does not start (nothing was removed)"
+                      % (path, problem))
+
+
+class Listener:
+    """The control socket's listening side, as inbox.py uses it: accept() and close(). Python's own accept cannot
+    read an AF_UNIX address on Windows (getsockaddrlen refuses family 1), so Winsock accepts and Python gets the
+    new socket. close() frees an accept blocked on another thread, which then raises OSError."""
+
+    def __init__(self, api, sock):
+        self.api, self.sock = api, sock
+
+    def fileno(self):
+        return self.sock.fileno()
+
+    def accept(self):
+        h = self.sock.fileno()
+        if h == -1:  # closed: never an accept on a handle number that another socket may have now
+            raise OSError("the control socket is closed")
+        conn = self.api.accept(h, None, None)
+        if conn == self.api.no_socket:
+            raise _winsock_error(self.api.ctypes.get_last_error(), "accept")
+        sock = _wrap(self.api, conn)
+        try:
+            sock.set_inheritable(False)  # not left to the listener's flag: no child process gets a client
+        except BaseException:
+            sock.close()
+            raise
+        return sock, None
+
+    def close(self):
+        self.sock.close()
+
+
+def listen(path):
+    """The inbox's control socket at path: bound, its file checked, then listening with a backlog of 8. The check
+    comes before listen, so no client connects to a socket file that fails it. Refused when the file is not the
+    user's alone (the socket is closed; the file stays, a dead socket the next start replaces); OSError when
+    Winsock fails."""
+    raw = _socket_path(path)
+    api = _api()
+    sock = _new_socket(api)
+    try:
+        if api.bind(sock.fileno(), _address(api, raw), SOCKADDR_UN) != 0:
+            raise _winsock_error(api.ctypes.get_last_error(), "bind")
+        _check_socket_file(api, path)
+        if api.listen(sock.fileno(), 8) != 0:
+            raise _winsock_error(api.ctypes.get_last_error(), "listen")
+    except BaseException:
+        sock.close()
+        raise
+    return Listener(api, sock)
+
+
+def connect(path, timeout):
+    """A client of the control socket, with timeout set, the connect bounded by it as Python's own connect is: a
+    Winsock connect on a blocking socket has no limit. So settimeout first makes the socket non-blocking, the connect
+    starts (WSAEWOULDBLOCK when it cannot finish at once), select waits at most timeout for it to be writable or
+    failed, and SO_ERROR says how it ended. Refused (10061) is ConnectionRefusedError, no answer in time
+    socket.timeout, any other failure an OSError."""
+    raw = _socket_path(path)
+    api = _api()
+    sock = _new_socket(api)
+    try:
+        sock.settimeout(timeout)
+        if api.connect(sock.fileno(), _address(api, raw), SOCKADDR_UN) != 0:
+            code = api.ctypes.get_last_error()
+            if code != WSAEWOULDBLOCK:
+                raise _winsock_error(code, "connect")
+            _, writable, failed = select.select([], [sock], [sock], timeout)
+            if not writable and not failed:
+                raise socket.timeout("connect to the control socket timed out")
+            code = sock.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
+            if code:
+                raise _winsock_error(code, "connect")
+    except BaseException:
+        sock.close()
+        raise
+    return sock

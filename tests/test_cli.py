@@ -645,7 +645,6 @@ class CliInbox(unittest.TestCase):
         self.assertEqual(self.entry_of(proc)["exit"], 1)
         self.assertFalse(self.rounds.answers(1).exists())
 
-    @unittest.skipIf(sys.platform == "win32", "the inbox does not run on Windows")
     def test_a_waiter_whose_rounds_a_looking_inbox_never_locks_exits_1(self):
         # An inbox from before a key the rounds use refuses them, says so in its own log only and locks nothing.
         self.hold(self.home / "inbox.lock")
@@ -654,7 +653,6 @@ class CliInbox(unittest.TestCase):
         self.refused(self.start(), began)
         self.assertEqual(list(self.rounds.path.glob("*.lock")), [])  # it made no lock file of its own
 
-    @unittest.skipIf(sys.platform == "win32", "the inbox does not run on Windows")
     def test_a_waiter_keeps_waiting_while_a_round_lock_is_held(self):
         # The inbox took the rounds in (it holds every lock), or another run holds one and it shows them read only.
         self.hold(self.home / "inbox.lock")
@@ -684,7 +682,6 @@ class CliInbox(unittest.TestCase):
         time.sleep(3.5)
         self.assertIsNone(proc.poll())
 
-    @unittest.skipIf(sys.platform == "win32", "the inbox does not run on Windows")
     def test_a_waiter_on_a_slow_current_inbox_keeps_waiting(self):
         # Its look locks the rounds 1.5 s after its touch: judged after one touch, they would seem refused.
         self.hold(self.home / "inbox.lock")
@@ -721,8 +718,8 @@ class CliInbox(unittest.TestCase):
         self.assertNotIn("restart", err.lower())
         self.assertEqual(self.entries(), [])  # it never noted itself, as a run that fails to load
 
-    @unittest.skipIf(sys.platform == "win32" or (hasattr(os, "getuid") and os.getuid() == 0),
-                     "the inbox does not run on Windows; root writes into a 0500 folder")
+    @unittest.skipIf(sys.platform == "win32" or os.getuid() == 0,
+                     "POSIX file modes (a 0500 folder takes writes on Windows), and root writes into one")
     def test_a_waiter_whose_entry_could_not_be_written_keeps_waiting(self):
         # The inbox cannot see such a run, so its locks say nothing about the inbox's age: no verdict.
         self.hold(self.home / "inbox.lock")
@@ -837,7 +834,7 @@ class CliInbox(unittest.TestCase):
         self.assertEqual(self.entries()[0]["exit"], signoff.EXIT_TIMEOUT)  # the code it ended with, not 130
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_DFL)
 
-    @unittest.skipIf(sys.platform == "win32", "the inbox does not run on Windows")
+    @unittest.skipIf(sys.platform == "win32", "the open-file limit is set through sh's ulimit, POSIX only")
     def test_the_inbox_raises_a_low_open_file_limit_so_every_round_shows(self):
         # Each open round holds its lock file open. launchd gives a soft limit of 256; past it rounds were left off
         # the count and rows failed. Under a soft limit of 64 the inbox raises its own, and all 80 rounds show.
@@ -899,7 +896,6 @@ class CliInbox(unittest.TestCase):
         self.assertIn("ended", entry)
         self.assertNotIn("exit", entry)
 
-    @unittest.skipIf(sys.platform == "win32", "the inbox, which reads the entry, does not run on Windows")
     def test_a_waiter_whose_paths_cannot_reach_stdout_never_says_it_handed_over(self):
         # nohup'd, its session gone: nobody reads the paths, so its entry must not say exit 0 (the inbox then tells).
         self.hold(self.home / "inbox.lock")
@@ -942,6 +938,7 @@ class CliInbox(unittest.TestCase):
 
 
 PLAN_TOPIC = "2026-11-15-plan-abcd1234"
+PLAN_LATER = "signoff plan's Windows path is a later change (its folder pinning there)"
 # JavaScript's trimEnd() takes the white space at the end (U+3000, U+FEFF, U+2028 too) but not U+001C, which
 # Python's rstrip() would take: the mod and the command must cut the same bytes.
 PLAN_KEPT = ("# Plan\n\n1. " + chr(0xC4) + "ndern  \r\n2. Ship\x1c").encode("utf-8")
@@ -1392,7 +1389,7 @@ class CliPlan(unittest.TestCase):
         (self.topic / "round-9999.answers.json").write_text("{}", encoding="utf-8")
         self.refused(self.argv(), words=("no round number left",))
 
-    @unittest.skipIf(sys.platform == "win32", "the inbox does not run on Windows")
+    @unittest.skipIf(sys.platform == "win32", PLAN_LATER)
     def test_resume_on_an_open_round_an_older_inbox_refuses_closes_it(self):
         self.seed(1)
         self.live()
@@ -1442,7 +1439,7 @@ class CliPlan(unittest.TestCase):
         self.assertEqual((self.topic / "plan-01.md").read_bytes(), PLAN_KEPT)
         self.assertFalse((self.topic / "round-01.answers.json").exists())
 
-    @unittest.skipIf(sys.platform == "win32", "the inbox does not run on Windows")
+    @unittest.skipIf(sys.platform == "win32", PLAN_LATER)
     def test_an_inbox_that_never_takes_the_round_in_gets_it_closed(self):
         self.live()
         CliInbox.looking(self)  # touches inbox.lock as an inbox's looks do, and locks no round
@@ -2081,7 +2078,6 @@ class NoBrowser(unittest.TestCase):
         code, err = self.run_main(True)
         self.assertNotIn("no browser", err)
 
-    @unittest.skipIf(sys.platform == "win32", "no inbox on Windows")
     def test_inbox_open_prints_the_link_when_no_browser_opened(self):
         link = "http://127.0.0.1:1/b/%s/" % ("a" * 43)
         err = io.StringIO()
@@ -2134,7 +2130,6 @@ class NoBrowser(unittest.TestCase):
             self.assertEqual(signoff.main(["inbox", "open"]), 0)
         return link, browser, err.getvalue()
 
-    @unittest.skipIf(sys.platform == "win32", "no inbox on Windows")
     def test_over_ssh_inbox_open_prints_the_link(self):
         for env in self.SSH + (dict(self.SSH[0], BROWSER=""),):
             link, browser, err = self.inbox_open(env)

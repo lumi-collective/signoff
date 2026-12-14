@@ -21,8 +21,12 @@ import time
 import unittest
 from pathlib import Path
 
-from support import ROOT, Folder, Rounds, capitals, free_port, png_bytes, sample_decisions
+from support import ROOT, Folder, Rounds, capitals, free_port, png_bytes, sample_decisions, unix_connect
 from test_extras import BOARD, HistoryRoot, board_folder
+
+WINDOWS = sys.platform == "win32"
+LINKS = "links need extra rights on Windows"
+MODES = "POSIX file modes; on Windows the home's DACL stands for them (test_oslayer.py)"
 
 # shortcut: shlex splits like a POSIX shell, so a Windows path needs forward slashes or quotes; split it by hand
 # if that bites.
@@ -33,13 +37,52 @@ ANSWER = {"answers": {"layout": {"choice": "one", "comment": "from the contract"
 PREFS = {"theme": "dark", "palette": "gruvbox"}
 
 
+def connect(home, timeout):
+    """A client of the inbox's control socket in this home: Python's own, or on Windows support.unix_connect (the
+    tests' own ctypes, never the plugin's)."""
+    path = os.path.join(home, "inbox.sock")
+    if WINDOWS:
+        return unix_connect(path, timeout)
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(timeout)
+    try:
+        s.connect(path)
+    except BaseException:
+        s.close()
+        raise
+    return s
+
+
 def control(home, request):
     """One JSON line to the inbox's control socket in this home, and its one-line JSON reply."""
-    with socket.socket(socket.AF_UNIX) as s:
-        s.settimeout(10)
-        s.connect(os.path.join(home, "inbox.sock"))
+    with connect(home, 10) as s:
         s.sendall(json.dumps(request).encode("utf-8") + b"\n")
         return json.loads(s.makefile("rb").readline())
+
+
+def hold(path):
+    """An exclusive lock on path as Signoff takes one (flock; on Windows msvcrt.locking of byte 0), by this
+    suite's own code: the descriptor, or None while another holds it."""
+    fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        if WINDOWS:
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as e:
+        os.close(fd)
+        if isinstance(e, (BlockingIOError, PermissionError)):
+            return None
+        raise
+    return fd
+
+
+def utc_now():
+    """A runs/ entry's started: after this process began, as on Windows an older time with its pid reads as a
+    reused pid."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def serve_inbox(cleanup, home, first, **env):
@@ -897,7 +940,6 @@ class History(unittest.TestCase):
 TODO = "- [ ] Ship the release\n- [x] done\n- [ ] Tag 1.0\n  - [ ] (waiting on you: sign it) Sign the tag\n"
 
 
-@unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")
 class Inbox(unittest.TestCase):
     """The inbox (`inbox serve`) as a separate process: start links only from its control socket, a pair that dies
     alone on reuse, and today's rules on its new routes, for a round a waiting run registered."""
@@ -911,7 +953,7 @@ class Inbox(unittest.TestCase):
         cls.addClassCleanup(cls.folder.cleanup)
         os.makedirs(os.path.join(cls.home, "runs"), mode=0o700)
         entry = {"schema": 1, "run": "0123456789abcdef", "project": None, "folder": str(cls.folder.path),
-                 "rounds": ["decisions.json"], "mode": "waiter", "pid": os.getpid(), "started": "2026-01-01T00:00:00Z"}
+                 "rounds": ["decisions.json"], "mode": "waiter", "pid": os.getpid(), "started": utc_now()}
         with open(os.path.join(cls.home, "runs", "0123456789abcdef.json"), "w", encoding="utf-8") as f:
             json.dump(entry, f)
         # A project the hooks noted, with an open todo item and a chain whose step waits: messages and Later on them
@@ -1125,7 +1167,8 @@ class Inbox(unittest.TestCase):
             saved = json.load(f)
         self.assertEqual({k: saved[k] for k in ("schema", "id", "kind", "ref", "text")},
                          {"schema": 1, "id": rid, "kind": "todo", "ref": "Ship the release", "text": "please split it"})
-        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        if not WINDOWS:  # MODES
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         with open(os.path.join(self.project, "TODO.md"), encoding="utf-8") as f:
             self.assertEqual(f.read(), TODO)
         self.assertEqual(self.request("GET", start)[0].status, 410)
@@ -1239,7 +1282,8 @@ class Inbox(unittest.TestCase):
         self.assertEqual(sorted(saved), ["at", "density", "palette", "schema", "sort", "theme"])
         self.assertEqual((saved["density"], saved["sort"]), ("comfortable", "oldest"))
         self.assertEqual((saved["schema"], saved["theme"], saved["palette"]), (1, "dark", "gruvbox"))
-        self.assertEqual(os.stat(os.path.join(self.home, "prefs.json")).st_mode & 0o777, 0o600)
+        if not WINDOWS:  # MODES
+            self.assertEqual(os.stat(os.path.join(self.home, "prefs.json")).st_mode & 0o777, 0o600)
         for text in (page.strip("/"), start.split("/")[2], "http"):
             self.assertNotIn(text.encode(), self.prefs())
         for path in (page, page + "run/0/"):  # every page opens in it
@@ -1270,7 +1314,6 @@ class Inbox(unittest.TestCase):
         refused(404)  # a closed pair writes nothing more
 
 
-@unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")
 class InboxPastAndParked(unittest.TestCase):
     """The inbox's past-decisions route (GET /<page>/history/<project id>/, read only) and Park (POST /<page>/park,
     which writes parked.json in the home), for a project whose decisions folder holds past rounds and a run's open
@@ -1300,7 +1343,7 @@ class InboxPastAndParked(unittest.TestCase):
         with open(os.path.join(cls.home, "projects", cls.pid + ".json"), "w", encoding="utf-8") as f:
             json.dump({"schema": 1, "id": cls.pid, "root": str(cls.root.path), "name": "project"}, f)
         entry = {"schema": 1, "run": "fedcba9876543210", "project": cls.pid, "folder": str(cls.topic),
-                 "rounds": ["round-01.json"], "mode": "waiter", "pid": os.getpid(), "started": "2026-01-01T00:00:00Z"}
+                 "rounds": ["round-01.json"], "mode": "waiter", "pid": os.getpid(), "started": utc_now()}
         with open(os.path.join(cls.home, "runs", "fedcba9876543210.json"), "w", encoding="utf-8") as f:
             json.dump(entry, f)
         cls.proc, reply = serve_inbox(cls.addClassCleanup, cls.home, {"op": "open"})
@@ -1325,6 +1368,7 @@ class InboxPastAndParked(unittest.TestCase):
         except FileNotFoundError:
             return None
 
+    @unittest.skipIf(WINDOWS, "its last step swaps a picture for a link: " + LINKS)
     def test_the_history_route_is_read_only_and_keeps_todays_rules(self):
         start, page = self.open()
         hist = page + "history/%s/" % self.pid
@@ -1414,7 +1458,8 @@ class InboxPastAndParked(unittest.TestCase):
         self.assertEqual((sorted(saved), saved["schema"]), (["rounds", "schema"], 1))
         self.assertEqual([sorted(e) for e in saved["rounds"]], [["at", "mtime", "path"]])
         self.assertEqual(saved["rounds"][0]["path"], str(self.topic / "round-01.json"))
-        self.assertEqual(os.stat(os.path.join(self.home, "parked.json")).st_mode & 0o777, 0o600)
+        if not WINDOWS:  # MODES
+            self.assertEqual(os.stat(os.path.join(self.home, "parked.json")).st_mode & 0o777, 0o600)
         for text in (page.strip("/"), start.split("/")[2], "http", "Second round"):
             self.assertNotIn(text.encode(), self.parked())
         self.assertEqual(json.loads(self.request("GET", page + "state")[1])["waiting"], state - 1)
@@ -1450,7 +1495,6 @@ class InboxPastAndParked(unittest.TestCase):
         self.assertEqual(self.post(page + "park", {"run": 0, "round": 0, "park": False})[0].status, 200)
 
 
-@unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")
 class InboxPort(unittest.TestCase):
     """`inbox serve` with SIGNOFF_PORT: it listens there and says so in inbox.json; a taken port stops it, and so
     does a home that is a link."""
@@ -1479,7 +1523,6 @@ class InboxPort(unittest.TestCase):
         self.assertEqual(run.request("GET", resp.getheader("Location"))[0].status, 200)
 
     def test_stop_returns_once_inbox_lock_is_free(self):
-        import fcntl
         proc = self.serve(0)
         self.addCleanup(lambda: (proc.poll() is None and proc.kill(), proc.communicate()))
         deadline = time.monotonic() + 30
@@ -1489,8 +1532,9 @@ class InboxPort(unittest.TestCase):
         stopped = subprocess.run(COMMAND + ["inbox", "stop"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  env=dict(os.environ, SIGNOFF_INBOX_HOME=self.home), timeout=30)
         self.assertEqual((stopped.returncode, stopped.stdout), (0, b""), stopped.stderr)
-        with open(os.path.join(self.home, "inbox.lock"), "rb") as f:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # BlockingIOError while the inbox still holds it
+        fd = hold(os.path.join(self.home, "inbox.lock"))
+        self.assertIsNotNone(fd, "the inbox still holds inbox.lock")
+        os.close(fd)
 
     def test_a_taken_port_stops_it_in_one_line(self):
         for address in ("127.0.0.1", "0.0.0.0"):
@@ -1506,6 +1550,7 @@ class InboxPort(unittest.TestCase):
             # No inbox ran: the switch that puts runs and hooks in the inbox's mode stays off.
             self.assertFalse(os.path.exists(os.path.join(self.home, "inbox.lock")), address)
 
+    @unittest.skipIf(WINDOWS, LINKS + "; a junction home is test_oslayer.py::Home's")
     def test_a_home_that_is_a_link_stops_it_in_one_line(self):
         real = os.path.join(os.path.dirname(self.home), "real")
         os.mkdir(real)
@@ -1526,7 +1571,7 @@ class InboxPort(unittest.TestCase):
         self.assertEqual(os.stat(real).st_mode & 0o777, 0o755)
 
 
-@unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")
+@unittest.skipIf(WINDOWS, "its setup makes a link out of each root: " + LINKS)
 class InboxTodoPath(unittest.TestCase):
     """The `todo` key of a project file in the home, for an inbox in a separate process: the file it names inside
     the root is the todo file; one out of the root (by `..`, an absolute path or a link), too big or not a file puts
@@ -1590,7 +1635,6 @@ class InboxTodoPath(unittest.TestCase):
                 self.assertEqual(resp.status, 200 if (name, ref) == ("good", "Custom task") else 409, (name, ref))
 
 
-@unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")
 class InboxOldOps(unittest.TestCase):
     """Requests an older app or panel sends to an inbox in a separate process: `offer`, `accept`, `app_target` and
     `app_open` are unknown requests and write nothing, and a plain `open` with an `offer` key (or any other key it
@@ -1610,7 +1654,7 @@ class InboxOldOps(unittest.TestCase):
             json.dump(data, f)
         cls.answers = os.path.join(cls.folder, "round-01.answers.json")
         entry = {"schema": 1, "run": "fedcba9876543210", "project": None, "folder": cls.folder,
-                 "rounds": ["round-01.json"], "mode": "waiter", "pid": os.getpid(), "started": "2026-01-01T00:00:00Z"}
+                 "rounds": ["round-01.json"], "mode": "waiter", "pid": os.getpid(), "started": utc_now()}
         with open(os.path.join(cls.home, "runs", "fedcba9876543210.json"), "w", encoding="utf-8") as f:
             json.dump(entry, f)
         # An unknown op: only an error back, so the socket answers.
@@ -1668,7 +1712,6 @@ class InboxOldOps(unittest.TestCase):
         self.assertFalse(os.path.exists(self.answers))
 
 
-@unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")
 class InboxRows(unittest.TestCase):
     """The mod's panel list from an inbox in a separate process: `rows` on the control socket and `inbox rows
     <cwd>` on stdout, for a project's run the suite registers by hand. Numbers and one-line titles, nothing more."""
@@ -1694,7 +1737,7 @@ class InboxRows(unittest.TestCase):
             json.dump(data, f)
         cls.titles, cls.ids = [it["title"] for it in data["items"]], [it["id"] for it in data["items"]]
         entry = {"schema": 1, "run": "0123456789abcdef", "project": cls.pid, "folder": cls.folder,
-                 "rounds": ["round-01.json"], "mode": "waiter", "pid": os.getpid(), "started": "2026-01-01T00:00:00Z"}
+                 "rounds": ["round-01.json"], "mode": "waiter", "pid": os.getpid(), "started": utc_now()}
         with open(os.path.join(cls.home, "runs", "0123456789abcdef.json"), "w", encoding="utf-8") as f:
             json.dump(entry, f)
         cls.env = dict(os.environ, SIGNOFF_INBOX_HOME=cls.home)
@@ -1846,7 +1889,6 @@ class InboxRequests(unittest.TestCase):
                          got.stderr)
 
 
-@unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")
 class InboxWaiter(unittest.TestCase):
     """A run while an inbox lives is a waiter. Once inbox.lock's time has changed twice since the run noted itself
     (the inbox touches it at each look, before it reads runs/), a round lock nobody holds means the inbox did not
@@ -1882,10 +1924,9 @@ class InboxWaiter(unittest.TestCase):
         """An inbox that lives here (it holds inbox.lock) and touches inbox.lock every `every` seconds. Without
         lock_after it locks no round, as an inbox that refused it; with it, a look that met an entry in runs/ at its
         touch locks the round that many seconds later, as a slow current inbox does."""
-        import fcntl
-        fd = os.open(os.path.join(self.home, "inbox.lock"), os.O_RDWR | os.O_CREAT, 0o600)
+        fd = hold(os.path.join(self.home, "inbox.lock"))
+        self.assertIsNotNone(fd)
         self.addCleanup(os.close, fd)
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         stop, held = threading.Event(), []
 
         def look():
@@ -1894,9 +1935,7 @@ class InboxWaiter(unittest.TestCase):
                 runs = os.path.join(self.home, "runs")
                 met = os.path.isdir(runs) and any(not n.startswith(".") for n in os.listdir(runs))
                 if lock_after is not None and met and not held and not stop.wait(lock_after):
-                    f = os.open(self.lock, os.O_RDWR | os.O_CREAT, 0o600)
-                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    held.append(f)
+                    held.append(hold(self.lock))
         looks = threading.Thread(target=look, daemon=True)
         looks.start()
         self.addCleanup(lambda: [os.close(f) for f in held])
@@ -1925,8 +1964,7 @@ class InboxWaiter(unittest.TestCase):
         deadline = time.monotonic() + 30
         while True:
             try:
-                with socket.socket(socket.AF_UNIX) as s:
-                    s.connect(os.path.join(self.home, "inbox.sock"))
+                connect(self.home, 10).close()
                 break
             except OSError:
                 self.assertLess(time.monotonic(), deadline, "the inbox did not start")
@@ -1940,16 +1978,13 @@ class InboxWaiter(unittest.TestCase):
             time.sleep(0.1)
         time.sleep(1.5)
         self.assertIsNone(proc.poll(), proc.poll() is not None and proc.communicate())
-        import fcntl
-        fd = os.open(self.lock, os.O_RDWR)
-        try:
-            with self.assertRaises(BlockingIOError):  # the inbox holds it: it took the round in
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        finally:
+        fd = hold(self.lock)
+        if fd is not None:
             os.close(fd)
+        self.assertIsNone(fd, "nobody holds the round's lock: the inbox did not take it in")
 
 
-@unittest.skipIf(sys.platform == "win32", "the inbox's control socket is a Unix socket; no inbox on Windows yet")
+@unittest.skipIf(WINDOWS, "signoff plan's Windows path is a later change (its folder pinning there)")
 class Plan(unittest.TestCase):
     """<command> plan --topic <t> --folder <f> [--resume], the plan on stdin: one fixed round beside the plan, a
     waiter on it beside <command> inbox serve, and the one answers path on stdout once the user's Done is saved

@@ -243,7 +243,7 @@ MAX_PARKED = 200  # rounds in parked.json
 OPEN_FILES = 4096  # the soft open-file limit inbox serve raises itself to, within the hard one
 LIST_AGAIN = 60.0  # seconds after which a look lists runs/, sessions/ and requests/ again though they did not change
 MAX_PARKED_FILE = 256 * 1024
-MAX_SOCKET_PATH = 100  # macOS takes 104 bytes for a Unix socket's path, Linux 108
+MAX_SOCKET_PATH = 100  # macOS takes 104 bytes for a Unix socket's path, Linux 108; Windows cuts past 108 (W1)
 MAX_CONTROL = 4096
 MAX_PANEL_TEXT = 200  # characters in each title of a rows reply (the mod's MAX_TEXT)
 MAX_ROWS = 24  # rounds and items in a rows reply: at 12 bytes a character JSON-escaped, within one 64 KiB line
@@ -443,9 +443,24 @@ class _Group(_Rounds):
         return data
 
 
+def _connect(path, timeout):
+    """A client of the control socket, the connect bounded by timeout: Python's own on macOS and Linux, oslayer's on
+    Windows, where Python has no AF_UNIX. A refused connect is ConnectionRefusedError on both."""
+    if sys.platform == "win32":
+        return oslayer.connect(str(path), timeout)
+    s = socket.socket(socket.AF_UNIX)
+    try:
+        s.settimeout(timeout)
+        s.connect(str(path))
+    except BaseException:
+        s.close()
+        raise
+    return s
+
+
 def _control_socket(path):
-    """The inbox's control socket: a Unix socket, 0600 in the 0700 home. Whoever can open it may ask for a start
-    link; TCP never hands one out."""
+    """The inbox's control socket: a Unix socket, 0600 in the 0700 home; on Windows an AF_UNIX socket whose file's
+    own DACL oslayer reads back. Whoever can open it may ask for a start link; TCP never hands one out."""
     if len(os.fsencode(str(path))) > MAX_SOCKET_PATH:
         raise DecisionsError("%s is too long for a Unix socket (at most %d bytes); use a shorter Signoff home"
                              % (path, MAX_SOCKET_PATH))
@@ -454,18 +469,23 @@ def _control_socket(path):
     except FileNotFoundError:
         st = None
     if st is not None:
-        if not stat.S_ISSOCK(st.st_mode):
+        # On Windows the socket file reads through lstat as a regular file: its reparse tag says what it is.
+        if not (getattr(st, "st_reparse_tag", None) == oslayer.SOCKET_TAG if sys.platform == "win32"
+                else stat.S_ISSOCK(st.st_mode)):
             raise DecisionsError("%s is there and is not the inbox's socket; move it away" % path)
-        with socket.socket(socket.AF_UNIX) as probe:
-            probe.settimeout(2)
-            try:
-                probe.connect(str(path))
-            except ConnectionRefusedError:
-                # The one file Signoff removes: its own socket, in its own home, left by an inbox that is gone. This
-                # inbox holds inbox.lock, and nothing listens on it.
-                os.unlink(str(path))
-            else:
-                raise DecisionsError("something listens on %s already" % path)
+        try:
+            _connect(path, 2).close()
+        except ConnectionRefusedError:
+            # The one file Signoff removes: its own socket, in its own home, left by an inbox that is gone. This
+            # inbox holds inbox.lock, and nothing listens on it. Any other error stops the inbox, removing nothing.
+            os.unlink(str(path))
+        else:
+            raise DecisionsError("something listens on %s already" % path)
+    if sys.platform == "win32":
+        try:
+            return oslayer.listen(str(path))
+        except oslayer.Refused as e:
+            raise DecisionsError(str(e))
     sock = socket.socket(socket.AF_UNIX)
     try:
         old = os.umask(0o077)
@@ -488,9 +508,7 @@ def inbox_request(home, op, timeout=5.0, **fields):
     """Ask the running inbox over its control socket: "open" gives {"link": a new start link}, "stop" ends it;
     "rows" (with project=<id>) gives the mod's panel list, and "open" with its run, round, item and inbox numbers
     opens one of its rows. OSError when no inbox answers."""
-    with socket.socket(socket.AF_UNIX) as s:
-        s.settimeout(timeout)
-        s.connect(str(Path(home) / "inbox.sock"))
+    with _connect(Path(home) / "inbox.sock", timeout) as s:
         s.sendall((json.dumps(dict(fields, op=op)) + "\n").encode("utf-8"))
         line = s.makefile("rb").readline(65536)
     try:
@@ -627,10 +645,11 @@ class InboxServer(_Server):
 
     def close_control(self):
         if self.control is not None:
-            try:  # on Linux, close() alone leaves the socket listening while serve_control waits in accept()
-                self.control.shutdown(socket.SHUT_RDWR)
-            except OSError:  # macOS: a listening socket is not connected
-                pass
+            if sys.platform != "win32":  # on Windows the close alone frees the accept (test_oslayer.py::Socket)
+                try:  # on Linux, close() alone leaves the socket listening while serve_control waits in accept()
+                    self.control.shutdown(socket.SHUT_RDWR)
+                except OSError:  # macOS: a listening socket is not connected
+                    pass
             self.control.close()  # a second close does nothing
 
     def new_pair(self, to=""):
@@ -790,11 +809,12 @@ class InboxServer(_Server):
 
     def serve_control(self):
         """Answer the control socket until it is closed, each connection on its own thread, so a client that sends
-        slowly holds up no other."""
+        slowly holds up no other. Any accept error ends it: on Windows the accept and the hand-over to Python are
+        oslayer's, and a loop on a closed socket would spin."""
         while True:
             try:
                 conn, _ = self.control.accept()
-            except OSError:
+            except Exception:
                 return
             threading.Thread(target=self._control_request, args=(conn,), daemon=True).start()
 
@@ -1325,10 +1345,6 @@ class InboxServer(_Server):
 
 
 def _inbox_serve():
-    if not hasattr(socket, "AF_UNIX"):
-        print("signoff: the inbox needs Unix sockets, which this Python has not (Windows); runs work as before",
-              file=sys.stderr)
-        return EXIT_ERROR
     home = inbox_home()
     port = env_port()
     if port is None:
@@ -1398,9 +1414,6 @@ def _inbox_open(no_open, target=None):
     start link from it in the browser, or print it on stderr with --no-open. With a target (a rows reply's numbers)
     its link goes to that item, or to the list (a new inbox has another number, so it gives the list)."""
     home = inbox_home()
-    if not hasattr(socket, "AF_UNIX"):
-        print("signoff: the inbox needs Unix sockets, which this Python has not (Windows)", file=sys.stderr)
-        return EXIT_ERROR
     if not home.is_absolute():
         print("signoff: the Signoff home %s is not an absolute path" % home, file=sys.stderr)
         return EXIT_ERROR
@@ -1421,10 +1434,13 @@ def _inbox_open(no_open, target=None):
                 return EXIT_ERROR
             log.parent.mkdir(mode=0o700, exist_ok=True)
             fd = os.open(str(log), os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            # Not stopped with this command or its terminal. start_new_session does nothing on Windows; there the
+            # child gets no console and a process group of its own, and no job breakaway (AD-40, W5).
+            detach = ({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
+                      if sys.platform == "win32" else {"start_new_session": True})
             with os.fdopen(fd, "ab") as out:
                 return subprocess.Popen([sys.executable, "-I", "-B", str(Path(__file__).resolve().with_name("signoff.py")), "inbox", "serve"],
-                                        stdin=subprocess.DEVNULL, stdout=out, stderr=out, close_fds=True,
-                                        start_new_session=True)  # not stopped with this command or its terminal
+                                        stdin=subprocess.DEVNULL, stdout=out, stderr=out, close_fds=True, **detach)
         except OSError as e:
             print("signoff: cannot start the inbox (%s)" % e, file=sys.stderr)
             return EXIT_ERROR
@@ -1480,7 +1496,7 @@ def _inbox_rows(cwd):
     if root is not None:
         try:
             reply = inbox_request(home, "rows", project=project_id(root))
-        except (OSError, AttributeError):  # AttributeError: no AF_UNIX
+        except OSError:
             print("signoff: no inbox is running", file=sys.stderr)
             return EXIT_ERROR
         if not isinstance(reply.get("rounds"), list):  # an error, said by its kind only
@@ -1495,7 +1511,7 @@ def _inbox_stop():
     home = inbox_home()
     try:
         inbox_request(home, "stop")
-    except (OSError, AttributeError):  # AttributeError: no AF_UNIX
+    except OSError:
         print("signoff: no inbox is running", file=sys.stderr)
         return EXIT_ERROR
     # It answers first and lets go of inbox.lock after its last look: wait, so an open right after starts a new one.
