@@ -524,7 +524,7 @@ class Home(unittest.TestCase):
 import json, os, sys, time
 path, how, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])
 sys.path.insert(0, sys.argv[4])
-if how == "regular":  # the plugin's own reader
+if how in ("regular", "slow"):  # the plugin's own reader
     from common import read_regular
     def read():
         read_regular(path, 1 << 20)
@@ -546,16 +546,18 @@ while time.monotonic() < end:
     except OSError as e:
         key = "%s errno=%s winerror=%s" % (type(e).__name__, e.errno, getattr(e, "winerror", None))
         errors[key] = errors.get(key, 0) + 1
+    if how == "slow":  # once a second, as a waiter looks
+        time.sleep(1)
 print(json.dumps({"reads": reads, "errors": errors}))
 """
 
-    def w11(self, how, write, seconds, pause):
-        """Two readers of one kind against one writer: (writes, the writes' errors, each reader's counts)."""
+    def w11(self, how, write, seconds, pause, count=2):
+        """count readers of one kind against one writer: (writes, the writes' errors, each reader's counts)."""
         path = Path(self.tmp, "state-%s.json" % how)
         path.write_text("{}", encoding="utf-8")
         readers = [subprocess.Popen([sys.executable, "-I", "-B", "-c", self.W11_READER, str(path), how,
                                      str(seconds + 1), str(support.ROOT / "plugin" / "signoff")],
-                                    stdout=subprocess.PIPE, universal_newlines=True) for _ in range(2)]
+                                    stdout=subprocess.PIPE, universal_newlines=True) for _ in range(count)]
         time.sleep(0.5)
         done, errors, end = 0, {}, time.monotonic() + seconds
         while time.monotonic() < end:
@@ -570,17 +572,21 @@ print(json.dumps({"reads": reads, "errors": errors}))
 
     def test_w11_replace_while_others_read(self):
         # Logged only, no assert: whether a write through a rename fails while two processes read the file in a tight
-        # loop. (a) and (b): common.write_atomic every 50 ms, with its retries; (c) the bare os.replace loop.
+        # loop. (a) and (b): common.write_atomic every 50 ms, with its retries; (c) the bare os.replace loop; (d) the
+        # same writer with no reader, the runner's base rate; (e) readers that look once a second, as a waiter does.
         def bare(path, text):
             tmp = str(path) + ".tmp"
             with open(tmp, "w") as f:
                 f.write(text)
             os.replace(tmp, str(path))
-        for label, how, write, seconds, pause in (
-                ("(a) write_atomic, readers through read_regular", "regular", support.common.write_atomic, 10, 0.05),
-                ("(b) write_atomic, readers sharing delete", "share", support.common.write_atomic, 10, 0.05),
-                ("(c) bare os.replace, plain open readers", "plain", bare, 5, 0)):
-            done, errors, reads = self.w11(how, write, seconds, pause)
+        atomic = support.common.write_atomic
+        for label, how, write, seconds, pause, count in (
+                ("(a) write_atomic, readers through read_regular", "regular", atomic, 10, 0.05, 2),
+                ("(b) write_atomic, readers sharing delete", "share", atomic, 10, 0.05, 2),
+                ("(c) bare os.replace, plain open readers", "plain", bare, 5, 0, 2),
+                ("(d) write_atomic, no reader", "none", atomic, 10, 0.05, 0),
+                ("(e) write_atomic, read_regular readers once a second", "slow", atomic, 10, 0.05, 2)):
+            done, errors, reads = self.w11(how, write, seconds, pause, count)
             self.log("W11 %s: %d writes, %d failed %r; readers: %s" % (label, done, sum(errors.values()), errors,
                                                                        reads))
 
