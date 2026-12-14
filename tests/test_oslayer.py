@@ -195,16 +195,16 @@ class Home(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.base = tempfile.mkdtemp()
-        cls.user = cls.whoami()
+        cls.user, cls.user_name = cls.whoami()
         api = oslayer._api()
         token_user, token_owner = oslayer._token(api)
-        cls.log("Python %s; whoami %s; TokenUser %s; TokenOwner %s" % (sys.version.split()[0], cls.user, token_user,
-                                                                       token_owner))
+        cls.log("Python %s; whoami %s (%s); TokenUser %s; TokenOwner %s" % (
+            sys.version.split()[0], cls.user, cls.user_name, token_user, token_owner))
         fresh = os.path.join(cls.base, "fresh")
         os.mkdir(fresh, 0o700)
         os.mkdir(os.path.join(fresh, "sub"), 0o700)
         for path in (fresh, os.path.join(fresh, "sub")):
-            cls.log("a new folder %s: %s" % (os.path.relpath(path, cls.base), cls.acl_of(path)[0]))
+            cls.read_acl(path)  # logged: a new folder and a subfolder, as this Python makes them
 
     @classmethod
     def tearDownClass(cls):
@@ -229,28 +229,69 @@ class Home(unittest.TestCase):
 
     @classmethod
     def whoami(cls):
+        """(SID, DOMAIN\\name lower-cased) of the user running the tests."""
         p = cls.run_tool("whoami", "/user", "/fo", "csv", "/nh")
-        return re.findall(r"S-1-[0-9-]+", p.stdout)[-1]
+        return re.findall(r"S-1-[0-9-]+", p.stdout)[-1], p.stdout.split('","')[0].strip().strip('"').lower()
 
     @classmethod
-    def acl_of(cls, path):
-        """(SDDL, protected, rules) as PowerShell's Get-Acl reads them: each rule (SID, Allow or Deny, rights,
-        inherited, inheritance flags)."""
+    def read_acl(cls, path):
+        """Two readings of path's DACL, neither through oslayer, each logged raw before anything is made of it:
+        (powershell, icacls), each None when that reader failed. PowerShell's: (SDDL, protected, rules as (SID, Allow
+        or Deny, rights, inherited, inheritance flags)). icacls's: its entries, lower-cased ("name:(oi)(ci)(f)"; an
+        inherited one carries "(i)")."""
         script = ("$a = Get-Acl -LiteralPath $env:SIGNOFF_ACL_PATH; $a.Sddl; [string]$a.AreAccessRulesProtected; "
                   "foreach ($r in $a.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) { "
                   "'{0} {1} {2} {3} {4}' -f $r.IdentityReference.Value, $r.AccessControlType, [int]$r.FileSystemRights, "
                   "$r.IsInherited, ($r.InheritanceFlags -replace ' ', '') }")
-        p = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, errors="replace",
-                           timeout=120, env=dict(os.environ, SIGNOFF_ACL_PATH=path))
-        lines = p.stdout.strip().splitlines()
-        if p.returncode or len(lines) < 2:
-            cls.log("Get-Acl %s failed (%d): %s" % (path, p.returncode, p.stdout.strip()))
-            return p.stdout.strip(), None, set()
-        return lines[0], lines[1] == "True", {tuple(line.split()) for line in lines[2:]}
+        exe = shutil.which("powershell") or "powershell"
+        # The CI step runs in pwsh 7, whose PSModulePath Windows PowerShell would inherit and then fail to load
+        # Get-Acl's module: without it, Windows PowerShell builds its own.
+        env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
+        env["SIGNOFF_ACL_PATH"] = path
+        p = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", script], stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, universal_newlines=True, errors="replace", timeout=120, env=env)
+        cls.log("Get-Acl (%s) %s -> %d: %s" % (exe, path, p.returncode, p.stdout.strip()))
+        lines, ps = p.stdout.strip().splitlines(), None
+        if p.returncode == 0 and len(lines) >= 2 and lines[1] in ("True", "False") and lines[0].startswith("O:"):
+            ps = (lines[0], lines[1] == "True", frozenset(tuple(line.split()) for line in lines[2:]))
+        q = subprocess.run(["icacls", path], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True,
+                           errors="replace", timeout=120)
+        cls.log("icacls %s -> %d: %s" % (path, q.returncode, q.stdout.strip()))
+        lines, entries = q.stdout.splitlines(), []
+        if q.returncode == 0 and lines and lines[0].startswith(path + " "):
+            lines[0] = lines[0][len(path):]
+            entries = [line.strip().lower() for line in lines
+                       if line.strip() and not line.strip().startswith("Successfully processed")]
+        return ps, frozenset(entries) or None
 
-    def ours(self):
-        return {(sid, "Allow", str(FULL), "False", "ContainerInherit,ObjectInherit") for sid in (SY, BA, self.user)}
+    def snapshot(self, path):
+        """Both readings, for an unchanged-DACL compare: the test fails when neither reader worked."""
+        got = self.read_acl(path)
+        self.assertTrue(any(r is not None for r in got), "neither Get-Acl nor icacls read %s" % path)
+        return got
+
+    def assert_ours(self, path):
+        """The inbox's DACL on path, by every reader that worked (one at least): protected, and exactly full access,
+        inherited by files and folders, for SY, BA and the user. icacls shows no protection bit: no inherited entry
+        there, under a parent with inheritable entries, says the same."""
+        ps, entries = self.snapshot(path)
+        if ps is not None:
+            self.assertTrue(ps[1], ps[0])
+            self.assertEqual(ps[2], {(sid, "Allow", str(FULL), "False", "ContainerInherit,ObjectInherit")
+                                     for sid in (SY, BA, self.user)})
+        if entries is not None:
+            self.assertEqual(entries, {"%s:(oi)(ci)(f)" % name for name in
+                                       ("nt authority\\system", "builtin\\administrators", self.user_name)})
+
+    def assert_not_foreign(self, path):
+        """No reader that worked (one at least) shows a rule for anyone but SY, BA, OW or the user."""
+        ps, entries = self.snapshot(path)
+        if ps is not None:
+            self.assertFalse({r for r in ps[2] if r[0] not in (SY, BA, OW, self.user)}, ps[0])
+        if entries is not None:
+            names = {e.split(":(", 1)[0] for e in entries}
+            self.assertFalse(names - {"nt authority\\system", "builtin\\administrators", "owner rights",
+                                      self.user_name}, entries)
 
     def home(self, *files, name="home"):
         """A home made as the inbox makes it, with folders and empty files at the given relative paths."""
@@ -279,12 +320,12 @@ class Home(unittest.TestCase):
 
     def test_a_home_that_is_a_junction_or_a_link_is_refused(self):
         target = self.home("runs\\x.json", name="target")
-        before = self.acl_of(target)
+        before = self.snapshot(target)
         link = os.path.join(self.tmp, "junction")
         self.junction(link, target)
         line = self.check(link)
         self.assertIn("reparse point", line)
-        self.assertEqual(self.acl_of(target), before)
+        self.assertEqual(self.snapshot(target), before)
         link = os.path.join(self.tmp, "symlink")
         try:
             os.symlink(target, link, target_is_directory=True)
@@ -292,21 +333,17 @@ class Home(unittest.TestCase):
             self.log("no symlink could be made (%s): that case is skipped" % e)
         else:
             self.assertIn("reparse point", self.check(link))
-            self.assertEqual(self.acl_of(target), before)
+            self.assertEqual(self.snapshot(target), before)
         self.assertIsNone(self.check(target))  # the twin: the plain folder passes
 
     def test_a_fresh_home_gets_the_protected_dacl_and_stays_usable(self):
         home = self.home("runs\\x.json", "inbox.lock")
         self.assertIsNone(self.check(home))
-        sddl, protected, rules = self.acl_of(home)
-        self.log("after the check: %s" % sddl)
-        self.assertTrue(protected)
-        self.assertEqual(rules, self.ours())
+        self.assert_ours(home)
         for rel in ("runs\\x.json", "runs"):
-            sddl, protected, rules = self.acl_of(os.path.join(home, rel))
-            self.log("%s after the check: %s" % (rel, sddl))
-            self.assertFalse({r for r in rules if r[0] not in (SY, BA, OW, self.user)})
+            self.assert_not_foreign(os.path.join(home, rel))
         # The user can still use it: a DACL that locks the user out goes red here, and in the folder's cleanup.
+        self.log("using the home as the user")
         for folder in (home, os.path.join(home, "runs"), os.path.join(home, "new")):
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, "probe.txt")
@@ -317,8 +354,10 @@ class Home(unittest.TestCase):
             self.assertIn("probe.txt", os.listdir(folder))
             os.remove(path)
             self.assertNotIn("probe.txt", os.listdir(folder))
+            self.log("created, read, listed and deleted a file in %s" % os.path.relpath(folder, self.tmp))
         shutil.rmtree(home)
         self.assertFalse(os.path.exists(home))
+        self.log("the home and all in it are gone again")
 
     def test_a_foreign_ace_anywhere_is_refused_and_the_dacl_stays(self):
         tree = ("requests\\x\\y.json", "runs\\x.json", "inbox.lock")
@@ -326,11 +365,11 @@ class Home(unittest.TestCase):
             with self.subTest(rel):
                 home = self.home(*tree, name="home-" + rel.replace("\\", "-"))
                 self.grant_everyone(os.path.join(home, rel))
-                before = self.acl_of(home)
+                before = self.snapshot(home)
                 line = self.check(home)
                 self.assertIn(rel, line)
                 self.assertIn(EVERYONE, line)
-                self.assertEqual(self.acl_of(home), before)
+                self.assertEqual(self.snapshot(home), before)
                 self.assertTrue(os.path.exists(os.path.join(home, rel)))  # nothing removed
         self.assertIsNone(self.check(self.home(*tree, name="twin")))
 
@@ -370,7 +409,7 @@ class Home(unittest.TestCase):
         os.mkdir(runs, 0o700)
         for n in range(oslayer.MAX_ENTRIES):  # with runs: one entry too many
             open(os.path.join(runs, "%05d.json" % n), "wb").close()
-        before = self.acl_of(home)
+        before = self.snapshot(home)
         writes = []
         real = oslayer._set_dacl
         with mock.patch.object(oslayer, "_set_dacl", lambda *a: (writes.append(a), real(*a))):
@@ -379,7 +418,7 @@ class Home(unittest.TestCase):
             self.log("%d entries: %.1f s" % (oslayer.MAX_ENTRIES + 1, time.monotonic() - started))
             self.assertIn("more than 10000", line)
             self.assertIn("move the home away", line)
-            self.assertEqual((writes, self.acl_of(home)), ([], before))
+            self.assertEqual((writes, self.snapshot(home)), ([], before))
             os.remove(os.path.join(runs, "00000.json"))  # the twin: exactly MAX_ENTRIES
             started = time.monotonic()
             line = self.check(home)
@@ -400,19 +439,15 @@ class Home(unittest.TestCase):
             if foreign:
                 self.grant_everyone(os.path.join(home, "runs", "x.json"))
             for rel in ("", "runs", "runs\\x.json"):
-                self.log("%s\\%s before: %s" % (name, rel, self.acl_of(os.path.join(home, rel))[0]))
+                self.read_acl(os.path.join(home, rel))  # logged: before the check
             line = self.check(home)
             if foreign:
                 self.assertIn("runs\\x.json", line)
                 continue
             self.assertIsNone(line)
-            sddl, protected, rules = self.acl_of(home)
-            self.assertTrue(protected)
-            self.assertEqual(rules, self.ours())
+            self.assert_ours(home)
             for rel in ("runs", "runs\\x.json", "inbox.lock"):  # the inherited part was ours by the second walk
-                sddl, protected, rules = self.acl_of(os.path.join(home, rel))
-                self.log("%s after: %s" % (rel, sddl))
-                self.assertFalse({r for r in rules if r[0] not in (SY, BA, OW, self.user)})
+                self.assert_not_foreign(os.path.join(home, rel))
 
     def test_an_entry_made_between_the_walk_and_the_dacl_is_caught_by_the_second_walk(self):
         home = self.home("runs\\x.json")
@@ -426,9 +461,7 @@ class Home(unittest.TestCase):
         with mock.patch.object(oslayer, "_set_dacl", racing):
             line = self.check(home)
         self.assertIn("runs\\late.json", line)
-        sddl, protected, rules = self.acl_of(home)
-        self.assertTrue(protected)  # the DACL is already on: only stricter
-        self.assertEqual(rules, self.ours())
+        self.assert_ours(home)  # the DACL is already on: only stricter
         self.assertIsNone(self.check(self.home("runs\\x.json", name="twin")))
 
     def test_a_home_with_our_dacl_is_not_walked(self):
@@ -469,7 +502,7 @@ class Home(unittest.TestCase):
 
     def test_any_failure_inside_the_check_is_a_refusal(self):
         home = self.home("runs\\x.json")
-        before = self.acl_of(home)
+        before = self.snapshot(home)
         real, calls = oslayer._api().GetSecurityInfo, []
 
         def entry_fails(*args):  # the home's read goes through; the first entry's fails
@@ -478,7 +511,7 @@ class Home(unittest.TestCase):
         with mock.patch.object(oslayer._api(), "GetSecurityInfo", entry_fails):
             line = self.check(home)
         self.assertIn("runs, which cannot be checked", line)
-        self.assertEqual(self.acl_of(home), before)
+        self.assertEqual(self.snapshot(home), before)
         with mock.patch.object(oslayer._api(), "GetSecurityInfo", mock.Mock(return_value=5)):
             self.assertIn("cannot check", self.check(home))
         with mock.patch.object(oslayer, "aces", side_effect=RuntimeError("a bug")):
@@ -487,30 +520,69 @@ class Home(unittest.TestCase):
             self.assertIn("no token", self.check(home))
         self.assertIsNone(self.check(home))  # the twin: unpatched, it passes
 
-    def test_w11_replace_while_others_read(self):
-        # Logged only: whether os.replace fails while two processes read the file in a tight loop.
-        path = os.path.join(self.tmp, "state.json")
-        with open(path, "w") as f:
-            f.write("{}")
-        reader = ("import sys, time\nend = time.monotonic() + 6\nn = e = 0\nwhile time.monotonic() < end:\n"
-                  "    try:\n        open(sys.argv[1], 'rb').read(); n += 1\n    except OSError:\n        e += 1\n"
-                  "print(n, e)\n")
-        readers = [subprocess.Popen([sys.executable, "-I", "-c", reader, path], stdout=subprocess.PIPE,
-                                    universal_newlines=True) for _ in range(2)]
+    W11_READER = r"""
+import json, os, sys, time
+path, how, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])
+sys.path.insert(0, sys.argv[4])
+if how == "regular":  # the plugin's own reader
+    from common import read_regular
+    def read():
+        read_regular(path, 1 << 20)
+elif how == "share":  # FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, no ctypes
+    import _winapi, msvcrt
+    def read():
+        h = _winapi.CreateFile(path, 0x80000000, 7, 0, 3, 0, 0)  # GENERIC_READ, OPEN_EXISTING
+        with os.fdopen(msvcrt.open_osfhandle(h, os.O_RDONLY), "rb") as f:
+            f.read()
+else:  # a plain open, as in the bare replace loop
+    def read():
+        with open(path, "rb") as f:
+            f.read()
+reads, errors, end = 0, {}, time.monotonic() + seconds
+while time.monotonic() < end:
+    try:
+        read()
+        reads += 1
+    except OSError as e:
+        key = "%s errno=%s winerror=%s" % (type(e).__name__, e.errno, getattr(e, "winerror", None))
+        errors[key] = errors.get(key, 0) + 1
+print(json.dumps({"reads": reads, "errors": errors}))
+"""
+
+    def w11(self, how, write, seconds, pause):
+        """Two readers of one kind against one writer: (writes, the writes' errors, each reader's counts)."""
+        path = Path(self.tmp, "state-%s.json" % how)
+        path.write_text("{}", encoding="utf-8")
+        readers = [subprocess.Popen([sys.executable, "-I", "-B", "-c", self.W11_READER, str(path), how,
+                                     str(seconds + 1), str(support.ROOT / "plugin" / "signoff")],
+                                    stdout=subprocess.PIPE, universal_newlines=True) for _ in range(2)]
         time.sleep(0.5)
-        done, failed, errors, end = 0, 0, {}, time.monotonic() + 5
+        done, errors, end = 0, {}, time.monotonic() + seconds
         while time.monotonic() < end:
-            tmp = path + ".tmp"
-            with open(tmp, "w") as f:
-                f.write('{"n": %d}' % done)
             try:
-                os.replace(tmp, path)
+                write(path, '{"n": %d}' % done)
                 done += 1
             except OSError as e:
-                failed += 1
-                errors[repr(e)] = errors.get(repr(e), 0) + 1
-        reads = [p.communicate(timeout=30)[0].strip() for p in readers]
-        self.log("W11: %d replaces, %d failed %r; readers (reads, errors): %s" % (done, failed, errors, reads))
+                key = "%s errno=%s winerror=%s" % (type(e).__name__, e.errno, getattr(e, "winerror", None))
+                errors[key] = errors.get(key, 0) + 1
+            time.sleep(pause)
+        return done, errors, [p.communicate(timeout=60)[0].strip() for p in readers]
+
+    def test_w11_replace_while_others_read(self):
+        # Logged only, no assert: whether a write through a rename fails while two processes read the file in a tight
+        # loop. (a) and (b): common.write_atomic every 50 ms, with its retries; (c) the bare os.replace loop.
+        def bare(path, text):
+            tmp = str(path) + ".tmp"
+            with open(tmp, "w") as f:
+                f.write(text)
+            os.replace(tmp, str(path))
+        for label, how, write, seconds, pause in (
+                ("(a) write_atomic, readers through read_regular", "regular", support.common.write_atomic, 10, 0.05),
+                ("(b) write_atomic, readers sharing delete", "share", support.common.write_atomic, 10, 0.05),
+                ("(c) bare os.replace, plain open readers", "plain", bare, 5, 0)):
+            done, errors, reads = self.w11(how, write, seconds, pause)
+            self.log("W11 %s: %d writes, %d failed %r; readers: %s" % (label, done, sum(errors.values()), errors,
+                                                                       reads))
 
 
 if __name__ == "__main__":
