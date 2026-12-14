@@ -103,7 +103,7 @@ Use Claude Code from the stable channel or newer.
 |---|---|
 | macOS | Tested by hand in the terminal. In the desktop app and the VS Code extension, the mod's line, panel and status line were tried, and one plan approval. The inbox and the plan review work in the terminal. |
 | Linux | The test suite and a headless browser check run in CI. It was not tried in a real Claude Code session yet. |
-| Windows | Rounds work, and one was tried in a real Claude Code session. The inbox does not run there yet. |
+| Windows | Rounds work, and one was tried in a real Claude Code session. The inbox runs there, checked in CI only; the hooks, the mod and the plan review do not run there yet. |
 | claude.ai on the web, mobile and Cowork | Not supported, because the plugin does not install there. |
 
 [Where it was tried](docs/development.md#where-it-was-tried) has the dates, the Claude Code versions and the
@@ -177,7 +177,7 @@ the same tab; Done there writes the answers file, and the waiting run wakes its 
 send a message to the project's agent. **Park** takes a round out of Waiting on you into Parked, which counts
 nowhere, until you press **Back** or the agent writes the round again; the round's files and its run stay as they were. Each project in the sidebar
 links to its past decisions, read only. The inbox listens on `127.0.0.1` with the same rules as a run, never runs a
-command from a todo file, and does not run on Windows yet. Everything about it is in
+command from a todo file. On Windows it runs without the hooks and the mod for now. Everything about it is in
 [docs/inbox.md](docs/inbox.md).
 
 While the inbox runs, each Claude Code session shows above its prompt how much waits on you in its own project:

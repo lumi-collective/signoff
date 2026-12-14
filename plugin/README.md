@@ -67,7 +67,7 @@ computer, the script only checks for the inbox's lock file and stops, writing no
 a Mac with the Signoff app installed, a new session's start also keeps one link in the inbox's folder, pointing
 to the plugin's signoff command, so the app finds the plugin; still no Python, and no link when the plugin runs
 from a git checkout. On
-Windows, where the inbox does not run yet, it stops at once. Once the inbox has run, it
+Windows, where the hooks have no path of their own yet, it stops at once. Once the inbox has run, it
 starts that program for a moment when a session starts, and at the other times only while the inbox runs (its
 lock file touched within the last minute); after a tool call, only while some session may also be waiting on
 you. It never changes or blocks the session, and without Python it does
@@ -160,8 +160,7 @@ inbox, and reads what the panel needs when you open it (the rows). It writes not
 The Signoff inbox runs only when you start it: ask your agent to open the Signoff inbox (or use the optional macOS
 app, built from the repository and not part of the plugin), and until you stop it: one
 Python program in the background, serving one page on 127.0.0.1 with the open questions of every project and
-their todo items. It hands out its single-use start links only on a socket file readable by you alone. It does
-not run on Windows yet. It never runs a command from a todo file; it only offers it to copy. On an open todo item
+their todo items. It hands out its single-use start links only on a socket file readable by you alone. It never runs a command from a todo file; it only offers it to copy. On an open todo item
 you can type a message to the project's agent; the agent gets it as your words. On one waiting on you, Later asks
 the agent, in a fixed line the inbox writes, to take its waiting mark off and keep it open. An item and the items
 indented under it show as one row with its steps counted, and an item that names a decisions round open in the

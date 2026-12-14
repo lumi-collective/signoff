@@ -51,7 +51,7 @@ Instructions for coding agents working on Signoff. The README says what it does 
   `hooks.py` the hooks and `signoff inbox requests|done`. Each file imports names one by one and only from files
   below it (`hooks.py` and `rounds.py` from `common.py`, `history.py` also from `rounds.py`, `inbox.py` also from
   `history.py`, `signoff.py` from `common.py` and `hooks.py`), so a hook loads only `common` and `hooks`. Every
-  importable name is still `signoff.<name>`. The inbox needs Unix sockets, so it does not run on Windows yet.
+  importable name is still `signoff.<name>`.
   `oslayer.py` holds the Windows calls of the home check (its owner, walk and DACL), loads `ctypes` inside its
   functions, reads no JSON and imports none of the others; only `inbox.py` imports it, on Windows.
   Test: `test_modules.py::Modules`.
@@ -150,7 +150,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   Before a fixed port's bind, `port_in_use()` tries a connection to `127.0.0.1:<port>` (it catches a same-user
   `0.0.0.0` listener that macOS's `SO_REUSEADDR` would bind beside); best effort, a listener that starts between
   the look and the bind is not seen. `inbox serve` looks before it makes `inbox.lock`. On Windows without
-  `SO_REUSEADDR`, which there lets a second socket bind a port in use; `SO_REUSEPORT` nowhere (a test pins both).
+  `SO_REUSEADDR`, which there lets a second socket bind a port in use, and with `SO_EXCLUSIVEADDRUSE`;
+  `SO_REUSEPORT` nowhere (a test pins both).
   Every link Signoff prints or hands out names `127.0.0.1`. A fresh token in the path on every
   request; exactly one `Host` header, equal to `127.0.0.1:<port>` or `localhost:<port>` (no other name, case,
   port or form: not `LOCALHOST`, `localhost.`, `127.1`, `0.0.0.0`, `localhost.example`, `[::1]`, a missing or
@@ -164,7 +165,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   Signoff again), stores nothing more and stops the run with exit code 1 (stderr tells the agent to run the same
   command again). A Done within `DONE_GRACE` seconds of the first use ends the run only when that time is up. No cookies.
 - **The inbox hands out start links only on its control socket.** `inbox.sock` in the Signoff home: a Unix
-  socket, 0600, in the 0700 home; one JSON line in (`{"op": "open"}`, `{"op": "stop"}`,
+  socket, 0600, in the 0700 home (on Windows an AF_UNIX socket made through `ctypes`, not inherited, its own DACL
+  read back after the bind: the user's, ACEs only for SY, BA, OW or the user, else the inbox stops); one JSON line in (`{"op": "open"}`, `{"op": "stop"}`,
   `{"op": "rows", "project": <id>}`,
   or `{"op": "open", "run": <n>, "round": <n>, "item": <n>, "inbox": <n>}`; at
   most 4 KiB), one out. Any other op gets the unknown-request reply, `{error}` with no link or token: so do
@@ -541,8 +543,10 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   time, and a round's own files are never touched by it), and
   `logs/inbox.log` when `signoff inbox open` or the app starts it (the app makes the home and `logs/` for it,
   0700, when absent); `signoff inbox done` writes `<id>.done`. The one thing Signoff removes is a
-  dead `inbox.sock`: only when it is a socket in the inbox's own home, the starting inbox holds `inbox.lock`, and
+  dead `inbox.sock`: only when it is a socket in the inbox's own home (on Windows its reparse tag
+  `IO_REPARSE_TAG_AF_UNIX`, the connect refused with 10061), the starting inbox holds `inbox.lock`, and
   a connect to it is refused. Anything else at that path stops the inbox with an error. A test checks both.
+  Tests: `test_oslayer.py::Socket`.
 - **One writer per round, once an inbox has run.** The switch is `inbox.lock` in the Signoff home
   (`inbox_home()`; `SIGNOFF_INBOX_HOME` is for tests), which only the inbox creates; a relative home counts as
   off for runs and hooks, and `signoff inbox home` exits 1 for one. Without it a run is the plain
@@ -706,7 +710,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   stays ignored; on Windows a stopped process gets no signal it can catch; `--history` and the `inbox` commands
   keep the default for both). `signoff inbox home` exits 0, or 1 for a relative home; `signoff inbox hook` always
   exits 0. `signoff inbox
-  serve` exits 0 when stopped, 1 when it cannot start (another inbox, a home that fails its check, no Unix sockets, a bad `SIGNOFF_PORT` or a
+  serve` exits 0 when stopped, 1 when it cannot start (another inbox, a home that fails its check, a bad `SIGNOFF_PORT` or a
   port in use, each one line), 130 on Ctrl+C; `open`
   and `stop` exit 0, or 1 when no inbox answers (`open` also for a bad `SIGNOFF_PORT` when it would start one, and at once,
   not after its 15 s, when the inbox it started has ended and none other holds `inbox.lock`, as on a taken port); `open` with a target also exits 1 for a malformed target, and

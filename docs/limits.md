@@ -96,8 +96,9 @@ Sessions and the hooks:
   be another agent's.
 - A session's hooks do not lock its file. A result within the Notification hook's own run can leave the wait
   standing until the next tool result or Stop, and a Stop within it until the next prompt.
-- A live pid counts as the session's. A session killed while it waited, with its pid reused, stays a counted wait
-  until its file is `SESSIONS_MAX_AGE` old.
+- A live pid counts as the session's (on Windows only when that process started at most 2 s after the file's time).
+  A session killed while it waited, with its pid reused, stays a counted wait until its file is `SESSIONS_MAX_AGE`
+  old.
 - While the inbox is not live, the events write nothing. A session file can be stale when an inbox starts, until the
   session's next event. A session that ended meanwhile is never marked `ended`, so only its pid tells.
 
@@ -136,7 +137,8 @@ On Windows:
   another program has the old file open, so Signoff tries again four times within about 0.75 s. A program that
   reads a Signoff file without pause can still make a write fail: the page then shows an error, and the next change,
   Accept or Done saves the round again. On GitHub's Windows machines, two readers that each looked once a second
-  made none of about 170 writes fail.
+  made none of about 170 writes fail. Such a failure can also hit a run's entry in `runs/` (the inbox then does
+  not see that run) or `state.json` (written again at the inbox's next look), with no error on a page.
 - Windows checks access when a handle is opened. Another user who opened a folder in the Signoff home with the
   right to add files before the inbox put its access list on the home can still create files through that handle
   afterwards. That needs a home under a folder that user can write, such as one set with `SIGNOFF_INBOX_HOME` or a

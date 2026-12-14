@@ -23,8 +23,8 @@ no browser opened or in an SSH session with no `BROWSER` set. `signoff inbox ser
 runs the inbox in the terminal (Ctrl+C stops it); `open` starts that in the background, its messages going to
 `logs/inbox.log` in the Signoff home. One inbox runs per home: a second `serve` exits 1. `SIGNOFF_PORT` sets its
 port as it does a run's (see [Over SSH or in a devcontainer](running.md#over-ssh-or-in-a-devcontainer)); a port in
-use, or a bad value, stops `serve` with exit 1. The inbox needs Unix
-sockets, so it does not run on Windows yet; runs work there as before.
+use, or a bad value, stops `serve` with exit 1. On Windows the inbox's socket file is an AF_UNIX socket too; `open` starts it detached from the console, so it outlives the session. The hooks and
+the mod do not run on Windows yet, so there the list shows no live sessions, and no band or panel shows.
 
 **Waiting on you** lists, oldest first by default, the open rounds of every run waiting in the background, and the todo
 items an agent marked as waiting on you, under one heading per project; the line under the header says how many wait

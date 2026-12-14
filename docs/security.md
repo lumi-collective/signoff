@@ -9,8 +9,8 @@ Bash, a folder name with `&` can start a second command in cmd, and `%` or `^` c
 gets. Git Bash is the safe way (see [Limits](limits.md)). The plugin's hooks (`plugin/hooks/`) run a short shell
 script in every Claude Code session: at its start and end, at each prompt, when it asks for your permission or an answer, after each tool call and at the end
 of each turn. Until the inbox has run, they only look for `inbox.lock` and stop, and the script starts no Python (with
-`SIGNOFF_INBOX_HOME` set, the Python program looks). On Windows, where the inbox does not run yet, they stop at
-once. One exception on macOS, at a new session's start (not a resumed, cleared or compacted one), while the Signoff app is in `/Applications` or
+`SIGNOFF_INBOX_HOME` set, the Python program looks). On Windows, where the hooks have no path of their own yet, they
+stop at once. One exception on macOS, at a new session's start (not a resumed, cleared or compacted one), while the Signoff app is in `/Applications` or
 `~/Applications`: the script, still without Python, makes `launcher` in the Signoff home a link to the plugin's own
 `bin/signoff` (the home made 0700 when absent; nothing when the home is a link or not yours), so the app finds
 the plugin. It writes only when the link is missing or points elsewhere, as a new link renamed over the old one,
@@ -200,8 +200,7 @@ send requests to `127.0.0.1`. The rules, in short:
 - **Boards are sandboxed:** their own token, which opens nothing else; `Content-Security-Policy: sandbox
   allow-scripts`; an `<iframe sandbox="allow-scripts">` without `allow-same-origin`. A board cannot read the page,
   its storage or its token, and cannot save.
-- **The Signoff home on Windows:** the home is also the control channel's access check. The inbox does not run on
-  Windows yet; the check is in place for when it does. Before the inbox uses the home there, it checks it with the
+- **The Signoff home on Windows:** the home is also the control channel's access check. Before the inbox uses the home there, it checks it with the
   Windows security calls, and on anything it does not expect it stops with one line and exit 1:
   - The home must be a folder, not a link, junction or other reparse point. Its owner must be you, or the owner
     your process gives new files (in an elevated console that can be Administrators).

@@ -179,7 +179,8 @@ writes covers them; where the topic folder already had its own (one an older Sig
 in git as untracked files until you add `*.json.lock` to it. If a link, a FIFO, a socket or a folder is at a
 lock's name, or Signoff cannot open the lock, the inbox shows that run's rounds read only, so nobody can answer them
 there. A run then exits 1 with one line that names the lock and tells you to move it away. This holds for a waiting
-run too. Only a file system that cannot lock lets a run go on without the lock, with one line on stderr. While the
+run too. Only a file system that cannot lock lets a run go on without the lock, with one line on stderr (on macOS
+and Linux; on Windows such a run stops in the same way). While the
 inbox is open, a run opens no page and starts no server: it
 waits, with no idle timeout, until the answers the inbox writes are done, then exits with the same codes and
 stdout. It reads its pictures and boards at start, as a page run does, so a bad one fails there with its own error.
@@ -189,8 +190,8 @@ it already (the inbox then shows it read only) or the file system cannot lock. W
 not take them in. This happens with an inbox an older Signoff started, which keeps running after an update and
 refuses a round with a key it does not know. The run then says so on stderr, tells you to restart the inbox
 (`signoff inbox stop`, then `signoff inbox open`) and run the same command again, and exits 1. In these cases the
-run keeps waiting: an inbox that does not look, a round lock another run holds, a file system that cannot lock, or
-an entry in `runs/` that could not be written.
+run keeps waiting: an inbox that does not look, a round lock another run holds, a file system that cannot lock
+(not on Windows, where it stops as above), or an entry in `runs/` that could not be written.
 
 With `inbox.lock` there, the plugin's hooks also note each Claude Code session in the home, so the inbox can show
 whether a session is working, idle or waiting on you, from what the session itself reported. `projects/<id>.json`
