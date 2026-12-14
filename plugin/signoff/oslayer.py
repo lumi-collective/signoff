@@ -17,7 +17,7 @@ DENY = (1, 6, 10, 12)  # the same for deny: they only take rights away
 TODO = "restore the home's permissions or move the home away (nothing in it was removed)"
 
 # Windows constants
-READ_CONTROL, WRITE_DAC = 0x00020000, 0x00040000
+READ_CONTROL, WRITE_DAC, READ_ATTRIBUTES = 0x00020000, 0x00040000, 0x80
 OPEN_REPARSE, BACKUP = 0x00200000, 0x02000000  # FILE_FLAG_OPEN_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS
 REPARSE_POINT, DIRECTORY = 0x400, 0x10  # FILE_ATTRIBUTE_*
 OWNER_INFO, DACL_INFO, PROTECTED_DACL_INFO = 0x1, 0x4, 0x80000000  # *_SECURITY_INFORMATION
@@ -163,7 +163,8 @@ def _token(api):
 
 
 def _open(api, path, access, flags):
-    h = api.CreateFileW(path, access, 7, None, 3, flags, None)  # share read, write, delete; OPEN_EXISTING
+    # FILE_READ_ATTRIBUTES: the reparse tag's query needs it. Share read, write, delete; OPEN_EXISTING.
+    h = api.CreateFileW(path, access | READ_ATTRIBUTES, 7, None, 3, flags, None)
     if not h or h == api.invalid:
         raise _failed(api, "CreateFileW")
     return h
@@ -252,7 +253,9 @@ def _check(home):
         if owner not in owners:
             raise Refused("the Signoff home %s is owned by %s, not by you; %s" % (home, owner, TODO))
         if is_ours(control, acl, user):
-            return  # nobody else could make anything in it since the second walk that put it on
+            # shortcut: no walk when the DACL already is ours. Another user who holds WRITE_DAC on the home (say,
+            # inherited from a parent they can write) can put it on too; a marker file would tell, a user decision.
+            return
         _walk(api, home, user, owners, True)
         _set_dacl(api, h, user)
         _walk(api, home, user, owners, False)  # what came between the walk and the DACL; that DACL stays on

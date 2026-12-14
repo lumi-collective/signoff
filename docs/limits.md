@@ -135,4 +135,6 @@ On Windows:
 - Windows checks access when a handle is opened. Another user who opened a folder in the Signoff home with the
   right to add files before the inbox put its access list on the home can still create files through that handle
   afterwards. That needs a home under a folder that user can write, such as one set with `SIGNOFF_INBOX_HOME` or a
-  moved `LOCALAPPDATA`; the default home under your profile is not.
+  moved `LOCALAPPDATA`; the default home under your profile is not. With a home under such a folder, that user can
+  also put a file in the home and then put the inbox's own access list on the home; the inbox then starts without
+  walking it.

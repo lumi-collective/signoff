@@ -214,7 +214,8 @@ send requests to `127.0.0.1`. The rules, in short:
   - Nothing is removed. A refusal leaves the home as it was, except that a failing second walk leaves the new,
     stricter list on. The line names the entry and says what to do: restore the home's permissions, or move the
     home away.
-  - Any error in the check is a refusal, never a pass. Once the list is the inbox's own, later starts skip the walk.
+  - Any error in the check is a refusal, never a pass. When the home already has the inbox's list, the inbox skips
+    the walk; see [Limits](limits.md) for who else can put that list on.
   - `signoff inbox open` makes its log only after the same check. An orphan round's file is read only when its
     owner is you.
 

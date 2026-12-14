@@ -445,6 +445,11 @@ class Home(unittest.TestCase):
         open(path, "wb").close()
         self.assertTrue(oslayer.owned(path))
         self.assertFalse(oslayer.owned(path + ".missing"))  # an error is a no
+        # inbox.py's Windows arm with the real module: _open_round reads only done_cache, and only past an answers file.
+        self.assertIs(inbox.oslayer, oslayer)
+        server = types.SimpleNamespace(done_cache={})
+        self.assertIs(inbox.InboxServer._open_round(server, Path(path)), True)
+        self.assertIs(inbox.InboxServer._open_round(server, Path(path + ".missing")), False)
 
     def test_an_entry_or_a_home_owned_by_someone_else_is_refused(self):
         home = self.home("runs\\x.json")
@@ -455,6 +460,7 @@ class Home(unittest.TestCase):
         self.assertIn("runs\\x.json", line)
         self.assertIn("owned by %s" % SY, line)
         self.assertFalse(oslayer.owned(target))
+        self.assertIs(inbox.InboxServer._open_round(types.SimpleNamespace(done_cache={}), Path(target)), False)
         self.assertTrue(oslayer.owned(os.path.join(home, "runs")))
         home = self.home("runs\\x.json", name="owned")
         if self.run_tool("icacls", home, "/setowner", "*%s" % SY).returncode == 0:
@@ -463,6 +469,16 @@ class Home(unittest.TestCase):
 
     def test_any_failure_inside_the_check_is_a_refusal(self):
         home = self.home("runs\\x.json")
+        before = self.acl_of(home)
+        real, calls = oslayer._api().GetSecurityInfo, []
+
+        def entry_fails(*args):  # the home's read goes through; the first entry's fails
+            calls.append(args)
+            return 5 if len(calls) == 2 else real(*args)
+        with mock.patch.object(oslayer._api(), "GetSecurityInfo", entry_fails):
+            line = self.check(home)
+        self.assertIn("runs, which cannot be checked", line)
+        self.assertEqual(self.acl_of(home), before)
         with mock.patch.object(oslayer._api(), "GetSecurityInfo", mock.Mock(return_value=5)):
             self.assertIn("cannot check", self.check(home))
         with mock.patch.object(oslayer, "aces", side_effect=RuntimeError("a bug")):

@@ -179,8 +179,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   `test_inbox.py::InboxStopping`, `test_contract_http.py::InboxPort`. The home must be a folder of
   the user's own, not a link. On Windows the home must also be no reparse point and owned by the user (`TokenUser`
   or `TokenOwner`). Until its DACL is the inbox's protected one (SY, BA, the user), the inbox walks it (at most
-  10,000 entries, any reparse point but `inbox.sock` refused, each entry the user's with ACEs only for SY, BA, OW or
-  the user: explicit ones first, all on the second walk), writes that DACL, and walks it again; a failure, or any
+  10,000 entries, any reparse point but the home's own AF_UNIX `inbox.sock` refused, each entry the user's with
+  allow ACEs only for SY, BA, OW or the user: explicit ones first, all on the second walk), writes that DACL, and walks it again; a failure, or any
   error in the check, is one stderr line and exit 1, nothing removed or changed but that DACL when the second walk
   fails. `signoff inbox open` makes `logs/inbox.log` only after the same check. Tests:
   `test_oslayer.py::Home+Wiring+Parsing`. No route, log line or file ever holds a link or a token. Its routes,
