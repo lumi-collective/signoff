@@ -584,6 +584,10 @@ class HandOver(HookBase):
         write_request(self.home, self.pid, self.R[6], text=7)
         write_request(self.home, self.pid, self.R[7], schema=2)
         write_request(self.home, self.pid, self.R[8], at="yesterday")
+        # The chain wrote this project-level kind before any release; no plugin reads it now.
+        write_request(self.home, self.pid, self.R[9], kind="vulns", ref="vulns", refs=["lodash@4.17.20"],
+                      text="Please fix these vulnerabilities in this project, each by updating to its fixed "
+                           "version: lodash@4.17.20 → 4.17.21.")
         good = json.loads((folder / (self.R[1] + ".json")).read_text(encoding="utf-8"))
         (folder / ".tmp-1.json").write_text(json.dumps(good), encoding="utf-8")
         (folder / "NOT-AN-ID.json").write_text(json.dumps(dict(good, id="NOT-AN-ID")), encoding="utf-8")
@@ -599,13 +603,6 @@ class HandOver(HookBase):
                            env=self.env, timeout=30)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertTrue((self.home / "requests" / self.pid / (self.R[1] + ".done")).is_file())
-        self.assertEqual(self.start(), "")
-
-    def test_a_request_for_all_fixable_findings_is_not_handed_over(self):
-        # The chain wrote this project-level kind before any release; no plugin reads it now.
-        write_request(self.home, self.pid, self.R[1], kind="vulns", ref="vulns", refs=["lodash@4.17.20"],
-                      text="Please fix these vulnerabilities in this project, each by updating to its fixed "
-                           "version: lodash@4.17.20 → 4.17.21.")
         self.assertEqual(self.start(), "")
 
     def test_an_orphan_answer_is_handed_over_until_it_is_marked_done(self):

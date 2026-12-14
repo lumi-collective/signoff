@@ -959,14 +959,12 @@ class Page(unittest.TestCase):
         self.assertIn("Az újratöltés előtt másold ki a még nem mentett szövegedet.", self.page)
         self.assertIn("rev: rev[ri]", self.page)
 
-    def test_labels_in_english_and_hungarian(self):
-        self.assertRegex(self.page, r"\ben: \{")
-        self.assertRegex(self.page, r"\bhu: \{")
-
     def test_every_label_of_a_round_page_has_hungarian(self):
         # A round with lang "hu" uses LABELS.hu; a key only in English would show as "undefined". The inbox's own
         # labels (inboxPage and what follows it) are English only: the inbox has no round language. Its Markdown
         # is shared with a round's .md attachment, so it sits above that part and is checked here.
+        self.assertRegex(self.page, r"\ben: \{")
+        self.assertRegex(self.page, r"\bhu: \{")
         labels = self.page[self.page.index("var LABELS = {"):self.page.index("var data = JSON.parse")]
         en = set(re.findall(r"\b(\w+): '", labels[:labels.index("hu: {")]))
         hu = set(re.findall(r"\b(\w+): '", labels[labels.index("hu: {"):]))
@@ -1103,11 +1101,6 @@ class Page(unittest.TestCase):
         self.assertRegex(inbox, r"\bL\.orphanKind\b")  # the list's row
         self.assertRegex(script.replace(inbox, ""), r"\bL\.orphan\b")  # the round's page, in the round's language
         self.assertRegex(script.replace(inbox, ""), r"data\.orphan \? L\.doneOrphan : L\.doneBanner")
-
-    def test_no_source_of_its_own_for_an_old_mark(self):
-        # signoff elsewhere is gone: an old file's mark shows as any answer with no choice and its comment.
-        for text in ("Decided elsewhere", "Máshol eldőlt", "L.elsewhere", "'elsewhere'"):
-            self.assertNotIn(text, self.page)
 
     def test_no_label_is_defined_twice(self):
         # A second key of the same name wins silently, so an inbox label could rename a round page's heading.

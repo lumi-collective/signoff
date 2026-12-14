@@ -307,11 +307,45 @@ class DecisionsFile(unittest.TestCase):
         with self.assertRaises(signoff.DecisionsError):
             signoff.load_decisions(self.folder.path / "absent.json")
 
-    def test_wrong_version(self):
-        self.assertIn("version", self.broken(lambda d: d.update(version=2)))
-
-    def test_missing_title(self):
-        self.assertIn("title", self.broken(lambda d: d.pop("title")))
+    def test_each_broken_file_is_refused_with_a_message_that_names_the_fault(self):
+        # broken() writes the decisions file anew from the sample each time and only reads it, so each row starts
+        # from setUp's folder.
+        def dup(d):
+            d["items"][1]["id"] = "layout"
+        options = [{"id": "x", "label": "X"}, {"id": "x", "label": "Y"}]
+        for label, change, words in (
+                ("test_wrong_version", lambda d: d.update(version=2), ["version"]),
+                ("test_missing_title", lambda d: d.pop("title"), ["title"]),
+                ("test_unknown_top_key", lambda d: d.update(colour="red"), ["colour"]),
+                ("test_no_items", lambda d: d.update(items=[]), ["items"]),
+                ("test_unknown_item_key_names_the_item", lambda d: d["items"][1].update(defaultValue="date"),
+                 ["filters", "defaultValue"]),
+                ("test_duplicate_item_id", dup, ["duplicate"]),
+                ("test_bad_item_id", lambda d: d["items"][0].update(id="has space"), ["id"]),
+                ("test_id_with_trailing_newline", lambda d: d["items"][0].update(id="layout\n"), ["id"]),
+                ("test_bad_select", lambda d: d["items"][0].update(select="some"), ["select"]),
+                ("test_too_few_options", lambda d: d["items"][0].update(options=[{"id": "x", "label": "X"}]),
+                 ["options"]),
+                ("test_duplicate_option", lambda d: d["items"][0].update(options=options), ["duplicate"]),
+                ("test_recommended_not_an_option", lambda d: d["items"][0].update(recommended="three"),
+                 ["recommended"]),
+                ("test_recommended_one_must_be_a_string", lambda d: d["items"][0].update(recommended=["two"]),
+                 ["recommended"]),
+                ("test_recommended_many_must_be_a_list", lambda d: d["items"][1].update(recommended="date"),
+                 ["recommended"]),
+                ("test_text_must_be_a_string", lambda d: d["items"][0].update(description=["x"]), ["description"]),
+                ("test_box_out_of_range", lambda d: d["items"][0]["images"][0].update(boxes=[[80, 0, 30, 10]]),
+                 ["boxes"]),
+                ("test_box_needs_four_numbers", lambda d: d["items"][0]["images"][0].update(boxes=[[1, 2, 3]]),
+                 ["boxes"]),
+                ("test_box_rejects_booleans",
+                 lambda d: d["items"][0]["images"][0].update(boxes=[[True, 0, 10, 10]]), ["boxes"]),
+                ("test_image_missing", lambda d: d["items"][0]["images"][0].update(src="mockups/none.png"),
+                 ["not found"])):
+            with self.subTest(label):
+                msg = self.broken(change)
+                for word in words:
+                    self.assertIn(word, msg)
 
     def test_notice_is_optional_text(self):
         data = sample_decisions()
@@ -319,28 +353,6 @@ class DecisionsFile(unittest.TestCase):
         self.folder.write(data)
         self.assertEqual(signoff.load_decisions(self.folder.decisions)[0]["notice"], "Synthetic data only")
         self.assertIn("notice", self.broken(lambda d: d.update(notice=["x"])))
-
-    def test_unknown_top_key(self):
-        self.assertIn("colour", self.broken(lambda d: d.update(colour="red")))
-
-    def test_no_items(self):
-        self.assertIn("items", self.broken(lambda d: d.update(items=[])))
-
-    def test_unknown_item_key_names_the_item(self):
-        msg = self.broken(lambda d: d["items"][1].update(defaultValue="date"))
-        self.assertIn("filters", msg)
-        self.assertIn("defaultValue", msg)
-
-    def test_duplicate_item_id(self):
-        def dup(d):
-            d["items"][1]["id"] = "layout"
-        self.assertIn("duplicate", self.broken(dup))
-
-    def test_bad_item_id(self):
-        self.assertIn("id", self.broken(lambda d: d["items"][0].update(id="has space")))
-
-    def test_id_with_trailing_newline(self):
-        self.assertIn("id", self.broken(lambda d: d["items"][0].update(id="layout\n")))
 
     def test_deeply_nested_json(self):
         self.folder.decisions.write_text("[" * 100000, encoding="utf-8")
@@ -354,62 +366,12 @@ class DecisionsFile(unittest.TestCase):
             signoff.make_server(self.folder.decisions)
         self.assertIn("cannot resume", str(ctx.exception))
 
-    def test_gate_reads_windows_paths_as_text(self):
-        # On every OS: a drive with its root (an absolute Windows path) passes to the folder check; a
-        # drive-relative or network path never gets that far.
-        def refused(src):
-            try:
-                signoff._inside(self.folder.path, src, "x")
-            except signoff.DecisionsError as e:
-                return "drive or network" in str(e)
-            return False
-        self.assertFalse(refused("C:\\proj\\x.png"))
-        self.assertFalse(refused("C:/proj/x.png"))
-        for src in ("C:foo.png", "\\\\host", "\\\\host\\share\\x.png", "//host/share/x.png", "\\\\?\\C:\\x.png",
-                    "\\\\.\\pipe\\x.png"):
-            self.assertTrue(refused(src), src)
-
     def test_lone_surrogate(self):
         self.folder.decisions.write_text(self.folder.decisions.read_text(encoding="utf-8").replace(
             '"Pick the settings layout"', '"\\ud800 x"'), encoding="utf-8")
         with self.assertRaises(signoff.DecisionsError) as ctx:
             signoff.load_decisions(self.folder.decisions)
         self.assertIn("character", str(ctx.exception))
-
-    def test_bad_select(self):
-        self.assertIn("select", self.broken(lambda d: d["items"][0].update(select="some")))
-
-    def test_too_few_options(self):
-        self.assertIn("options", self.broken(lambda d: d["items"][0].update(options=[{"id": "x", "label": "X"}])))
-
-    def test_duplicate_option(self):
-        msg = self.broken(lambda d: d["items"][0].update(options=[{"id": "x", "label": "X"}, {"id": "x", "label": "Y"}]))
-        self.assertIn("duplicate", msg)
-
-    def test_recommended_not_an_option(self):
-        self.assertIn("recommended", self.broken(lambda d: d["items"][0].update(recommended="three")))
-
-    def test_recommended_one_must_be_a_string(self):
-        self.assertIn("recommended", self.broken(lambda d: d["items"][0].update(recommended=["two"])))
-
-    def test_recommended_many_must_be_a_list(self):
-        self.assertIn("recommended", self.broken(lambda d: d["items"][1].update(recommended="date")))
-
-    def test_text_must_be_a_string(self):
-        self.assertIn("description", self.broken(lambda d: d["items"][0].update(description=["x"])))
-
-    def test_box_out_of_range(self):
-        msg = self.broken(lambda d: d["items"][0]["images"][0].update(boxes=[[80, 0, 30, 10]]))
-        self.assertIn("boxes", msg)
-
-    def test_box_needs_four_numbers(self):
-        self.assertIn("boxes", self.broken(lambda d: d["items"][0]["images"][0].update(boxes=[[1, 2, 3]])))
-
-    def test_box_rejects_booleans(self):
-        self.assertIn("boxes", self.broken(lambda d: d["items"][0]["images"][0].update(boxes=[[True, 0, 10, 10]])))
-
-    def test_image_missing(self):
-        self.assertIn("not found", self.broken(lambda d: d["items"][0]["images"][0].update(src="mockups/none.png")))
 
     def test_image_outside_folder(self):
         outside = self.folder.path.parent / ("outside-%d.png" % os.getpid())
@@ -438,10 +400,19 @@ class DecisionsFile(unittest.TestCase):
         # Refused as text, on every OS, before anything touches the disk: on Windows each of these would
         # reach out over the network (and send the user's NTLM hash) or to another drive.
         for src in ("\\\\host\\share\\a.png", "//host/share/a.png", "\\\\host@SSL@443\\a.png", "C:a.png",
-                    "\\\\?\\C:\\a.png", "\\\\.\\pipe\\a.png", "\\\\host", "//host"):
-            self.assertIn("relative", self.broken(lambda d: d["items"][0]["images"][0].update(src=src)), src)
-            board = src.replace(".png", ".html")
-            self.assertIn("relative", self.broken(lambda d: d["items"][0]["images"].append({"html": board})), board)
+                    "\\\\?\\C:\\a.png", "\\\\.\\pipe\\a.png", "\\\\host", "//host", "C:foo.png", "\\\\host\\share\\x.png",
+                    "//host/share/x.png", "\\\\?\\C:\\x.png", "\\\\.\\pipe\\x.png"):
+            for msg, what in ((self.broken(lambda d: d["items"][0]["images"][0].update(src=src)), src),
+                              (self.broken(lambda d: d["items"][0]["images"].append(
+                                  {"html": src.replace(".png", ".html")})), src.replace(".png", ".html"))):
+                self.assertIn("relative", msg, what)
+                self.assertIn("drive or network", msg, what)
+        # A drive with its root (an absolute Windows path) passes the gate, on to the folder check.
+        for src in ("C:\\proj\\x.png", "C:/proj/x.png"):
+            try:
+                signoff._inside(self.folder.path, src, "x")
+            except signoff.DecisionsError as e:
+                self.assertNotIn("drive or network", str(e), src)
 
     def test_absolute_image_inside_folder_loads_as_before(self):
         # Rounds written for 0.1.0 may name a picture by its absolute path; they must still load.
@@ -497,48 +468,24 @@ class Answers(unittest.TestCase):
         state["answers"]["layout"]["choice"] = None
         self.ok(state)
 
-    def test_unknown_item(self):
-        state = self.good_state()
-        state["answers"]["ghost"] = {"choice": "one", "comment": ""}
-        self.bad(state)
-
-    def test_unknown_option(self):
-        state = self.good_state()
-        state["answers"]["layout"]["choice"] = "three"
-        self.bad(state)
-
-    def test_list_for_single_choice(self):
-        state = self.good_state()
-        state["answers"]["layout"]["choice"] = ["one"]
-        self.bad(state)
-
-    def test_duplicates_in_many(self):
-        state = self.good_state()
-        state["answers"]["filters"]["choice"] = ["date", "date"]
-        self.bad(state)
-
-    def test_long_comment(self):
-        state = self.good_state()
-        state["answers"]["layout"]["comment"] = "x" * (signoff.MAX_TEXT + 1)
-        self.bad(state)
-
-    def test_long_free_text(self):
-        state = self.good_state()
-        state["free_text"] = "x" * (signoff.MAX_TEXT + 1)
-        self.bad(state)
-
-    def test_extra_key(self):
-        state = self.good_state()
-        state["script"] = "x"
-        self.bad(state)
-
-    def test_done_must_be_bool(self):
-        state = self.good_state()
-        state["done"] = "yes"
-        self.bad(state)
-
-    def test_not_an_object(self):
-        self.bad(["x"])
+    def test_each_bad_state_is_refused(self):
+        # Each row changes a fresh good_state(); check_answers only reads the decisions setUp loaded.
+        long = "x" * (signoff.MAX_TEXT + 1)
+        for label, change in (
+                ("test_unknown_item", lambda s: s["answers"].update(ghost={"choice": "one", "comment": ""})),
+                ("test_unknown_option", lambda s: s["answers"]["layout"].update(choice="three")),
+                ("test_list_for_single_choice", lambda s: s["answers"]["layout"].update(choice=["one"])),
+                ("test_duplicates_in_many", lambda s: s["answers"]["filters"].update(choice=["date", "date"])),
+                ("test_long_comment", lambda s: s["answers"]["layout"].update(comment=long)),
+                ("test_long_free_text", lambda s: s.update(free_text=long)),
+                ("test_extra_key", lambda s: s.update(script="x")),
+                ("test_done_must_be_bool", lambda s: s.update(done="yes"))):
+            with self.subTest(label):
+                state = self.good_state()
+                change(state)
+                self.bad(state)
+        with self.subTest("test_not_an_object"):
+            self.bad(["x"])
 
     def test_source_is_recorded(self):
         state = self.good_state()

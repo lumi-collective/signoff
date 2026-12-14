@@ -28,6 +28,17 @@ class ServerTest(unittest.TestCase):
     def get(self, path, **kw):
         return self.run_.request("GET", path, **kw)
 
+    def raw(self, body, **headers):
+        return self.run_.request("POST", self.page + "save/0", body, headers)
+
+    def refused(self, status, cases):
+        """Each (label, send) gets `status` and writes nothing. A refused request changes no state of the server's
+        (no answers file, no rev, no start link spent), so each row starts where the one-case test it replaces did."""
+        for label, send in cases:
+            with self.subTest(label):
+                self.assertEqual(send()[0].status, status)
+                self.assertFalse(self.folder.answers.exists())
+
 
 class Binding(ServerTest):
     def test_binds_loopback_on_a_chosen_port(self):
@@ -257,9 +268,6 @@ class Additions(ServerTest):
 
 
 class HostAndToken(ServerTest):
-    def test_wrong_host(self):
-        self.assertEqual(self.get(self.page, host="evil.example")[0].status, 403)
-
     def test_localhost_names_the_same_page(self):
         # A forwarded port or a devcontainer's Ports tab may open the page as localhost: the same rules hold.
         local = "localhost:%d" % self.run_.port
@@ -286,6 +294,13 @@ class HostAndToken(ServerTest):
             resp, _ = self.run_.save(state(), Host=host, Origin="http://" + host)
             self.assertEqual(resp.status, 403, host)
         self.assertFalse(self.folder.answers.exists())
+        self.refused(403, (
+            ("test_wrong_host", lambda: self.get(self.page, host="evil.example")),
+            ("test_host_without_port", lambda: self.get(self.page, host="127.0.0.1")),
+            ("test_host_with_suffix", lambda: self.get(self.page, host=self.run_.host + ".evil.example")),
+            ("test_wrong_host_cannot_save", lambda: self.run_.request(
+                "POST", self.page + "save/0", state(), host="evil.example",
+                headers={"Content-Type": "application/json", "Origin": self.run_.origin}))))
 
     def test_near_misses_are_not_accepted_and_spend_no_start_link(self):
         # Pins against a "normalising" Host check: only the two exact strings pass, once.
@@ -310,38 +325,18 @@ class HostAndToken(ServerTest):
             self.assertEqual(self.run_.save(state(), Host=local, Origin=origin)[0].status, 403, origin)
         self.assertFalse(self.folder.answers.exists())
 
-    def test_host_without_port(self):
-        self.assertEqual(self.get(self.page, host="127.0.0.1")[0].status, 403)
-
-    def test_host_with_suffix(self):
-        self.assertEqual(self.get(self.page, host=self.run_.host + ".evil.example")[0].status, 403)
-
-    def test_wrong_host_cannot_save(self):
-        resp, _ = self.run_.request("POST", self.page + "save/0", state(), host="evil.example",
-                                    headers={"Content-Type": "application/json", "Origin": self.run_.origin})
-        self.assertEqual(resp.status, 403)
-        self.assertFalse(self.folder.answers.exists())
-
-    def test_missing_token(self):
-        self.assertEqual(self.get("/")[0].status, 404)
-        self.assertEqual(self.get("/save")[0].status, 404)
-        self.assertEqual(self.get("/img/0")[0].status, 404)
-
-    def test_wrong_token(self):
-        self.assertEqual(self.get("/%s/" % ("A" * len(self.run_.token)))[0].status, 404)
-        self.assertEqual(self.get("/%s/" % self.run_.token[:-1])[0].status, 404)
-
-    def test_non_ascii_token_is_a_plain_404(self):
-        self.assertEqual(self.get("/%C3%A9/")[0].status, 404)
-
-    def test_wrong_token_cannot_save(self):
-        resp, _ = self.run_.request("POST", "/x/save/0", state(),
-                                    headers={"Content-Type": "application/json", "Origin": self.run_.origin})
-        self.assertEqual(resp.status, 404)
-        self.assertFalse(self.folder.answers.exists())
-
-    def test_no_trailing_slash_no_redirect(self):
-        self.assertEqual(self.get("/%s" % self.run_.token)[0].status, 404)
+    def test_a_missing_or_wrong_token_is_404(self):
+        token = self.run_.token
+        self.refused(404, (
+            ("test_missing_token", lambda: self.get("/")),
+            ("test_missing_token", lambda: self.get("/save")),
+            ("test_missing_token", lambda: self.get("/img/0")),
+            ("test_wrong_token", lambda: self.get("/%s/" % ("A" * len(token)))),
+            ("test_wrong_token", lambda: self.get("/%s/" % token[:-1])),
+            ("test_non_ascii_token_is_a_plain_404", lambda: self.get("/%C3%A9/")),
+            ("test_wrong_token_cannot_save", lambda: self.run_.request(
+                "POST", "/x/save/0", state(), headers={"Content-Type": "application/json", "Origin": self.run_.origin})),
+            ("test_no_trailing_slash_no_redirect", lambda: self.get("/%s" % token))))
 
     def test_other_methods(self):
         self.assertEqual(self.run_.request("PUT", self.page + "save/0", b"{}")[0].status, 501)
@@ -368,21 +363,12 @@ class Save(ServerTest):
     def test_charset_is_allowed(self):
         self.assertEqual(self.run_.save(state(), **{"Content-Type": "application/json; charset=utf-8"})[0].status, 200)
 
-    def test_foreign_origin(self):
-        self.assertEqual(self.run_.save(state(), Origin="http://evil.example")[0].status, 403)
-        self.assertFalse(self.folder.answers.exists())
-
-    def test_other_local_port_origin(self):
-        self.assertEqual(self.run_.save(state(), Origin="http://127.0.0.1:1")[0].status, 403)
-
-    def test_null_origin(self):
-        self.assertEqual(self.run_.save(state(), Origin="null")[0].status, 403)
-
-    def test_missing_origin(self):
-        headers = {"Content-Type": "application/json"}
-        resp, _ = self.run_.request("POST", self.page + "save/0", state(), headers)
-        self.assertEqual(resp.status, 403)
-        self.assertFalse(self.folder.answers.exists())
+    def test_an_origin_other_than_its_own_is_403(self):
+        self.refused(403, (
+            ("test_foreign_origin", lambda: self.run_.save(state(), Origin="http://evil.example")),
+            ("test_other_local_port_origin", lambda: self.run_.save(state(), Origin="http://127.0.0.1:1")),
+            ("test_null_origin", lambda: self.run_.save(state(), Origin="null")),
+            ("test_missing_origin", lambda: self.raw(state(), **{"Content-Type": "application/json"}))))
 
     def test_sec_fetch_site_other_than_same_origin(self):
         for value in ("same-site", "cross-site", "none"):
@@ -393,13 +379,11 @@ class Save(ServerTest):
         headers = {"Content-Type": "application/json", "Origin": self.run_.origin}
         self.assertEqual(self.run_.request("POST", self.page + "save/0", state(), headers)[0].status, 200)
 
-    def test_text_plain_body(self):
-        self.assertEqual(self.run_.save(state(), **{"Content-Type": "text/plain"})[0].status, 415)
-        self.assertFalse(self.folder.answers.exists())
-
-    def test_form_body(self):
-        resp, _ = self.run_.save(state(), **{"Content-Type": "application/x-www-form-urlencoded"})
-        self.assertEqual(resp.status, 415)
+    def test_a_body_that_is_not_json_is_415(self):
+        self.refused(415, (
+            ("test_text_plain_body", lambda: self.run_.save(state(), **{"Content-Type": "text/plain"})),
+            ("test_form_body",
+             lambda: self.run_.save(state(), **{"Content-Type": "application/x-www-form-urlencoded"}))))
 
     def test_oversized_body(self):
         big = dict(state(), free_text="x" * (self.run_.server.rounds[0].max_body + 10))
@@ -410,38 +394,25 @@ class Save(ServerTest):
         resp, _ = self.run_.save(state(), **{"Content-Length": str(self.run_.server.rounds[0].max_body + 1)})
         self.assertEqual(resp.status, 413)
 
-    def test_bad_length(self):
-        self.assertEqual(self.run_.save(state(), **{"Content-Length": "abc"})[0].status, 411)
+    def test_a_length_it_cannot_read_is_411(self):
+        self.refused(411, (
+            ("test_bad_length", lambda: self.run_.save(state(), **{"Content-Length": "abc"})),
+            ("test_chunked_body", lambda: self.raw(b"0\r\n\r\n", **{
+                "Content-Type": "application/json", "Origin": self.run_.origin, "Transfer-Encoding": "chunked"})),
+            ("test_non_ascii_length", lambda: self.run_.save(state(), **{"Content-Length": "²"}))))
 
-    def test_invalid_json(self):
-        resp, _ = self.run_.request("POST", self.page + "save/0", b"{nope",
-                                    {"Content-Type": "application/json", "Origin": self.run_.origin})
-        self.assertEqual(resp.status, 400)
+    def test_a_body_it_cannot_parse_is_400(self):
+        json_headers = {"Content-Type": "application/json", "Origin": self.run_.origin}
+        self.refused(400, (
+            ("test_invalid_json", lambda: self.raw(b"{nope", **json_headers)),
+            ("test_deeply_nested_json", lambda: self.raw(b"[" * 200000, **json_headers)),
+            ("test_lone_surrogate_in_a_save",
+             lambda: self.raw(b'{"answers": {}, "free_text": "\\ud800", "done": false}', **json_headers))))
 
     def test_answers_are_checked_against_the_decisions(self):
         bad = state()
         bad["answers"]["layout"]["choice"] = "three"
         self.assertEqual(self.run_.save(bad)[0].status, 400)
-        self.assertFalse(self.folder.answers.exists())
-
-    def test_chunked_body(self):
-        resp, _ = self.run_.request("POST", self.page + "save/0", b"0\r\n\r\n", {
-            "Content-Type": "application/json", "Origin": self.run_.origin, "Transfer-Encoding": "chunked"})
-        self.assertEqual(resp.status, 411)
-
-    def test_non_ascii_length(self):
-        self.assertEqual(self.run_.save(state(), **{"Content-Length": "\u00b2"})[0].status, 411)
-
-    def test_deeply_nested_json(self):
-        resp, _ = self.run_.request("POST", self.page + "save/0", b"[" * 200000,
-                                    {"Content-Type": "application/json", "Origin": self.run_.origin})
-        self.assertEqual(resp.status, 400)
-
-    def test_lone_surrogate_in_a_save(self):
-        body = b'{"answers": {}, "free_text": "\\ud800", "done": false}'
-        resp, _ = self.run_.request("POST", self.page + "save/0", body,
-                                    {"Content-Type": "application/json", "Origin": self.run_.origin})
-        self.assertEqual(resp.status, 400)
         self.assertFalse(self.folder.answers.exists())
 
     def test_wrong_host_does_not_keep_the_server_alive(self):

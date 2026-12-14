@@ -153,19 +153,6 @@ class Cli(unittest.TestCase):
         self.assertEqual(proc.returncode, 1)
         self.assertFalse(self.folder.answers.exists())
 
-    def test_unknown_option_exits_1(self):
-        proc = subprocess.run([sys.executable, "-I", "-B", SCRIPT, str(self.folder.decisions), "--no-opn"],
-                              capture_output=True, universal_newlines=True, timeout=20)
-        self.assertEqual(proc.returncode, 1)
-
-    def test_timeout_without_any_save_prints_nothing(self):
-        proc = start(self.folder, "--timeout", "0.005")
-        url_of(proc)
-        out, err = self.finish(proc)
-        self.assertEqual(proc.returncode, 2, err)
-        self.assertEqual(out, "")
-        self.assertFalse(self.folder.answers.exists())
-
     def test_demo_runs_end_to_end(self):
         demo = Folder()
         try:
@@ -1519,6 +1506,7 @@ class CliRounds(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "POSIX file modes, not root")
     def test_a_folder_it_cannot_write_in_exits_1_before_the_start(self):
+        # Contract Exits pins no link and the message's words on stderr; this pins that it is one line.
         self.rounds.path.chmod(0o555)
         try:
             proc = start(self.rounds)
@@ -1526,9 +1514,7 @@ class CliRounds(unittest.TestCase):
         finally:
             self.rounds.path.chmod(0o755)
         self.assertEqual((proc.returncode, out), (1, ""), err)
-        self.assertNotIn("http://", err)
         self.assertEqual(len(err.splitlines()), 1, err)
-        self.assertIn("cannot write in", err)
 
     @unittest.skipIf(os.name == "nt", "symlinks need extra rights on Windows")
     def test_a_round_file_linked_from_another_folder_exits_1_and_writes_nothing_there(self):
@@ -2024,56 +2010,42 @@ class OldPython(unittest.TestCase):
         # A hook always exits 0 and prints nothing.
         self.assertEqual(self.guarded(["inbox", "hook"]), (0, "", ""))
 
-    def test_monitor_is_a_usage_error(self):
-        # The plugin has no monitor: one an older plugin started that runs this file gets a usage error, as any
-        # unknown word does.
-        out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
-                patch_all("inbox_home", side_effect=AssertionError("looked at the home")):
-            with self.assertRaises(SystemExit) as stop:
-                signoff.main(["inbox", "monitor"])
-        self.assertEqual((stop.exception.code, out.getvalue()), (1, ""))
-        self.assertTrue(err.getvalue().endswith("signoff: unrecognized arguments: monitor\n"), err.getvalue())
-        self.assertNotIn("Traceback", err.getvalue())
-
-    def test_elsewhere_is_a_usage_error_and_writes_nothing(self):
-        # signoff elsewhere <round file> <item id> [<note>] is gone: a run of a folder named "elsewhere" with
-        # arguments it does not take, refused before it looks at the home or the round.
-        folder = Folder()
-        self.addCleanup(folder.cleanup)
-        before = sorted(p.name for p in folder.path.iterdir())
-        for args in ([str(folder.decisions), "layout", "settled in chat"], [str(folder.decisions), "layout"]):
-            out, err = io.StringIO(), io.StringIO()
-            with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
-                    patch_all("inbox_home", side_effect=AssertionError("looked at the home")):
-                with self.assertRaises(SystemExit) as stop:
-                    signoff.main(["elsewhere"] + args)
-            self.assertEqual((stop.exception.code, out.getvalue()), (1, ""), args)
-            self.assertTrue(err.getvalue().endswith("signoff: unrecognized arguments: %s\n" % " ".join(args)),
-                            err.getvalue())
-            self.assertNotIn("Traceback", err.getvalue())
-        self.assertEqual(sorted(p.name for p in folder.path.iterdir()), before)
-
-    def test_notes_is_a_usage_error_and_writes_nothing(self):
-        # The Notes folder setting is gone: a run with --notes is refused before it looks at the home or the round,
-        # so no note, answers, lock or .gitignore is written.
+    def test_unknown_words_are_usage_errors_and_write_nothing(self):
+        # Each is refused as any unknown word is, before Signoff looks at the home or the round, so no note,
+        # answers, lock or .gitignore is written. `inbox monitor`: the plugin has no monitor, and one an older plugin
+        # started that runs this file gets this. `elsewhere <round file> <item id> [<note>]` is gone: a run of a
+        # folder named "elsewhere" with arguments it does not take. `--notes` (never released) is the one case of an
+        # unknown option that also checks the home is not read and nothing is written.
         folder = Folder()
         self.addCleanup(folder.cleanup)
         vault = folder.path / "vault"
         vault.mkdir()
         before = sorted(p.name for p in folder.path.iterdir())
-        for args in (["--notes", str(vault)], ["--notes=" + str(vault)], ["--notes", "${user_config.notes}"]):
-            out, err = io.StringIO(), io.StringIO()
-            with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
-                    patch_all("inbox_home", side_effect=AssertionError("looked at the home")):
-                with self.assertRaises(SystemExit) as stop:
-                    signoff.main([str(folder.decisions)] + args)
-            self.assertEqual((stop.exception.code, out.getvalue()), (1, ""), args)
-            self.assertTrue(err.getvalue().endswith("signoff: unrecognized arguments: %s\n" % " ".join(args)),
-                            err.getvalue())
-            self.assertNotIn("Traceback", err.getvalue())
-        self.assertEqual(sorted(p.name for p in folder.path.iterdir()), before)
-        self.assertEqual(list(vault.iterdir()), [])
+        decisions = str(folder.decisions)
+        for label, argv, unknown in (
+                ("test_monitor_is_a_usage_error", ["inbox", "monitor"], ["monitor"]),
+                ("test_elsewhere_is_a_usage_error_and_writes_nothing",
+                 ["elsewhere", decisions, "layout", "settled in chat"], [decisions, "layout", "settled in chat"]),
+                ("test_elsewhere_is_a_usage_error_and_writes_nothing",
+                 ["elsewhere", decisions, "layout"], [decisions, "layout"]),
+                ("test_notes_is_a_usage_error_and_writes_nothing",
+                 [decisions, "--notes", str(vault)], ["--notes", str(vault)]),
+                ("test_notes_is_a_usage_error_and_writes_nothing",
+                 [decisions, "--notes=" + str(vault)], ["--notes=" + str(vault)]),
+                ("test_notes_is_a_usage_error_and_writes_nothing",
+                 [decisions, "--notes", "${user_config.notes}"], ["--notes", "${user_config.notes}"])):
+            with self.subTest(label, argv=argv):
+                out, err = io.StringIO(), io.StringIO()
+                with mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", err), \
+                        patch_all("inbox_home", side_effect=AssertionError("looked at the home")):
+                    with self.assertRaises(SystemExit) as stop:
+                        signoff.main(argv)
+                self.assertEqual((stop.exception.code, out.getvalue()), (1, ""))
+                self.assertTrue(err.getvalue().endswith("signoff: unrecognized arguments: %s\n" % " ".join(unknown)),
+                                err.getvalue())
+                self.assertNotIn("Traceback", err.getvalue())
+                self.assertEqual(sorted(p.name for p in folder.path.iterdir()), before)
+                self.assertEqual(list(vault.iterdir()), [])
 
     def test_the_files_parse_as_python_3_7(self):
         # The guard speaks only if the old Python compiles what loads before it; 3.8 was also run by hand (NOTES).

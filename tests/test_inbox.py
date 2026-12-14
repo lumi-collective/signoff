@@ -1064,7 +1064,11 @@ class InboxRequests(InboxTest):
                      dict(good, text=""), dict(good, text="   "), dict(good, text="x" * (signoff.MAX_REQUEST_TEXT + 1)),
                      dict(good, text="two\nlines"), dict(good, text="a\x00b"), dict(good, text="a\x85b"),
                      dict(good, text="a\u2028b"), b'{"project": "%s", "ref": "x", "text": "\\ud800"}' % self.pid.encode(),
-                     dict(good, kind="vuln")):
+                     dict(good, kind="vuln"),
+                     # a finding handed over, as an older inbox took it: what any unknown shape gets
+                     {"kind": "vuln", "project": self.pid, "ref": "lodash@4.17.20"},
+                     {"kind": "vuln", "project": self.pid, "ref": "jinja2@2.10.0", "ecosystem": "PyPI"},
+                     {"kind": "vulns", "project": self.pid, "count": 1}):
             self.assertEqual(self.send(page, body)[0].status, 400, body)
         for project in ("f" * 16, "../" + self.pid, capitals(self.pid), ""):
             self.assertEqual(self.send(page, dict(good, project=project))[0].status, 404, project)
@@ -1073,6 +1077,9 @@ class InboxRequests(InboxTest):
         board = self.view(page + "run/0/")[0]["rounds"][0]["decisions"]["items"][0]["images"][1]["board"]
         for path in ("request/", "request?theme=dark", "run/0/request", "/request", "requests", "Request"):
             self.assertEqual(self.send(page, good, path=path)[0].status, 404, path)
+        for path in ("scan", "scan/", "run/0/scan"):  # Scan this project, as an older inbox had it
+            self.assertEqual(self.send(page, {"project": self.pid}, path=path)[0].status, 404, path)
+        self.assertEqual(self.request("GET", page + "scan")[0].status, 404)
         for token in ("A" * 43, start.split("/")[2], board.split("/")[1]):
             self.assertEqual(self.send("/%s/" % token, good)[0].status, 404, token)
         self.assertEqual(self.request("GET", page + "request")[0].status, 404)
@@ -1091,53 +1098,14 @@ class InboxRequests(InboxTest):
         self.assertEqual(resp.status, 404)
         self.assertFalse((self.home / "requests").exists())
 
-    def test_no_vulnerability_section_whatever_files_are_there(self):
-        """Uptick's vulns.json and scan-repos.json, and osv-scanner.json in the home, each naming the project, as an
-        older inbox read them: the list has no vulnerability key, a project without a todo file is no row, Scan this
-        project gets what any unknown route gets, and a finding handed over what any unknown shape gets."""
-        base = self.root.parent
-        env = mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(base / "cache"),
-                                           "XDG_CONFIG_HOME": str(base / "config")})
-        env.start()
-        self.addCleanup(env.stop)
-        bare = base / "bare"  # a project the hooks noted, with no todo file
+    def test_a_project_without_a_todo_file_is_no_row(self):
+        bare = self.root.parent / "bare"  # a project the hooks noted, with no todo file
         (bare / ".git").mkdir(parents=True)
         bid = signoff.project_id(bare)
         self.write(self.home / "projects" / (bid + ".json"), {"schema": 1, "id": bid, "root": str(bare), "name": "bare"})
-        found = {"name": "lodash", "version": "4.17.20", "ecosystem": "npm", "ids": ["GHSA-aaaa-bbbb-cccc"],
-                 "level": "high", "fixed": "4.17.21"}
-        scanned = {"at": time.time() - 60, "tried": time.time() - 60, "count": 1, "level": "high", "details": [found],
-                   "gaps": [], "error": "", "hint": ""}
-        package = {"package": {"name": "jinja2", "version": "2.10.0", "ecosystem": "PyPI"},
-                   "groups": [{"ids": ["GHSA-462w-v97r-4m45"], "aliases": [], "max_severity": "8.6"}],
-                   "vulnerabilities": [{"id": "GHSA-462w-v97r-4m45", "affected": [{
-                       "package": {"name": "jinja2", "ecosystem": "PyPI"},
-                       "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.10.1"}]}]}]}]}
-        scan_list = base / "config" / "uptick" / "scan-repos.json"
-        for path, data in ((base / "cache" / "uptick" / "vulns.json",
-                            {"schema": 1, "targets": {}, "repos": {str(r): scanned for r in (self.root, bare)}}),
-                           (scan_list, {"repos": [str(self.root), str(bare)]}),
-                           (self.home / "osv-scanner.json", {"results": [
-                               {"source": {"path": str(r / "requirements.txt"), "type": "lockfile"},
-                                "packages": [package]} for r in (self.root, bare)]})):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            self.write(path, data)
-        listed = scan_list.read_bytes()
         self.start()
-        page = self.open()[1]
-        data, html = self.view(page)
+        data = self.view(self.open()[1])[0]
         self.assertEqual([p["id"] for p in data["projects"]], [self.pid])
-        self.assertNotIn("osv", data["projects"][0])
-        for text in (b"lodash", b"jinja2", b"GHSA", b"osv", b"uptick"):
-            self.assertNotIn(text, html.split(b'id="signoff-data">', 1)[1].split(b"</script>", 1)[0])
-        for path in ("scan", "scan/", "run/0/scan"):
-            self.assertEqual(self.send(page, {"project": self.pid}, path=path)[0].status, 404, path)
-        self.assertEqual(self.request("GET", page + "scan")[0].status, 404)
-        for body in ({"kind": "vuln", "project": self.pid, "ref": "lodash@4.17.20"},
-                     {"kind": "vuln", "project": self.pid, "ref": "jinja2@2.10.0", "ecosystem": "PyPI"},
-                     {"kind": "vulns", "project": self.pid, "count": 1}):
-            self.assertEqual(self.send(page, body)[0].status, 400, body)
-        self.assertEqual((scan_list.read_bytes(), self.requests()), (listed, []))
 
 
 class InboxTodoKey(InboxTest):
@@ -1917,48 +1885,35 @@ class InboxControl(InboxTest):
                         found[p] = Path(p).read_bytes()
         return found
 
-    def test_offer_and_accept_are_unknown_requests(self):
-        topic, e = self.case([one_round(question("q"))])
-        self.start()
-        unknown = self.ctl("ping")
-        self.assertEqual(sorted(unknown), ["error"])
-        self.assertTrue(unknown["error"].startswith("unknown request"), unknown)
-        for op, fields in (("offer", {}), ("accept", {"offer": "0" * 32}),
-                           ("accept", {"offer": "0" * 32, "choice": "a"})):
-            self.assertEqual(self.ctl(op, **fields), unknown, op)
-        for word in ("offer", "accept", "http", "127.0.0.1"):
-            self.assertNotIn(word, unknown["error"])
-        self.assertFalse((topic / "round-01.answers.json").exists())
-
-    def test_app_target_and_app_open_are_unknown_requests(self):
-        # A 0.4.0 panel's App press keeps a row's numbers, then its app takes them: here with a live round the
-        # numbers name, so an inbox that still kept them would hand out that item's link.
+    def test_ops_it_no_longer_knows_are_unknown_requests(self):
+        # A 0.3.0 or 0.4.0 app's offer and accept. A 0.4.0 panel's App press, which keeps a row's numbers for its app
+        # to take: here a live round's, so an inbox that still kept them would hand out that item's link. The op
+        # signoff elsewhere sent, naming a live round: an inbox that still knew it would mark the item. No row writes
+        # anything (each checks every file's bytes), so each starts from the state the old test's setUp gave it.
         topic, e = self.case([one_round(question("q"), question("r"))])
         self.start()
         rows = self.ctl("rows", project=self.pid)
         self.assertEqual([(r["run"], r["round"]) for r in rows["rounds"]], [(0, 0)])
         unknown = self.ctl("ping")
-        target = {"run": 0, "round": 0, "item": 1, "inbox": rows["inbox"]}
-        for op, fields in (("app_target", target), ("app_open", {}), ("app_target", {}),
-                           ("app_open", {"offer": "f" * 32})):
-            self.assertEqual(self.ctl(op, **fields), unknown, (op, fields))
-        for word in ("app_target", "app_open", "http", "127.0.0.1"):
-            self.assertNotIn(word, unknown["error"])
-        self.assertFalse((topic / "round-01.answers.json").exists())
-
-    def test_elsewhere_is_an_unknown_request(self):
-        # The op signoff elsewhere sent, naming a live round: an inbox that still knew it would mark the item.
-        topic, e = self.case([one_round(question("q"), question("r"))])
-        self.start()
-        unknown = self.ctl("ping")
+        self.assertEqual(sorted(unknown), ["error"])
+        self.assertTrue(unknown["error"].startswith("unknown request"), unknown)
         before = self.files(topic)
-        good = {"round": str(topic / "round-01.json"), "item": "q", "note": "said in chat"}
-        for fields in (good, {}, dict(good, note="x" * 600), dict(good, more=True)):
-            self.assertEqual(self.ctl("elsewhere", **fields), unknown, fields)
-        for word in ("elsewhere", "note", "http", "127.0.0.1"):
-            self.assertNotIn(word, unknown["error"])
-        self.assertEqual(self.files(topic), before)
-        self.assertFalse((topic / "round-01.answers.json").exists())
+        target = {"run": 0, "round": 0, "item": 1, "inbox": rows["inbox"]}
+        mark = {"round": str(topic / "round-01.json"), "item": "q", "note": "said in chat"}
+        for label, words, sent in (
+                ("test_offer_and_accept_are_unknown_requests", ("offer", "accept"),
+                 [("offer", {}), ("accept", {"offer": "0" * 32}), ("accept", {"offer": "0" * 32, "choice": "a"})]),
+                ("test_app_target_and_app_open_are_unknown_requests", ("app_target", "app_open"),
+                 [("app_target", target), ("app_open", {}), ("app_target", {}), ("app_open", {"offer": "f" * 32})]),
+                ("test_elsewhere_is_an_unknown_request", ("elsewhere", "note"),
+                 [("elsewhere", f) for f in (mark, {}, dict(mark, note="x" * 600), dict(mark, more=True))])):
+            with self.subTest(label):
+                for op, fields in sent:
+                    self.assertEqual(self.ctl(op, **fields), unknown, (op, fields))
+                for word in words + ("http", "127.0.0.1"):
+                    self.assertNotIn(word, unknown["error"])
+                self.assertEqual(self.files(topic), before)
+                self.assertFalse((topic / "round-01.answers.json").exists())
 
     def test_a_plain_open_ignores_keys_it_does_not_know(self):
         # A 0.3.0 or 0.4.0 app opens a banner's item with {"op": "open", "offer": <id>}: it gets the list.
@@ -1989,17 +1944,6 @@ class InboxControl(InboxTest):
         self.assertEqual(self.save(page, body(good))[0].status, 200)
         saved = json.loads((topic / "round-01.answers.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["answers"]["q"]["lines"], [good])
-
-    def test_rows_titles_are_one_line_and_capped(self):
-        hostile = "Line one\nline two ‮evil\u0000 " + "x" * 500
-        item = question("q", title=hostile)
-        self.case([one_round(item, title=hostile, tab=None)])
-        self.start()
-        (r,) = self.ctl("rows", project=self.pid)["rounds"]
-        for key, text in (("round", r["title"]), ("question", r["items"][0]["title"])):
-            self.assertLessEqual(len(text), signoff.MAX_PANEL_TEXT, key)
-            self.assertFalse(any(c in text for c in "\n ‮\u0000"), (key, text))
-        self.assertTrue(r["items"][0]["title"].startswith("Line one line two  evil"))
 
     def test_hostile_requests_get_an_error(self):
         self.case([one_round(question("q"))])
@@ -2126,14 +2070,24 @@ class InboxRows(InboxTest):
 
     def test_titles_are_one_line_capped_with_the_folder_and_home_replaced(self):
         home = os.path.expanduser("~")
-        self.case([one_round(question("q", title="See %s/notes and %s/x%s%s" % (self.root, home, chr(0x202E), chr(0x2028))),
-                             question("r", title="z" * 300), question("u", title="See https://example.com/x"),
-                             tab="Tab\x1b[31m\nred")])
+        _, e = self.case([one_round(question("q", title="See %s/notes and %s/x%s%s" % (self.root, home, chr(0x202E),
+                                                                                    chr(0x2028))),
+                                    question("r", title="z" * 300), question("u", title="See https://example.com/x"),
+                                    tab="Tab\x1b[31m\nred")])
         self.start()
         (r,) = self.rows()["rounds"]
         self.assertEqual(r["title"], "Tab [31m red")
         self.assertEqual([i["title"] for i in r["items"]], ["See project/notes and ~/x  ", "z" * 200,
                                                             "See https://example.com/x"])  # a URL stays
+        self.end(e)
+        # A NUL too, and a round with no tab: its title stands in, cut and on one line the same way.
+        hostile = "Line one\nline two ‮evil\u0000 " + "x" * 500
+        self.case([one_round(question("q", title=hostile), title=hostile, tab=None)])
+        (r,) = self.rows()["rounds"]
+        for key, text in (("round", r["title"]), ("question", r["items"][0]["title"])):
+            self.assertLessEqual(len(text), signoff.MAX_PANEL_TEXT, key)
+            self.assertFalse(any(c in text for c in "\n ‮\u0000"), (key, text))
+        self.assertTrue(r["items"][0]["title"].startswith("Line one line two  evil"))
 
     def test_a_waiting_round_row_carries_its_context_as_one_line_and_nothing_else_does(self):
         # The agent's own line, shown on its round's row the way the rows' titles are: folder and home replaced (the

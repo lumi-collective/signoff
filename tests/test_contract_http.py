@@ -33,6 +33,35 @@ ANSWER = {"answers": {"layout": {"choice": "one", "comment": "from the contract"
 PREFS = {"theme": "dark", "palette": "gruvbox"}
 
 
+def control(home, request):
+    """One JSON line to the inbox's control socket in this home, and its one-line JSON reply."""
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(10)
+        s.connect(os.path.join(home, "inbox.sock"))
+        s.sendall(json.dumps(request).encode("utf-8") + b"\n")
+        return json.loads(s.makefile("rb").readline())
+
+
+def serve_inbox(cleanup, home, first, **env):
+    """<command> inbox serve in this home, killed by `cleanup` (addCleanup or addClassCleanup), once its control
+    socket answers `first`: (the process, that reply)."""
+    proc = subprocess.Popen(COMMAND + ["inbox", "serve"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            env=dict(os.environ, SIGNOFF_INBOX_HOME=home, **env))
+
+    def stop():
+        if proc.poll() is None:
+            proc.kill()
+        proc.communicate()
+    cleanup(stop)
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            return proc, control(home, first)
+        except OSError:
+            assert proc.poll() is None and time.monotonic() < deadline, "the inbox did not start"
+            time.sleep(0.1)
+
+
 class Run:
     """One Signoff process, its start link read from stderr, and plain HTTP to it."""
 
@@ -789,6 +818,7 @@ class Exits(unittest.TestCase):
                 out, err = run.finish()
                 self.assertEqual(run.proc.returncode, 2, err)
                 self.assertEqual(out, "%s\n" % folder.answers if saved else "")
+                self.assertEqual(folder.answers.exists(), saved)
 
     @unittest.skipIf(sys.platform == "win32", "Ctrl+C is sent as SIGINT, SIGHUP is POSIX only")
     def test_ctrl_c_sigterm_and_sighup_exit_130(self):
@@ -894,34 +924,15 @@ class Inbox(unittest.TestCase):
         # Throwaway XDG folders: an older implementation's scan route reads and writes Uptick's files there.
         xdg = {k: os.path.join(os.path.realpath(cls._tmp.name), d)
                for k, d in (("XDG_CACHE_HOME", "cache"), ("XDG_CONFIG_HOME", "config"))}
-        cls.proc = subprocess.Popen(COMMAND + ["inbox", "serve"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    env=dict(os.environ, SIGNOFF_INBOX_HOME=cls.home, **xdg))
-
-        def stop():
-            if cls.proc.poll() is None:
-                cls.proc.kill()
-            cls.proc.communicate()
-        cls.addClassCleanup(stop)
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                link = cls.link()
-                break
-            except OSError:
-                assert cls.proc.poll() is None and time.monotonic() < deadline, "the inbox did not start"
-                time.sleep(0.1)
-        found = LINK.search(link)
+        cls.proc, reply = serve_inbox(cls.addClassCleanup, cls.home, {"op": "open"}, **xdg)
+        found = LINK.search(reply["link"])
         cls.origin, cls.port = found.group(1), int(found.group(3))
         cls.host = "127.0.0.1:%d" % cls.port
 
     @classmethod
     def link(cls):
         """A fresh start link from the control socket, the only place one comes from."""
-        with socket.socket(socket.AF_UNIX) as s:
-            s.settimeout(10)
-            s.connect(os.path.join(cls.home, "inbox.sock"))
-            s.sendall(b'{"op": "open"}\n')
-            return json.loads(s.makefile("rb").readline())["link"]
+        return control(cls.home, {"op": "open"})["link"]
 
     def request(self, method, path, body=None, headers=None):
         run = Run.__new__(Run)  # only its plain HTTP: this process prints no link
@@ -1289,23 +1300,8 @@ class InboxPastAndParked(unittest.TestCase):
                  "rounds": ["round-01.json"], "mode": "waiter", "pid": os.getpid(), "started": "2026-01-01T00:00:00Z"}
         with open(os.path.join(cls.home, "runs", "fedcba9876543210.json"), "w", encoding="utf-8") as f:
             json.dump(entry, f)
-        cls.proc = subprocess.Popen(COMMAND + ["inbox", "serve"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    env=dict(os.environ, SIGNOFF_INBOX_HOME=cls.home))
-
-        def stop():
-            if cls.proc.poll() is None:
-                cls.proc.kill()
-            cls.proc.communicate()
-        cls.addClassCleanup(stop)
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                link = cls.link()
-                break
-            except OSError:
-                assert cls.proc.poll() is None and time.monotonic() < deadline, "the inbox did not start"
-                time.sleep(0.1)
-        found = LINK.search(link)
+        cls.proc, reply = serve_inbox(cls.addClassCleanup, cls.home, {"op": "open"})
+        found = LINK.search(reply["link"])
         cls.origin, cls.port = found.group(1), int(found.group(3))
         cls.host = "127.0.0.1:%d" % cls.port
 
@@ -1468,26 +1464,7 @@ class InboxPort(unittest.TestCase):
 
     def test_the_inbox_takes_signoff_port(self):
         port = free_port()
-        proc = self.serve(port)
-
-        def stop():
-            if proc.poll() is None:
-                proc.kill()
-            proc.communicate()
-        self.addCleanup(stop)
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                with socket.socket(socket.AF_UNIX) as s:
-                    s.settimeout(10)
-                    s.connect(os.path.join(self.home, "inbox.sock"))
-                    s.sendall(b'{"op": "open"}\n')
-                    link = json.loads(s.makefile("rb").readline())["link"]
-                break
-            except OSError:
-                self.assertTrue(proc.poll() is None and time.monotonic() < deadline, "the inbox did not start")
-                time.sleep(0.1)
-        found = LINK.search(link)
+        found = LINK.search(serve_inbox(self.addCleanup, self.home, {"op": "open"}, SIGNOFF_PORT=str(port))[1]["link"])
         self.assertEqual((found.group(2), int(found.group(3))), ("127.0.0.1", port))
         with open(os.path.join(self.home, "inbox.json"), encoding="utf-8") as f:
             self.assertEqual(json.load(f)["port"], port)
@@ -1580,23 +1557,8 @@ class InboxTodoPath(unittest.TestCase):
             pid = cls.ids[name] = hashlib.sha256(root.encode("utf-8")).hexdigest()[:16]
             with open(os.path.join(cls.home, "projects", pid + ".json"), "w", encoding="utf-8") as f:
                 json.dump({"schema": 1, "id": pid, "root": root, "name": name, "todo": key}, f)
-        cls.proc = subprocess.Popen(COMMAND + ["inbox", "serve"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    env=dict(os.environ, SIGNOFF_INBOX_HOME=cls.home))
-
-        def stop():
-            if cls.proc.poll() is None:
-                cls.proc.kill()
-            cls.proc.communicate()
-        cls.addClassCleanup(stop)
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                link = cls.link()
-                break
-            except OSError:
-                assert cls.proc.poll() is None and time.monotonic() < deadline, "the inbox did not start"
-                time.sleep(0.1)
-        found = LINK.search(link)
+        cls.proc, reply = serve_inbox(cls.addClassCleanup, cls.home, {"op": "open"})
+        found = LINK.search(reply["link"])
         cls.origin, cls.port = found.group(1), int(found.group(3))
         cls.host = "127.0.0.1:%d" % cls.port
 
@@ -1648,30 +1610,12 @@ class InboxOldOps(unittest.TestCase):
                  "rounds": ["round-01.json"], "mode": "waiter", "pid": os.getpid(), "started": "2026-01-01T00:00:00Z"}
         with open(os.path.join(cls.home, "runs", "fedcba9876543210.json"), "w", encoding="utf-8") as f:
             json.dump(entry, f)
-        cls.proc = subprocess.Popen(COMMAND + ["inbox", "serve"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    env=dict(os.environ, SIGNOFF_INBOX_HOME=cls.home))
-
-        def stop():
-            if cls.proc.poll() is None:
-                cls.proc.kill()
-            cls.proc.communicate()
-        cls.addClassCleanup(stop)
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                cls.ask({"op": "ping"})  # an unknown op: only an error back, so the socket answers
-                break
-            except OSError:
-                assert cls.proc.poll() is None and time.monotonic() < deadline, "the inbox did not start"
-                time.sleep(0.1)
+        # An unknown op: only an error back, so the socket answers.
+        cls.proc = serve_inbox(cls.addClassCleanup, cls.home, {"op": "ping"})[0]
 
     @classmethod
     def ask(cls, request):
-        with socket.socket(socket.AF_UNIX) as s:
-            s.settimeout(10)
-            s.connect(os.path.join(cls.home, "inbox.sock"))
-            s.sendall(json.dumps(request).encode("utf-8") + b"\n")
-            return json.loads(s.makefile("rb").readline())
+        return control(cls.home, request)
 
     def get(self, link):
         found = LINK.search(link)
@@ -1682,45 +1626,36 @@ class InboxOldOps(unittest.TestCase):
         conn.close()
         return resp
 
-    def test_offer_and_accept_are_unknown_and_write_nothing(self):
-        unknown = self.ask({"op": "ping"})
-        self.assertEqual(sorted(unknown), ["error"])
-        for request in ({"op": "offer"}, {"op": "accept", "offer": "0" * 32},
-                        {"op": "accept", "offer": "0" * 32, "choice": "one"}, {"op": "accept"}):
-            self.assertEqual(self.ask(request), unknown, request)
-        self.assertNotIn("http", unknown["error"])
-        self.assertFalse(os.path.exists(self.answers))
-        self.assertIsNone(self.proc.poll())
-
-    def test_app_target_and_app_open_are_unknown(self):
-        # A 0.4.0 panel's App press, then its app's start, with numbers that name the waiter's open item: the same
-        # numbers in an open land there, so an inbox that kept them would give the app that item's link.
+    def test_old_ops_are_unknown_and_write_nothing(self):
+        # A 0.3.0 or 0.4.0 app's offer and accept. A 0.4.0 panel's App press, then its app's start, with numbers
+        # that name the waiter's open item: the same numbers in an open land there, so an inbox that kept them would
+        # give the app that item's link. The op signoff elsewhere sent, naming the waiter's round and its item.
         number = self.ask({"op": "rows", "project": "f" * 16})["inbox"]
         target = {"run": 0, "round": 0, "item": 0, "inbox": number}
         resp = self.get(self.ask(dict(target, op="open"))["link"])
         self.assertRegex(resp.getheader("Location"), r"^/[A-Za-z0-9_-]+/run/0/#focus=0/")
         unknown = self.ask({"op": "ping"})
-        for request in (dict(target, op="app_target"), {"op": "app_open"}, {"op": "app_target"},
-                        {"op": "app_open", "offer": "f" * 32}):
-            self.assertEqual(self.ask(request), unknown, request)
-        for word in ("app_target", "app_open", "http", "127.0.0.1"):
-            self.assertNotIn(word, unknown["error"])
-        self.assertFalse(os.path.exists(self.answers))
-        self.assertIsNone(self.proc.poll())
-
-    def test_elsewhere_is_unknown_and_writes_nothing(self):
-        # The op signoff elsewhere sent, naming the waiter's round and its item.
+        self.assertEqual(sorted(unknown), ["error"])
         before = contents(Path(self.folder))
-        unknown = self.ask({"op": "ping"})
-        good = {"op": "elsewhere", "round": os.path.join(self.folder, "round-01.json"), "item": "layout",
+        mark = {"op": "elsewhere", "round": os.path.join(self.folder, "round-01.json"), "item": "layout",
                 "note": "settled in chat"}
-        for request in (good, {"op": "elsewhere"}, dict(good, note="x" * 600)):
-            self.assertEqual(self.ask(request), unknown, request)
-        for word in ("elsewhere", "note", "http", "127.0.0.1"):
-            self.assertNotIn(word, unknown["error"])
-        self.assertEqual(contents(Path(self.folder)), before)
-        self.assertFalse(os.path.exists(self.answers))
-        self.assertIsNone(self.proc.poll())
+        for label, words, requests in (
+                ("test_offer_and_accept_are_unknown_and_write_nothing", ("http",),
+                 [{"op": "offer"}, {"op": "accept", "offer": "0" * 32},
+                  {"op": "accept", "offer": "0" * 32, "choice": "one"}, {"op": "accept"}]),
+                ("test_app_target_and_app_open_are_unknown", ("app_target", "app_open", "http", "127.0.0.1"),
+                 [dict(target, op="app_target"), {"op": "app_open"}, {"op": "app_target"},
+                  {"op": "app_open", "offer": "f" * 32}]),
+                ("test_elsewhere_is_unknown_and_writes_nothing", ("elsewhere", "note", "http", "127.0.0.1"),
+                 [mark, {"op": "elsewhere"}, dict(mark, note="x" * 600)])):
+            with self.subTest(label):
+                for request in requests:
+                    self.assertEqual(self.ask(request), unknown, request)
+                for word in words:
+                    self.assertNotIn(word, unknown["error"])
+                self.assertEqual(contents(Path(self.folder)), before)
+                self.assertFalse(os.path.exists(self.answers))
+                self.assertIsNone(self.proc.poll())
 
     def test_a_plain_open_with_keys_it_does_not_know_gives_the_list(self):
         for extra in ({"offer": "f" * 32}, {"offer": 12}, {"offer": "f" * 32, "x": 1}):
@@ -1760,22 +1695,8 @@ class InboxRows(unittest.TestCase):
         with open(os.path.join(cls.home, "runs", "0123456789abcdef.json"), "w", encoding="utf-8") as f:
             json.dump(entry, f)
         cls.env = dict(os.environ, SIGNOFF_INBOX_HOME=cls.home)
-        cls.proc = subprocess.Popen(COMMAND + ["inbox", "serve"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    env=cls.env)
-
-        def stop():
-            if cls.proc.poll() is None:
-                cls.proc.kill()
-            cls.proc.communicate()
-        cls.addClassCleanup(stop)
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                cls.ask({"op": "open"})  # a start link nobody uses: a token that must not leak into the list
-                break
-            except OSError:
-                assert cls.proc.poll() is None and time.monotonic() < deadline, "the inbox did not start"
-                time.sleep(0.1)
+        # A start link nobody uses: a token that must not leak into the list.
+        cls.proc = serve_inbox(cls.addClassCleanup, cls.home, {"op": "open"})[0]
 
     ask = InboxOldOps.__dict__["ask"]  # the classmethod itself, so cls is this class and its home
 
@@ -2056,24 +1977,11 @@ class Plan(unittest.TestCase):
         return proc
 
     def ask(self, request):
-        with socket.socket(socket.AF_UNIX) as s:
-            s.settimeout(10)
-            s.connect(os.path.join(self.home, "inbox.sock"))
-            s.sendall(json.dumps(request).encode("utf-8") + b"\n")
-            return json.loads(s.makefile("rb").readline())
+        return control(self.home, request)
 
     def inbox(self):
-        proc = self.child("inbox", "serve")
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                link = self.ask({"op": "open"})["link"]
-                break
-            except OSError:
-                self.assertIsNone(proc.poll(), "the inbox did not start")
-                self.assertLess(time.monotonic(), deadline, "the inbox did not start")
-                time.sleep(0.1)
-        found = LINK.search(link)
+        proc, reply = serve_inbox(self.addCleanup, self.home, {"op": "open"})
+        found = LINK.search(reply["link"])
         self.web = Run.__new__(Run)  # only its plain HTTP
         self.web.host, self.web.port = "127.0.0.1:%s" % found.group(3), int(found.group(3))
         self.origin = found.group(1)
