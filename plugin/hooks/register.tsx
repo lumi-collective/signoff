@@ -1018,7 +1018,7 @@ type Target = { run: number; round: number; item: number; inbox: number }
 // that item, or the list when it is gone). Its stderr may hold that link (no browser opened), so the mod reads
 // neither stream: only the exit code.
 async function openInbox($: Engine, target?: Target): Promise<string> {
-  if (look.isWindows || (await $.env.get('OS')) === 'Windows_NT') return 'Signoff: the inbox does not run on Windows yet'
+  if (look.isWindows || (await $.env.get('OS')) === 'Windows_NT') return 'Signoff: this command does not work on Windows yet; ask the agent to open the inbox'
   const to = target ? ['--run', `${target.run}`, '--focus', `${target.round}/${target.item}`, '--inbox', `${target.inbox}`] : []
   try {
     const ran = await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'open', ...to], { timeoutMs: 30_000 })
@@ -1197,7 +1197,7 @@ async function arm($: Engine) {
   look.isArmed = true
   if (hint() !== 'status') $.ui.status(undefined) // a status line stays until replaced, also past a switch in /config
   look.isWindows = (await $.env.get('OS')) === 'Windows_NT'
-  if (look.isWindows) return // no inbox there yet: nothing to look at
+  if (look.isWindows) return // the mod has no Windows path yet: nothing to look at
   look.candidates = await candidates($)
   look.leftIds = (await read($, requestsA).catch(() => null))?.out ?? []
   $.clock.every(EVERY, () => void poll($)) // a reload drops it with the module

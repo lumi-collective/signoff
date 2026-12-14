@@ -4135,16 +4135,24 @@ class InboxCli(unittest.TestCase):
                 p.kill()
             p.communicate()
         # A detached inbox lets go of inbox.lock before it exits, still holding its log: Windows deletes no open
-        # file, so the folder goes once that process has ended.
+        # file, so the folder goes once that process has ended. The retry is rmtree on this test's own folder: on 3.9 a
+        # second TemporaryDirectory.cleanup() does nothing.
         deadline = time.monotonic() + 10
-        while True:
-            try:
-                self._tmp.cleanup()
-                break
-            except PermissionError:
-                if POSIX or time.monotonic() > deadline:
-                    raise
+        try:
+            self._tmp.cleanup()
+        except PermissionError:
+            if POSIX:
+                raise
+            while True:
                 time.sleep(0.2)
+                try:
+                    shutil.rmtree(self._tmp.name)
+                    break
+                except FileNotFoundError:
+                    break
+                except PermissionError:
+                    if time.monotonic() > deadline:
+                        raise
 
     def popen(self, *args):
         p = subprocess.Popen([sys.executable, "-I", "-B", SCRIPT] + list(args), stdout=subprocess.PIPE,

@@ -4961,7 +4961,11 @@ def run():
     began = time.monotonic()
     run_inbox(work)
     run_inbox_search(work)
-    run_live(work)
+    if WINDOWS:  # its idle session is this process with an `at` 15 min back, older than the process itself
+        print("SKIP: live sessions (a session of this process with an `at` from before it started reads as a reused "
+              "pid on Windows; test_inbox.py's InboxLive skips the same)", flush=True)
+    else:
+        run_live(work)
     run_hidden(work)
     run_parked(work)
     run_parked_typed(work)
@@ -5161,11 +5165,11 @@ def main():
              "j/k and Enter, Focus with f and Esc; at 390 px the sheet and the drawer, Esc and focus back; "
              "the round answered from the inbox wakes the waiting "
              "run, exit 0, then shows as sent in Answered, closed behind its count row (out of j, k and Focus), "
-             "opened by a click, a match inside or its project's filter, kept open by the page's own reload; "
-             "live sessions: two waiting ones counted, the background one's claude attach copied exactly, the "
-             "interactive one pointed to its terminal, an idle one dimmer in Idle and counted nowhere, a third "
-             "session of another project reloads the page by itself under its own project's heading, the groups "
-             "following the order; "
+             "opened by a click, a match inside or its project's filter, kept open by the page's own reload; " +
+             ("" if WINDOWS else "live sessions: two waiting ones counted, the background one's claude attach "
+              "copied exactly, the interactive one pointed to its terminal, an idle one dimmer in Idle and counted "
+              "nowhere, a third session of another project reloads the page by itself under its own project's "
+              "heading, the groups following the order; ") +
              "Park on a round's open row moves it to Parked under Answered, closed, the tab title and state.json "
              "down at once with no new bar, Agent waiting on a live run's round, Back returns it, Parked opens on a "
              "click, its project's filter and a search, out of Focus while closed, kept open by the page's own "

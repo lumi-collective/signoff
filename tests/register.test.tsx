@@ -1190,14 +1190,14 @@ test('a state.json that is not schema 1 with whole counts shows nothing', async 
   }
 })
 
-test('Windows: no inbox there, so nothing is read or run; /signoff:open says so', async ($, on) => {
+test('Windows: the mod has no path there yet, so nothing is read or run; /signoff:open says so', async ($, on) => {
   const { w, after } = world(on, { env: { USERPROFILE: 'C:\\Users\\test', OS: 'Windows_NT' } })
   await start($)
   await after(30_000)
   expect([w.ran, w.fsCalls]).toEqual([[], 0])
   await openCommand($)
   expect(w.ran).toEqual([])
-  expect(w.toasts).toEqual(['Signoff: the inbox does not run on Windows yet'])
+  expect(w.toasts).toEqual(['Signoff: this command does not work on Windows yet; ask the agent to open the inbox'])
 })
 
 test('a survey takes the band', async ($, on) => {

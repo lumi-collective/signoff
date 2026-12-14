@@ -1368,7 +1368,6 @@ class InboxPastAndParked(unittest.TestCase):
         except FileNotFoundError:
             return None
 
-    @unittest.skipIf(WINDOWS, "its last step swaps a picture for a link: " + LINKS)
     def test_the_history_route_is_read_only_and_keeps_todays_rules(self):
         start, page = self.open()
         hist = page + "history/%s/" % self.pid
@@ -1412,6 +1411,8 @@ class InboxPastAndParked(unittest.TestCase):
         # folder is not followed.
         for listed, name, data in ((hist + src[0], "mockups/a.png", png_bytes()), (board, "boards/b.html", BOARD)):
             self.assertEqual(self.request("GET", listed)[1], data, listed)
+            if WINDOWS:  # LINKS: the swap needs a link; every rule above still ran
+                continue
             secret = self.root.path / ("secret-" + os.path.basename(name))
             secret.write_bytes(data + b"SECRET")
             (self.topic / name).rename(self.root.path / ("moved-" + os.path.basename(name)))

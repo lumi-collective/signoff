@@ -139,6 +139,80 @@ class SocketPath(unittest.TestCase):
                     call(fits)
 
 
+class ConnectArms(unittest.TestCase):
+    """Each way oslayer.connect can end, with the Winsock calls and select stood in for, so the wait and its limit
+    run on every OS: Socket on Windows cannot choose which way a real connect takes."""
+
+    class Sock:
+        def __init__(self, so_error):
+            self.so_error, self.timeout, self.closed = so_error, None, False
+
+        def settimeout(self, t):
+            self.timeout = t
+
+        def fileno(self):
+            return 7
+
+        def getsockopt(self, level, name):
+            assert (level, name) == (socket.SOL_SOCKET, socket.SO_ERROR)
+            return self.so_error
+
+        def close(self):
+            self.closed = True
+
+    def connect(self, result, code=0, ready=True, so_error=0):
+        sock, selected = self.Sock(so_error), []
+        api = types.SimpleNamespace(connect=lambda *a: result, ctypes=types.SimpleNamespace(
+            get_last_error=lambda: code, create_string_buffer=lambda raw, n: raw))
+
+        def select(r, w, x, timeout):
+            selected.append(timeout)
+            return [], (w if ready else []), []
+        error = None
+        with mock.patch.object(oslayer, "_api", return_value=api), \
+                mock.patch.object(oslayer, "_new_socket", return_value=sock), \
+                mock.patch.object(oslayer.select, "select", select):
+            try:
+                got = oslayer.connect("C:\\home\\inbox.sock", 1.5)
+                self.assertIs(got, sock)
+            except OSError as e:
+                error = e
+        self.assertEqual(sock.timeout, 1.5)
+        self.assertEqual(sock.closed, error is not None)  # closed on every error, kept open on success
+        return error, selected
+
+    def test_an_immediate_connect_waits_on_nothing(self):
+        self.assertEqual(self.connect(0), (None, []))
+
+    def test_an_immediate_refusal_is_connection_refused(self):
+        error, selected = self.connect(-1, oslayer.WSAECONNREFUSED)
+        self.assertIsInstance(error, ConnectionRefusedError)
+        self.assertEqual((error.errno, selected), (10061, []))
+
+    def test_an_immediate_other_error_is_a_plain_oserror(self):
+        error, selected = self.connect(-1, 10013)
+        self.assertNotIsInstance(error, ConnectionRefusedError)
+        self.assertEqual((type(error), error.errno, selected), (OSError, 10013, []))
+
+    def test_would_block_then_ready_returns_the_socket(self):
+        self.assertEqual(self.connect(-1, oslayer.WSAEWOULDBLOCK), (None, [1.5]))
+
+    def test_would_block_then_nothing_is_a_timeout_within_the_limit(self):
+        error, selected = self.connect(-1, oslayer.WSAEWOULDBLOCK, ready=False)
+        self.assertIsInstance(error, socket.timeout)
+        self.assertEqual(selected, [1.5])
+
+    def test_would_block_then_a_refusal_in_so_error(self):
+        error, selected = self.connect(-1, oslayer.WSAEWOULDBLOCK, so_error=10061)
+        self.assertIsInstance(error, ConnectionRefusedError)
+        self.assertEqual((error.errno, selected), (10061, [1.5]))
+
+    def test_would_block_then_another_code_in_so_error(self):
+        error, selected = self.connect(-1, oslayer.WSAEWOULDBLOCK, so_error=10060)
+        self.assertNotIsInstance(error, ConnectionRefusedError)
+        self.assertEqual((type(error), error.errno, selected), (OSError, 10060, [1.5]))
+
+
 @unittest.skipUnless(CHANNEL, "the inbox needs its control socket")
 class Wiring(unittest.TestCase):
     """inbox.py with oslayer stood in for: a refusal stops InboxServer, inbox serve and inbox open before inbox.lock
@@ -472,8 +546,23 @@ class Socket(unittest.TestCase):
         # gets in, is refused or waits.
         path = os.path.join(self.tmp, "inbox.sock")
         self.closers.append(support.unix_listen(path))
+        api, arms = oslayer._api(), []
+        real_connect, real_select = api.connect, oslayer.select.select
+
+        def spy_connect(*args):  # which arm the real connect takes: ConnectArms covers each on every OS
+            result = real_connect(*args)
+            arms.append("connect %d, code %d" % (result, api.ctypes.get_last_error() if result else 0))
+            return result
+
+        def spy_select(*args):
+            ready = real_select(*args)
+            arms.append("select: %s" % ("ready" if ready[1] or ready[2] else "nothing in time"))
+            return ready
         for n in range(6):
-            sock, error, seconds = self.call("oslayer.connect %d" % n, lambda: oslayer.connect(path, 1.0), limit=10)
+            del arms[:]
+            with mock.patch.object(api, "connect", spy_connect), mock.patch.object(oslayer.select, "select", spy_select):
+                sock, error, seconds = self.call("oslayer.connect %d" % n, lambda: oslayer.connect(path, 1.0), limit=10)
+            self.log("connect %d took: %s" % (n, "; ".join(arms)))
             if sock is not None:
                 self.closers.append(sock.close)
             self.assertLess(seconds, 3)

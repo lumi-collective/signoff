@@ -52,7 +52,7 @@ Instructions for coding agents working on Signoff. The README says what it does 
   below it (`hooks.py` and `rounds.py` from `common.py`, `history.py` also from `rounds.py`, `inbox.py` also from
   `history.py`, `signoff.py` from `common.py` and `hooks.py`), so a hook loads only `common` and `hooks`. Every
   importable name is still `signoff.<name>`.
-  `oslayer.py` holds the Windows calls of the home check (its owner, walk and DACL), loads `ctypes` inside its
+  `oslayer.py` holds the Windows calls of the home check (its owner, walk and DACL) and the control socket, loads `ctypes` inside its
   functions, reads no JSON and imports none of the others; only `inbox.py` imports it, on Windows.
   Test: `test_modules.py::Modules`.
 - `plugin/signoff/page.html`: the page's template: its markup, the theme part, and a line `__PART:<name>__` for each
@@ -166,7 +166,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   command again). A Done within `DONE_GRACE` seconds of the first use ends the run only when that time is up. No cookies.
 - **The inbox hands out start links only on its control socket.** `inbox.sock` in the Signoff home: a Unix
   socket, 0600, in the 0700 home (on Windows an AF_UNIX socket made through `ctypes`, not inherited, its own DACL
-  read back after the bind: the user's, ACEs only for SY, BA, OW or the user, else the inbox stops); one JSON line in (`{"op": "open"}`, `{"op": "stop"}`,
+  read back after the bind: the user's, allow ACEs only for SY, BA, OW or the user, else the inbox stops); one JSON line in (`{"op": "open"}`, `{"op": "stop"}`,
   `{"op": "rows", "project": <id>}`,
   or `{"op": "open", "run": <n>, "round": <n>, "item": <n>, "inbox": <n>}`; at
   most 4 KiB), one out. Any other op gets the unknown-request reply, `{error}` with no link or token: so do

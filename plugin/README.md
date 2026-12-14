@@ -19,7 +19,7 @@ A round's page shows its own labels in English, or in Hungarian when the agent s
 | Mode | Use it when | How to turn it on | What changes |
 |---|---|---|---|
 | A round | An agent has a batch too big for Claude Code's own question prompt, or one with a picture. | Nothing. The skill tells the agent when to write one. | A page opens in your browser, and Signoff stops at Done. |
-| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. The inbox does not run on Windows yet. |
+| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. On Windows the inbox runs without that line, and shows the waiting rounds only, for now. |
 | Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in /config to inbox. The plugin starts the inbox when it does not run. | When Claude leaves plan mode, its plan waits in the inbox as a round. Plan review does not run on Windows yet. |
 
 ## Where it works
@@ -160,7 +160,8 @@ inbox, and reads what the panel needs when you open it (the rows). It writes not
 The Signoff inbox runs only when you start it: ask your agent to open the Signoff inbox (or use the optional macOS
 app, built from the repository and not part of the plugin), and until you stop it: one
 Python program in the background, serving one page on 127.0.0.1 with the open questions of every project and
-their todo items. It hands out its single-use start links only on a socket file readable by you alone. It never runs a command from a todo file; it only offers it to copy. On an open todo item
+their todo items. It hands out its single-use start links only on a socket file readable by you alone. On Windows, where the hooks do not run yet, it
+shows the waiting runs' rounds only. It never runs a command from a todo file; it only offers it to copy. On an open todo item
 you can type a message to the project's agent; the agent gets it as your words. On one waiting on you, Later asks
 the agent, in a fixed line the inbox writes, to take its waiting mark off and keep it open. An item and the items
 indented under it show as one row with its steps counted, and an item that names a decisions round open in the
