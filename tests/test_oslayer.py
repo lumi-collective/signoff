@@ -143,6 +143,26 @@ class PythonKey(unittest.TestCase):
             self.assertIsNone(oslayer.gives(acl(ace(0, 0, EVERYONE, mask=right)), self.TRUSTED, oslayer.FAR),
                               hex(right))
 
+    def test_the_folder_above_its_own_also_refuses_adding_a_file(self):
+        # Python reads pyvenv.cfg from there at every start, -I or not: a file someone else adds there would set
+        # where its standard library comes from. Adding a folder stays allowed (C:\'s Authenticated Users have it).
+        for right in (WD, GW, 0x120116, DE, DC, WDAC, WO, GA):
+            self.assertIn(EVERYONE, oslayer.gives(acl(ace(0, 0, EVERYONE, mask=right)), self.TRUSTED, oslayer.MID),
+                          hex(right))
+        for right in (AD, 0x1200A9):
+            self.assertIsNone(oslayer.gives(acl(ace(0, 0, EVERYONE, mask=right)), self.TRUSTED, oslayer.MID),
+                              hex(right))
+
+    def test_a_pyvenv_cfg_beside_it_or_one_folder_up_is_a_no(self):
+        exe = "C:\\Program Files\\Python313\\python.exe"
+        for folder in ("C:\\Program Files\\Python313", "C:\\Program Files"):
+            cfg = folder + "\\pyvenv.cfg"
+            with mock.patch.object(oslayer.os.path, "lexists", side_effect=lambda p, cfg=cfg: p == cfg):
+                got, seen = self.walk(exe)
+            self.assertEqual((got, seen), ("%s holds a pyvenv.cfg" % folder, []))
+        with mock.patch.object(oslayer.os.path, "lexists", side_effect=lambda p: p == "C:\\pyvenv.cfg"):
+            self.assertIsNone(self.walk(exe)[0])  # two folders up is not read
+
     def test_the_trusted_four_the_owner_rights_inherit_only_and_deny_aces_pass(self):
         for sid in self.TRUSTED:
             self.assertIsNone(oslayer.gives(acl(ace(0, OICI, sid)), self.TRUSTED, oslayer.NEAR), sid)
@@ -174,9 +194,9 @@ class PythonKey(unittest.TestCase):
 
     def test_the_walk_goes_from_the_exe_to_the_drive_root(self):
         exe = "C:\\Program Files\\Python313\\python.exe"
-        near, far = oslayer.NEAR, oslayer.FAR
+        near, mid, far = oslayer.NEAR, oslayer.MID, oslayer.FAR
         self.assertEqual(self.walk(exe), (None, [(exe, near), ("C:\\Program Files\\Python313", near),
-                                                 ("C:\\Program Files", far), ("C:\\", far)]))
+                                                 ("C:\\Program Files", mid), ("C:\\", far)]))
         self.assertEqual(self.walk(exe, top="C:\\Program Files\\Python313"),
                          (None, [(exe, near), ("C:\\Program Files\\Python313", near)]))
         got, seen = self.walk(exe, problems={"C:\\Program Files": "gives access to %s" % EVERYONE})
@@ -224,8 +244,10 @@ class PythonKeyOnNtfs(unittest.TestCase):
     def test_each_right_at_its_level(self):
         near = ("(WD)", "(AD)", "(DE)", "(WDAC)", "(WO)")
         cases = [(level, how, True) for level in ("exe", "folder") for how in near]
-        cases += [("top", how, True) for how in ("(DE)", "(DC)", "(WDAC)", "(WO)")]
-        cases += [("top", how, False) for how in ("(WD)", "(AD)", "(RX)")] + [("exe", "(RX)", False)]
+        # top is the folder above the .exe's own: adding a file there (WD) is refused, as Python reads pyvenv.cfg
+        # from it at every start; adding a folder (AD) is not.
+        cases += [("top", how, True) for how in ("(DE)", "(DC)", "(WDAC)", "(WO)", "(WD)")]
+        cases += [("top", how, False) for how in ("(AD)", "(RX)")] + [("exe", "(RX)", False)]
         results = []
         for n, (level, how, refused) in enumerate(cases):
             top, folder, exe = self.tree("t%d" % n)
@@ -243,6 +265,18 @@ class PythonKeyOnNtfs(unittest.TestCase):
         top, _, exe = self.tree("io-twin")
         self.grant(top, "(OI)(CI)(F)")
         self.assertIn(EVERYONE, self.problem(exe, top))
+
+    def test_a_pyvenv_cfg_in_its_folder_or_the_one_above_is_refused(self):
+        results = []
+        for name, where in (("venv-folder", "folder"), ("venv-top", "top")):
+            top, folder, exe = self.tree(name)
+            ({"folder": folder, "top": top}[where] / "pyvenv.cfg").write_bytes(b"home = C:\\x\r\n")
+            results.append((where, self.problem(exe, top)))
+        top, _, exe = self.tree("venv-none")  # the twin: the same tree with no pyvenv.cfg passes
+        results.append(("none", self.problem(exe, top)))
+        self.assertIn("pyvenv.cfg", results[0][1] or "")
+        self.assertIn("pyvenv.cfg", results[1][1] or "")
+        self.assertIsNone(results[2][1])
 
     def test_an_owner_outside_the_four_is_refused(self):
         top, _, exe = self.tree("owner")

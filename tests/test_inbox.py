@@ -2486,7 +2486,7 @@ class PythonKey(unittest.TestCase):
     GOOD = "C:\\Users\\test\\AppData\\Local\\Programs\\Python\\Python313\\python.exe"
 
     def key(self, exe, roots=(), problem=None, venv=False):
-        """(python_key's answer, the paths the check was asked about)."""
+        """(python_key's answer, the paths the check was asked about); its stderr in self.said."""
         asked = []
 
         def python_problem(path):
@@ -2495,8 +2495,27 @@ class PythonKey(unittest.TestCase):
 
         import inbox
         with patch_all("oslayer", mock.Mock(python_problem=python_problem)), \
-                mock.patch.object(sys, "base_prefix", sys.prefix + ("-base" if venv else "")):
-            return inbox.python_key(exe, list(roots)), asked
+                mock.patch.object(sys, "base_prefix", sys.prefix + ("-base" if venv else "")), \
+                mock.patch.object(sys, "stderr", io.StringIO()) as err:
+            got = inbox.python_key(exe, list(roots)), asked
+        self.said = err.getvalue()
+        return got
+
+    def test_each_reason_for_leaving_it_out_is_one_fixed_line(self):
+        reasons = {
+            "form": self.key("C:\\py\\python.cmd") and self.said,
+            "venv": self.key(self.GOOD, venv=True) and self.said,
+            "project": self.key("C:\\Work\\Proj\\python.exe", ["C:\\Work\\Proj"]) and self.said,
+            "check": self.key(self.GOOD, problem="C:\\Secret gives access to S-1-1-0") and self.said,
+        }
+        for word, (name, said) in zip(("not a plain drive path", "virtual environment", "inside a project",
+                                       "another user"), reasons.items()):
+            self.assertEqual(said.count("\n"), 1, name)
+            self.assertTrue(said.startswith("signoff inbox: python left out of inbox.json"), name)
+            self.assertIn(word, said, name)
+            self.assertNotRegex(said, r"[A-Za-z]:\\|Secret|S-1-", name)  # fixed words: no path, no SID
+        self.key(self.GOOD)
+        self.assertEqual(self.said, "")  # a key that passes says nothing
 
     def test_a_checked_exe_is_the_key(self):
         self.assertEqual(self.key(self.GOOD), (self.GOOD, [self.GOOD]))
@@ -2505,8 +2524,13 @@ class PythonKey(unittest.TestCase):
     def test_another_form_is_left_out_before_the_check(self):
         for exe in ("python.exe", "py\\python.exe", "\\\\host\\share\\python.exe", "\\\\?\\C:\\py\\python.exe",
                     "C:/py/python.exe", "C:\\py/python.exe", "C:\\py\\x:y\\python.exe", "C:\\py\\python.exe:alt",
-                    "C:\\py\\python", "C:\\py\\python.cmd", "C:python.exe", ""):
+                    "C:\\py\\python", "C:\\py\\python.cmd", "C:python.exe", "",
+                    "C:\\Users\\t\\AppData\\Local\\..\\..\\..\\Python39\\python.exe", "C:\\py\\.\\python.exe",
+                    "C:\\py\\..\\python.exe"):
             self.assertEqual(self.key(exe), (None, []), exe)
+        # Twins: a dot inside a name is no segment.
+        for exe in ("C:\\py.3\\python.exe", "C:\\..py\\python.exe", "C:\\py..\\python.exe"):
+            self.assertEqual(self.key(exe)[0], exe)
 
     def test_a_venv_is_left_out(self):
         self.assertEqual(self.key(self.GOOD, venv=True), (None, []))
@@ -4160,6 +4184,9 @@ class InboxStopping(InboxTest):
         self.assertLess(time.monotonic() - began, 2)
         self.assertEqual((code, out.getvalue(), len(started)), (1, "", 1), err.getvalue())
         self.assertIn("did not start", err.getvalue())
+        # On Windows also -S: no site-packages, so no .pth file runs at the inbox's start (signoff needs none).
+        flags = ["-I", "-S", "-B"] if sys.platform == "win32" else ["-I", "-B"]
+        self.assertEqual(started[0][0][:3] + started[0][0][-2:], [sys.executable] + flags + ["inbox", "serve"])
 
     def test_open_that_meets_a_stopping_inbox_waits_and_starts_a_new_one(self):
         # A connection the old inbox took before its stop gets the stopping reply: no OSError, yet no link either.

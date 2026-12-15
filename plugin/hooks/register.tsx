@@ -118,6 +118,7 @@ const look = {
   // What the read said lives only in $.state (oldA), which a reload keeps.
   own: undefined as number[] | null | undefined,
   inboxKey: null as string | null,
+  keyStamp: null as string | null, // Windows: inbox.json's stamp when its python key was last refused
   shownOld: false,
   // The requests: their own flag, so a submit the engine holds does not hold up the count.
   isDelivering: false,
@@ -164,7 +165,8 @@ const line = (n: number) => `Signoff: ${n} waiting`
 function winPath(path: unknown): string | undefined {
   if (typeof path !== 'string') return undefined
   const p = path.replace(/\//g, '\\')
-  return /^[A-Za-z]:\\/.test(p) && !p.slice(2).includes(':') ? p.replace(/\\+$/, '').toLowerCase() : undefined
+  // A . or .. segment could step out of the folder it reads as under.
+  return /^[A-Za-z]:\\/.test(p) && !p.slice(2).includes(':') && !/\\\.\.?(\\|$)/.test(p) ? p.replace(/\\+$/, '').toLowerCase() : undefined
 }
 const holds = (a: string, b: string, sep: string) => b === a || b.startsWith(a + sep)
 
@@ -197,11 +199,12 @@ type Key = { exe: string; home: string; script: string }
 type Start = { argv: string[]; cwd?: string }
 
 // Every process this mod starts gets its argv and cwd here. macOS and Linux: the plugin's launcher, as ever. Windows:
-// inbox.json's python with -I -B and the plugin's signoff.py, in the home: never a bare name, a .cmd or a shell.
+// inbox.json's python with -I -S -B and the plugin's signoff.py, in the home: never a bare name, a .cmd or a shell.
 // undefined on Windows without a key.
 function launch($: Engine, args: string[], key: Key | undefined, cwd?: string): Start | undefined {
   if (!look.isWindows) return { argv: [`${$.plugin.root}/bin/signoff`, ...args], ...(cwd !== undefined && { cwd }) }
-  return key && { argv: [key.exe, '-I', '-B', key.script, ...args], cwd: key.home }
+  // -S: no site-packages, so no .pth file runs at a start; signoff.py needs the standard library only.
+  return key && { argv: [key.exe, '-I', '-S', '-B', key.script, ...args], cwd: key.home }
 }
 
 // A run's argv and cwd, or the toast that says why nothing starts. On Windows the key is checked at every start.
@@ -248,6 +251,8 @@ async function findHome($: Engine, signal?: AbortSignal): Promise<string | undef
     let isRun = false
     for (const dir of look.candidates) if (await $.fs.exists(`${dir}/inbox.lock`)) isRun = true
     if (!isRun) return undefined
+    // Windows: a key refused for this inbox.json is not checked again at each look, only once that file changes.
+    if (look.keyStamp !== null && (await stampOf($, look.candidates[0])) === look.keyStamp) return undefined
     look.homeAsked ??= askHome($, signal) // one Python start per load of this module, again only after an interrupt
   }
   return look.homeAsked // a plan review's call during that run waits for it
@@ -255,9 +260,11 @@ async function findHome($: Engine, signal?: AbortSignal): Promise<string | undef
 
 async function askHome($: Engine, signal?: AbortSignal): Promise<string | undefined> {
   try {
+    const stamp = look.isWindows ? await stampOf($, look.candidates[0]) : null // before the check reads the file
     const start = await command($, ['inbox', 'home'])
+    look.keyStamp = typeof start === 'string' ? stamp : null
     if (typeof start === 'string') {
-      look.homeAsked = undefined // no process ran: the next look checks the key again
+      look.homeAsked = undefined // no process ran: asked again once inbox.json changes
       return undefined
     }
     const { argv, ...at } = start
@@ -387,9 +394,14 @@ async function isOlder($: Engine, home: string): Promise<boolean> {
 }
 
 // At each live look: inbox.json is read again only when its time or size changed. isOld goes to $.state on a change.
-async function lookVersion($: Engine, home: string | undefined) {
+// inbox.json's time and size, '' for none.
+async function stampOf($: Engine, home: string | undefined): Promise<string> {
   const stat = home ? await $.fs.stat(`${home}/inbox.json`).catch(() => undefined) : undefined
-  const key = home && stat?.kind === 'file' ? `${stat.mtimeMs}:${stat.size}` : ''
+  return home && stat?.kind === 'file' ? `${stat.mtimeMs}:${stat.size}` : ''
+}
+
+async function lookVersion($: Engine, home: string | undefined) {
+  const key = await stampOf($, home)
   if (key === look.inboxKey) return
   look.inboxKey = key
   const old = !!home && key !== '' && (await isOlder($, home))

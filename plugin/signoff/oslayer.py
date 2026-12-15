@@ -22,9 +22,11 @@ TRUSTED_INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478
 INHERIT_ONLY = 0x08  # INHERIT_ONLY_ACE
 GENERIC_ALL, GENERIC_WRITE = 0x10000000, 0x40000000
 # The python key's rights (AD-44). On the .exe and its folder: write data or add a file, append or add a folder,
-# delete a child, delete, WRITE_DAC, WRITE_OWNER. Above them only what renames a folder or takes it over.
+# delete a child, delete, WRITE_DAC, WRITE_OWNER. Above them what renames a folder or takes it over, and on the
+# folder above its own (MID) also adding a file: Python reads pyvenv.cfg there at every start, -I or not.
 NEAR = 0x2 | 0x4 | 0x40 | 0x10000 | 0x40000 | 0x80000 | GENERIC_ALL | GENERIC_WRITE
 FAR = 0x40 | 0x10000 | 0x40000 | 0x80000 | GENERIC_ALL
+MID = FAR | 0x2 | GENERIC_WRITE
 ALLOW = (0, 5, 9, 11)  # ACCESS_ALLOWED, its object, callback and callback object kinds
 DENY = (1, 6, 10, 12)  # the same for deny: they only take rights away
 TODO = "restore the home's permissions or move the home away (nothing in it was removed)"
@@ -344,17 +346,21 @@ def _level(api, path, trusted, rights):
 
 
 def python_problem(path, top=None):
-    """None when inbox.json may name the interpreter at path (AD-44), else what fails: the .exe and every folder above
-    it, up to top (a test's own folder) or the drive root, owned by the user, SYSTEM, Administrators or
-    TrustedInstaller, with no right for anyone else that could change what runs. On the .exe and its own folder that
-    is any write or create (a new DLL there loads too); above it only the rights that rename or take a folder over.
-    Fails closed: any error is a no."""
+    """None when inbox.json may name the interpreter at path (AD-44), else what fails. No pyvenv.cfg in the .exe's
+    folder or the one above (Python would read its home from it). The .exe and every folder above it, up to top (a
+    test's own folder) or the drive root, owned by the user, SYSTEM, Administrators or TrustedInstaller, and no one
+    else holding: on the .exe and its own folder any write or create (a new DLL there loads too); on the folder above
+    also adding a file (a pyvenv.cfg); higher up the rights that rename or take a folder over. What lies below the
+    .exe's folder (Lib, site-packages) is not walked. Fails closed: any error is a no."""
     try:
+        for folder in (ntpath.dirname(path), ntpath.dirname(ntpath.dirname(path))):
+            if os.path.lexists(ntpath.join(folder, "pyvenv.cfg")):
+                return "%s holds a pyvenv.cfg" % folder
         api = _api()
         trusted = tuple(_token(api)) + (SYSTEM, ADMINS, TRUSTED_INSTALLER, OWNER_RIGHTS)
         level, depth = path, 0
         while True:
-            problem = _level(api, level, trusted, NEAR if depth < 2 else FAR)
+            problem = _level(api, level, trusted, NEAR if depth < 2 else MID if depth == 2 else FAR)
             if problem:
                 return "%s %s" % (level, problem)
             up = ntpath.dirname(level)

@@ -447,17 +447,25 @@ def python_key(exe, roots):
     """inbox.json's python on Windows (AD-44): exe, the inbox's own interpreter, when the mod may start it in every
     session; else None, and the key is left out. A drive-absolute .exe with no ':' past its drive (no stream), not a
     venv's (its .pth files would run), under no project root, and passing oslayer's ACL check last, as it is the
-    slow one."""
-    if not (re.match(r"[A-Za-z]:\\", exe) and "/" not in exe and ":" not in exe[2:] and exe.lower().endswith(".exe")):
-        return None
+    slow one. A key left out says why on stderr (the inbox's log), in fixed words: the mod then asks the user to run
+    `signoff inbox open`, which would not help."""
+    def left_out(why):
+        print("signoff inbox: python left out of inbox.json, so sessions start nothing on Windows: " + why,
+              file=sys.stderr, flush=True)
+
+    if not (re.match(r"[A-Za-z]:\\", exe) and "/" not in exe and ":" not in exe[2:] and exe.lower().endswith(".exe")
+            and not re.search(r"\\\.\.?(\\|$)", exe)):  # a . or .. segment could step out of a checked folder
+        return left_out("its path is not a plain drive path to an .exe")
     if sys.prefix != sys.base_prefix:
-        return None
+        return left_out("it runs in a virtual environment; start the inbox with a Python installed outside one")
     key = exe.lower()
     for root in roots:
         root = root.replace("/", "\\").rstrip("\\").lower()
         if key.startswith(root + "\\"):
-            return None
-    return exe if oslayer.python_problem(exe) is None else None
+            return left_out("it lies inside a project; start the inbox with a Python installed outside projects")
+    if oslayer.python_problem(exe) is not None:
+        return left_out("its file or a folder above it can be changed by another user, or holds a pyvenv.cfg")
+    return exe
 
 
 def _connect(path, timeout):
@@ -1460,8 +1468,10 @@ def _inbox_open(no_open, target=None):
             # child gets no console and a process group of its own, and no job breakaway (AD-40, W5).
             detach = ({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
                       if sys.platform == "win32" else {"start_new_session": True})
+            # -S on Windows: no site-packages, so no .pth file runs at its start (the mod starts it the same way).
+            flags = ["-I", "-S", "-B"] if sys.platform == "win32" else ["-I", "-B"]
             with os.fdopen(fd, "ab") as out:
-                return subprocess.Popen([sys.executable, "-I", "-B", str(Path(__file__).resolve().with_name("signoff.py")), "inbox", "serve"],
+                return subprocess.Popen([sys.executable] + flags + [str(Path(__file__).resolve().with_name("signoff.py")), "inbox", "serve"],
                                         stdin=subprocess.DEVNULL, stdout=out, stderr=out, close_fds=True, **detach)
         except OSError as e:
             print("signoff: cannot start the inbox (%s)" % e, file=sys.stderr)

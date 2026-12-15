@@ -1897,7 +1897,7 @@ class HooksFile(unittest.TestCase):
         launcher = re.search(r"^function launch\(.*?^}\n", mod, re.M | re.S).group(0)
         self.assertEqual(mod.count("bin/signoff"), 1)
         self.assertIn("bin/signoff", launcher)
-        self.assertIn("[key.exe, '-I', '-B', key.script, ...args]", launcher)
+        self.assertIn("[key.exe, '-I', '-S', '-B', key.script, ...args]", launcher)
         runs = re.findall(r"\$\.process\.run\(([^,]*),", mod)
         spawns = re.findall(r"\$\.process\.spawn\(([^)]*)\)", mod)
         self.assertEqual((len(runs), set(runs)), (6, {"argv"}))

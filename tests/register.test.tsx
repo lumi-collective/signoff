@@ -302,8 +302,9 @@ function world(
     w.ran.push([...e.argv])
     const at = (e as { init?: { cwd?: string } }).init?.cwd
     w.cwds.push(at === undefined ? undefined : drive({ path: at }).path)
-    // The command's words as after bin/signoff: on Windows they follow `<python> -I -B <signoff.py>`.
-    const argv = e.argv[1] === '-I' ? [e.argv[3] ?? '', ...e.argv.slice(4)] : [...e.argv]
+    // The command's words as after bin/signoff: on Windows they follow `<python> -I -S -B <signoff.py>`.
+    const script = e.argv.findIndex(a => a.endsWith('signoff.py'))
+    const argv = e.argv[1] === '-I' ? e.argv.slice(script) : [...e.argv]
     w.order.push(`run:${argv[2]}`)
     const aborted = { deny: 'process.run: aborted' }
     const held = (gate: Promise<void> | undefined) =>
@@ -1221,7 +1222,8 @@ const WIN_ENV = { OS: 'Windows_NT', LOCALAPPDATA: LOCAL, USERPROFILE: 'C:\\Users
 const NO_KEY = 'Signoff: run signoff inbox open once in a terminal'
 const NOT_RUNNING = 'Signoff: the inbox is not running; start it with signoff inbox open in a terminal'
 const OLDER = 'Signoff: the inbox is older than this plugin; stop it with signoff inbox stop, then run signoff inbox open in a terminal'
-const winArgv = (python: string, ...args: string[]) => [python, '-I', '-B', `${WIN_PLUGIN}\\signoff\\signoff.py`, ...args]
+// -S: no site-packages and no .pth file runs at a start (signoff.py needs the standard library only).
+const winArgv = (python: string, ...args: string[]) => [python, '-I', '-S', '-B', `${WIN_PLUGIN}\\signoff\\signoff.py`, ...args]
 type WinWorld = { python?: string | null; env?: Record<string, string>; home?: string; root?: string; cwd?: string; lock?: boolean; pluginAt?: string | null; isFile?: boolean; links?: Record<string, string> }
 /** python: inbox.json's key (null: none); isFile: whether that path is a regular file. */
 function winWorld(on: On, { python = PY, env = WIN_ENV, home = WIN_HOME, root = WIN_ROOT, cwd = `${root}\\src`, lock = true, pluginAt = WIN_PLUGIN, isFile = true, links = {} }: WinWorld = {}) {
@@ -1270,7 +1272,10 @@ const KEY_CASES: KeyCase[] = [
   { name: 'a format character', toast: NO_KEY, world: { python: `${LOCAL}\\Py\u202e\\python.exe` } },
   { name: 'over 4096 characters', toast: NO_KEY, world: { python: `${LOCAL}\\${'a'.repeat(4096)}\\python.exe` } },
   { name: 'not an .exe', toast: NO_KEY, world: { python: `${LOCAL}\\Py\\python.cmd` } },
-  { name: 'under the session root', toast: NO_KEY, world: { root: 'C:\\Users\\test\\proj', python: 'C:\\Users\\test\\proj\\src\\.venv\\Scripts\\python.exe' } },
+  // The noted project is elsewhere: only the session's own root holds this key (a folder the hooks have not noted).
+  { name: 'under the session root', toast: NO_KEY, world: { cwd: 'C:\\Users\\test\\proj', python: 'C:\\Users\\test\\proj\\.venv\\Scripts\\python.exe' } },
+  { name: 'a .. segment (it would read as under %LOCALAPPDATA%)', toast: NO_KEY, world: { python: `${LOCAL}\\..\\..\\..\\..\\Python39\\python.exe` } },
+  { name: 'a . segment', toast: NO_KEY, world: { python: `${LOCAL}\\.\\Programs\\python.exe` } },
   { name: 'under a noted project root', toast: NO_KEY, world: { python: `${LOCAL}\\work\\.venv\\Scripts\\python.exe` },
     before: w => void (w.files[`${WIN_HOME}/projects/${OTHER}.json`] = { text: JSON.stringify({ schema: 1, id: OTHER, root: `${LOCAL}\\Work\\`, name: 'w' }), mtimeMs: NOW }) },
   { name: 'not there (a removed Python)', toast: NO_KEY, world: { isFile: false } },
@@ -1300,6 +1305,22 @@ for (const c of KEY_CASES) {
     expect(w.toasts.join('\n')).not.toMatch(/[A-Za-z]:\\|python/) // fixed text: no path
   })
 }
+
+test('Windows: a refused key is checked again only when inbox.json changes, not at every look', async ($, on) => {
+  const { w, after } = winWorld(on, { isFile: false }) // the key's .exe is not there: refused after the listing
+  w.state([{ id: ID, waiting: 2 }])
+  await start($, { cwd: WIN_CWD })
+  await after(60_000) // a dozen looks
+  const checks = () => w.reads.filter(p => p === `${WIN_HOME}/inbox.json`).length
+  const listings = () => w.looked.filter(p => p === `list:${WIN_HOME}/projects`).length
+  const exeLooks = () => w.looked.filter(p => p === PY).length
+  expect([w.ran, checks(), listings(), exeLooks()]).toEqual([[], 1, 1, 1])
+  w.files[PY] = { text: '', mtimeMs: NOW }
+  serving(w, { version: '0.6.2', python: PY }, WIN_HOME) // an inbox restarted: inbox.json changes
+  await after(5000)
+  expect(w.ran).toEqual([winArgv(PY, 'inbox', 'home')])
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+})
 
 test('Windows: a python outside the three folders starts while the inbox lives, with no Restart row for an older inbox', async ($, on) => {
   const own = 'C:\\Python313\\python.exe'
