@@ -26,8 +26,11 @@ port as it does a run's (see [Over SSH or in a devcontainer](running.md#over-ssh
 use, or a bad value, stops `serve` with exit 1. On Windows the inbox's socket file is an AF_UNIX socket too; `open` starts it
 detached from the console, so it outlives the session. On Windows the hooks run in Git Bash (without it, in
 PowerShell, which does the same checks but has not run under a real Claude Code yet; see [Limits](limits.md)), so the inbox knows the projects and sessions there: todo items, messages,
-Park, past decisions, live sessions and the hand-over at a session's start work. The mod does not run there yet: no
-band, no panel, no `/signoff:open`, and a message reaches a session only when it starts.
+Park, past decisions, live sessions and the hand-over at a session's start work. The mod runs there too (the band,
+the panel, `/signoff:open` and messages), so far only in a simulated Claude Code. It starts no launcher there: on
+Windows the inbox adds `python` to `inbox.json`, its own interpreter's full path, when that `.exe` sits outside a
+virtual environment and any project and no other user can change it or its folders, and the mod runs that with the
+plugin's `signoff.py`. So run `signoff inbox open` once in a terminal before the band shows.
 
 **Waiting on you** lists, oldest first by default, the open rounds of every run waiting in the background, and the todo
 items an agent marked as waiting on you, under one heading per project; the line under the header says how many wait

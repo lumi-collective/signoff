@@ -19,7 +19,7 @@ A round's page shows its own labels in English, or in Hungarian when the agent s
 | Mode | Use it when | How to turn it on | What changes |
 |---|---|---|---|
 | A round | An agent has a batch too big for Claude Code's own question prompt, or one with a picture. | Nothing. The skill tells the agent when to write one. | A page opens in your browser, and Signoff stops at Done. |
-| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. On Windows that line does not show yet; the rest works there with Git Bash, or without it in PowerShell, which has not run under a real Claude Code yet. |
+| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. On Windows that line has run only in a simulated Claude Code so far; the rest works there with Git Bash, or without it in PowerShell, which has not run under a real Claude Code yet. |
 | Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in /config to inbox. The plugin starts the inbox when it does not run. | When Claude leaves plan mode, its plan waits in the inbox as a round. Plan review does not run on Windows yet. |
 
 ## Where it works
@@ -77,7 +77,7 @@ PowerShell; you can ignore it). One
 exception: when a session starts and no other session of that project is open, the hook hands the new session what is not handled yet, from the last 14 days, the newest ten at most. That means the messages you sent the project from the inbox, and the inbox's notes on rounds you finished after their run had ended.
 
 The plugin also has a mod, where Claude Code runs plugin mods. It is code that runs inside Claude Code in
-interactive sessions, not on Windows. Every five seconds it checks whether the inbox's lock file is there, and
+interactive sessions, on Windows too. Every five seconds it checks whether the inbox's lock file is there, and
 starts no process for that. Once the inbox has run, the mod runs the signoff command once each time Claude Code
 loads it (again only when an interrupt killed it), to learn the inbox's folder. From then on it reads three small
 files there through Claude Code: the lock file's time (the inbox touches it every two seconds while it runs), the
@@ -85,6 +85,11 @@ project notes the hooks keep, and the
 inbox's count of what waits on you. That count covers open rounds, waiting todo items, and the project's sessions
 waiting on a permission or an answer, this one included. The mod also checks whether the inbox is older than the
 plugin. For that it reads the inbox's inbox.json when that file changed, and the plugin's own plugin.json once a load.
+On Windows it runs no launcher: each time, it runs the Python that the inbox wrote into inbox.json, with the
+plugin's signoff.py, and only after it checks that Python again: a full path to an .exe in your local app data,
+your user folder or Program Files, not inside a project. A Python elsewhere it runs only while the inbox runs.
+Without one it runs nothing and says to run signoff inbox open once in a terminal. This has run only in a
+simulated Claude Code so far.
 
 While the inbox runs and something waits on you in the session's project, a line above the prompt says how many,
 with Open and Hide (hidden until the number changes). A notice comes once a session when the number rises from
@@ -162,7 +167,7 @@ The Signoff inbox runs only when you start it: ask your agent to open the Signof
 app, built from the repository and not part of the plugin), and until you stop it: one
 Python program in the background, serving one page on 127.0.0.1 with the open questions of every project and
 their todo items. It hands out its single-use start links only on a socket file readable by you alone. On Windows the line above the prompt and its
-panel do not show yet; the rest works with Git Bash, or without it in PowerShell, which does the same checks but
+panel have run only in a simulated Claude Code so far; the rest works with Git Bash, or without it in PowerShell, which does the same checks but
 has not run under a real Claude Code yet. It never runs a command from a todo file; it only offers it to copy. On an open todo item
 you can type a message to the project's agent; the agent gets it as your words. On one waiting on you, Later asks
 the agent, in a fixed line the inbox writes, to take its waiting mark off and keep it open. An item and the items

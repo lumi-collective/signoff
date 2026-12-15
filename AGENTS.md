@@ -54,7 +54,7 @@ Instructions for coding agents working on Signoff. The README says what it does 
   below it (`hooks.py` and `rounds.py` from `common.py`, `history.py` also from `rounds.py`, `inbox.py` also from
   `history.py`, `signoff.py` from `common.py` and `hooks.py`), so a hook loads only `common` and `hooks`. Every
   importable name is still `signoff.<name>`.
-  `oslayer.py` holds the Windows calls of the home check (its owner, walk and DACL) and the control socket, loads `ctypes` inside its
+  `oslayer.py` holds the Windows calls of the home check (its owner, walk and DACL), the `python` key's check and the control socket, loads `ctypes` inside its
   functions, reads no JSON and imports none of the others; only `inbox.py` imports it, on Windows.
   Test: `test_modules.py::Modules`.
 - `plugin/signoff/page.html`: the page's template: its markup, the theme part, and a line `__PART:<name>__` for each
@@ -292,6 +292,21 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   `register.test.tsx` "a toast once per session, when the count rises from 0 for two looks",
   `register.test.tsx` "the band says an older inbox is out of date", `register.test.tsx` "Restart the inbox: stop,
   then open".
+  On Windows the mod never starts `bin/signoff`, a bare name, a `.cmd` or a shell: every start runs `inbox.json`'s
+  `python` (a drive-absolute `.exe`) with `-I -B <root>\signoff\signoff.py`, the home as its working folder. It takes
+  that key only under `%LOCALAPPDATA%`, `%USERPROFILE%` or `%ProgramFiles%` (never `%SystemRoot%`), not under the
+  session's root or a project root, as a regular file, and never from `SIGNOFF_INBOX_HOME`; the session's environment
+  is a trusted input. A key outside those three it takes only while the inbox is live; else nothing starts and a fixed
+  toast says to run `signoff inbox open` in a terminal, and with such a key the panel shows no Restart, only a fixed
+  toast to stop and open the inbox by hand. With no key nothing starts, and `/signoff:open` says to run `signoff inbox
+  open` once. The inbox writes `python` only for its own `sys.executable` outside a venv, whose file and folders no
+  other principal can write or take back (inherit-only ACEs skipped; above its own folder only the rights that rename
+  count), and not under a project root. Paths on Windows: absolute only as `X:\` with no `:` after it, `\\` never a
+  candidate, root or answers path; compared with `\`, no trailing `\`, lower case; A holds B only when equal or B
+  starts with A + `\`. The session's project comes from `projects/` only (no `projectRoot`, no `.git`). Tests:
+  `register.test.tsx` "Windows: the mod starts only the inbox's checked python, in the home", `register.test.tsx`
+  "Windows paths", `test_oslayer.py::PythonKey+PythonKeyOnNtfs`, `test_inbox.py::PythonKey`,
+  `test_hooks.py::WindowsPaths+HooksFile`.
 
   Plan review (AD-29): its hooks, registered only with `plan` `inbox` at the load (a change reloads the mod), are
   `tool.call` on `ExitPlanMode`, `classic.UserPromptSubmit` and `classic.PermissionRequest`, which answers that
@@ -539,7 +554,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   rule). With the macOS app installed, a new session's SessionStart keeps `launcher` in the home, a link it replaces by a rename
   of a new one (see the hooks rule). The inbox
   writes, in the home, `inbox.lock` (empty; its time touched at each look), `inbox.json` (`schema, server_id, port, control, version`: the
-  version of the plugin that started it, `null` when its manifest gave none; 0600, no token),
+  version of the plugin that started it, `null` when its manifest gave none; on Windows also `python`, see the mod
+  rule; 0600, no token),
   `state.json` (see the state rule), `inbox.sock`, `requests/<project>/<id>.json` (see the request rule),
   `prefs.json` (see the theme rule), `parked.json` (see the parking rule; an entry goes only at a Park or a Back, Back adds its
   time, and a round's own files are never touched by it), and

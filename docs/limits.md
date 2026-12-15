@@ -125,6 +125,11 @@ Parking, past decisions and the app:
 
 On Windows:
 
+- The mod has run there only in the simulated Claude Code of its test kit, never in a real one. The kit's Windows
+  world gives it drive paths, a `python` key and the environment; how a real Claude Code on Windows hands it
+  `$.plugin.root`, the session's root and file times is not measured.
+- With `SIGNOFF_INBOX_HOME` set, the mod starts nothing on Windows (a folder anyone may have made first). So a test
+  that points the inbox at a temporary home cannot show the band or the panel there.
 - Without Git Bash, an agent's `signoff` command runs in PowerShell, which starts `signoff.cmd` in cmd. There, a
   folder name with `&` can start a second command, and `%` or `^` can change the name that Signoff gets. Git Bash
   is the safe way.

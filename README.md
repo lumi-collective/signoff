@@ -32,7 +32,7 @@ A round's page shows its own labels in English, or in Hungarian when the agent s
 | Mode | Use it when | How to turn it on | What changes |
 |---|---|---|---|
 | A round | An agent has a batch too big for Claude Code's own question prompt, or one with a picture. | Nothing. The skill tells the agent when to write one. | A page opens in your browser, and Signoff stops at Done. |
-| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. On Windows that line does not show yet; the rest works there with Git Bash, or without it in PowerShell, which has not run under a real Claude Code yet. |
+| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. On Windows that line has run only in a simulated Claude Code so far; the rest works there with Git Bash, or without it in PowerShell, which has not run under a real Claude Code yet. |
 | Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in `/config` to inbox. The plugin starts the inbox when it does not run. | When Claude leaves plan mode, its plan waits in the inbox as a round. Plan review does not run on Windows yet. |
 
 ## Who it's for
@@ -103,7 +103,7 @@ Use Claude Code from the stable channel or newer.
 |---|---|
 | macOS | Tested by hand in the terminal. In the desktop app and the VS Code extension, the mod's line, panel and status line were tried, and one plan approval. The inbox and the plan review work in the terminal. |
 | Linux | The test suite and a headless browser check run in CI. It was not tried in a real Claude Code session yet. |
-| Windows | Rounds work, and one was tried in a real Claude Code session. The inbox and the hooks run there, checked in CI only; the mod and the plan review do not run there yet. |
+| Windows | Rounds work, and one was tried in a real Claude Code session. The inbox and the hooks run there, checked in CI only; the mod runs there too, tried only in a simulated Claude Code; the plan review does not run there yet. |
 | claude.ai on the web, mobile and Cowork | Not supported, because the plugin does not install there. |
 
 [Where it was tried](docs/development.md#where-it-was-tried) has the dates, the Claude Code versions and the
@@ -178,8 +178,9 @@ send a message to the project's agent. **Park** takes a round out of Waiting on 
 nowhere, until you press **Back** or the agent writes the round again; the round's files and its run stay as they were. Each project in the sidebar
 links to its past decisions, read only. The inbox listens on `127.0.0.1` with the same rules as a run, never runs a
 command from a todo file. On Windows the hooks tell it about projects and sessions there too (with Git Bash, or without
-it in PowerShell, which does the same checks but has not run under a real Claude Code yet), so todo items, messages, Park, past decisions and live sessions work. The mod does not run there yet: no line above the
-prompt, no panel or `/signoff:open`, and a message reaches a session only when it starts. Everything about it is in
+it in PowerShell, which does the same checks but has not run under a real Claude Code yet), so todo items, messages, Park, past decisions and live sessions work. The mod runs there too (the line above the
+prompt, the panel, `/signoff:open` and messages), so far tried only in a simulated Claude Code. It starts only the
+Python the inbox wrote down, so run `signoff inbox open` once in a terminal first. Everything about it is in
 [docs/inbox.md](docs/inbox.md).
 
 While the inbox runs, each Claude Code session shows above its prompt how much waits on you in its own project:

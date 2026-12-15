@@ -27,7 +27,7 @@ but has not run under a real Claude Code yet (see [Limits](limits.md); Claude Co
 Windows the session's Claude Code process id comes from `CLAUDE_PID`, which Claude Code sets. The plugin keeps no
 background process in a session but a plan review's waiter while that review is open (below). The plugin's mod
 (`plugin/hooks/register.tsx`, in a Claude Code
-that runs plugin mods, interactive sessions, not on Windows) runs inside Claude Code and starts no process of its own
+that runs plugin mods, interactive sessions, on Windows too) runs inside Claude Code and starts no process of its own
 to look. Every five seconds it checks for `inbox.lock` in the default homes. Once one is there, it runs
 `signoff inbox home` once each time Claude Code loads the mod (again only when an interrupt killed it). Then it
 reads `inbox.lock`'s time, `projects/` and `state.json` in the home through Claude Code's file reads. It shows the
@@ -46,6 +46,20 @@ prompt from the plugin. A line is not sent when it is too long or holds a contro
 paragraph separator or lone surrogate character. A later session start with no other live session of the project
 hands it over, when it is no older than 14 days and among the newest ten. Whoever can write the home's `requests/` folder can put such a line before the agent. That folder is
 the user's own, in the 0700 home, as before.
+
+On Windows the mod runs no `signoff` launcher, no `py`, no bare name, no `.cmd` and no shell. Every command it
+runs (`inbox home`, `requests`, `rows`, `open`, `stop`) is the `python` that the inbox wrote into `inbox.json`, run
+with `-I -B` and the plugin's own `signoff.py` (its real folder, a drive path), with the Signoff home as its working
+folder. The inbox writes that key only for its own interpreter: a full `X:\…\*.exe` path, not in a virtual
+environment, not inside a project's root, and only when the file and every folder above it are owned by you,
+SYSTEM, Administrators or TrustedInstaller, and give no one else the right to write it or its folder, or to delete,
+rename, re-permission or take over any of them. The mod checks the key again before every start: the same form, no
+control or format character, at most 4096 characters, a regular file and no link, not inside the session's root or
+a project root, and under `%LOCALAPPDATA%`, `%USERPROFILE%` or `%ProgramFiles%`, where other users cannot make
+folders. A Python outside those three it runs only while the inbox runs, as that `.exe` is then in use, and with it
+the panel offers no Restart. It never takes a key from a home that `SIGNOFF_INBOX_HOME` named, as anyone may have
+made that folder first. The session's environment (`LOCALAPPDATA` and the others) is trusted, as the hooks trust it.
+On Windows the mod finds the session's project only in the hooks' `projects/` notes, never by looking for `.git`.
 
 A plan review needs the `plan` setting at `inbox`. If no inbox lives, the tool hook first runs `signoff inbox open
 --no-open`, of which it reads only the exit code (see the inbox below). It does that only when the session is in a
