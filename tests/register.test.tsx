@@ -40,6 +40,8 @@ type Marks = { since: number; sent: string[]; project?: string; projects?: Recor
 type World = {
   files: Record<string, File>
   ran: string[][]
+  /** Each run's cwd, beside ran. */
+  cwds: (string | undefined)[]
   toasts: string[]
   statuses: (string | undefined)[]
   logs: string[]
@@ -164,6 +166,10 @@ function world(
     cwd = `${ROOT}/src`,
     links = {} as Record<string, string>,
     isPlaced = true,
+    /** The noted project's root: a Windows world gives its own. */
+    root = ROOT,
+    /** Where $.plugin.root resolves to: the kit's own copy is a POSIX folder named plugin, a Windows world names a drive path. */
+    pluginAt = undefined as string | undefined,
   } = {},
 ) {
   const clock = mock.clock(on, { now: NOW })
@@ -171,6 +177,7 @@ function world(
   const w: World = {
     files: {},
     ran: [],
+    cwds: [],
     toasts: [],
     statuses: [],
     logs: [],
@@ -231,37 +238,44 @@ function world(
     },
   }
   if (lock) w.files[`${home}/inbox.lock`] = { text: '', mtimeMs: now }
-  if (project) w.files[`${home}/projects/${ID}.json`] = { text: JSON.stringify({ schema: 1, id: ID, root: ROOT, name: 'demo' }), mtimeMs: now }
+  if (project) w.files[`${home}/projects/${ID}.json`] = { text: JSON.stringify({ schema: 1, id: ID, root, name: 'demo' }), mtimeMs: now }
   w.files[`${home}/projects/${OTHER}.json`] = { text: JSON.stringify({ schema: 1, id: OTHER, root: '/work', name: 'work' }), mtimeMs: now }
   w.files[`${ROOT}/.git`] = { text: '', mtimeMs: now } // the project's marker, where signoff plan puts a relative folder
   const missing = { deny: 'ENOENT: no such file or directory' }
   const dirOf = (path: string) => Object.keys(w.files).filter(f => f.startsWith(`${path}/`))
   on('env.get', (_, e) => ({ value: env[e.name] }))
-  on('fs.exists', (_, e) => {
+  // The kit, on a POSIX host, puts a drive path (C:\…) under $.plugin.root as a relative one: the world takes it back.
+  const drive = <T extends { path: string }>(e: T): T => ({ ...e, path: /^.*?\/([A-Za-z]:\\.*)$/s.exec(e.path)?.[1] ?? e.path })
+  on('fs.exists', (_, raw) => {
+    const e = drive(raw)
     w.fsCalls++
     return { value: e.path in w.files || dirOf(e.path).length > 0 }
   })
   const MANIFEST = '/.claude-plugin/plugin.json' // under $.plugin.root, wherever the kit puts it
   const fileAt = (path: string): File | undefined =>
     w.files[path] ?? (path.endsWith(MANIFEST) && !path.startsWith(home) && w.manifest !== undefined ? { text: w.manifest, mtimeMs: NOW } : undefined)
-  on('fs.stat', (_, e) => {
+  on('fs.stat', (_, raw) => {
+    const e = drive(raw)
     w.fsCalls++
     w.looked.push(e.path)
+    if (pluginAt && e.resolve && e.path.endsWith('/plugin') && !(e.path in w.files)) return { value: { kind: 'dir', size: 0, mtimeMs: NOW, isLink: false, realPath: pluginAt } }
     const file = fileAt(e.path)
-    const isDir = !file && (dirOf(e.path).length > 0 || e.path.startsWith(ROOT) || e.path === '/work' || e.path in links)
+    const isDir = !file && (dirOf(e.path).length > 0 || e.path.startsWith(ROOT) || e.path.startsWith(root) || e.path === '/work' || e.path in links)
     if (!file && !isDir) return missing
     const mtimeMs = file ? file.mtimeMs : Math.max(0, ...dirOf(e.path).map(f => w.files[f]?.mtimeMs ?? 0))
     const realPath = links[e.path] ?? e.path
     return { value: { kind: file ? 'file' : 'dir', size: file ? (file.size ?? file.text.length) : 0, mtimeMs, isLink: e.path in links, ...(e.resolve ? { realPath } : {}) } }
   })
-  on('fs.read', (_, e) => {
+  on('fs.read', (_, raw) => {
+    const e = drive(raw)
     w.fsCalls++
     w.reads.push(e.path)
     if (w.readFails.has(e.path)) return { deny: 'EACCES: permission denied' }
     const file = fileAt(e.path)
     return file ? { value: file.text } : missing
   })
-  on('fs.list', (_, e) => {
+  on('fs.list', (_, raw) => {
+    const e = drive(raw)
     w.fsCalls++
     w.looked.push(`list:${e.path}`)
     if (w.listFailures > 0) return (w.listFailures--, { deny: 'EIO: i/o error' })
@@ -285,8 +299,11 @@ function world(
   let callRuns: (() => void)[] | undefined
   let stopped = false // the last `inbox stop` exited 0: the next open starts a new inbox
   on('process.run', async (_, e) => {
-    const argv = [...e.argv]
-    w.ran.push(argv)
+    w.ran.push([...e.argv])
+    const at = (e as { init?: { cwd?: string } }).init?.cwd
+    w.cwds.push(at === undefined ? undefined : drive({ path: at }).path)
+    // The command's words as after bin/signoff: on Windows they follow `<python> -I -B <signoff.py>`.
+    const argv = e.argv[1] === '-I' ? [e.argv[3] ?? '', ...e.argv.slice(4)] : [...e.argv]
     w.order.push(`run:${argv[2]}`)
     const aborted = { deny: 'process.run: aborted' }
     const held = (gate: Promise<void> | undefined) =>
@@ -301,7 +318,8 @@ function world(
     if (argv.slice(1, 3).join(' ') === 'inbox requests') {
       // The session folder, then the project: as signoff.py, it refuses a folder that is not in that project.
       const folder = links[argv[3] ?? ''] ?? argv[3] ?? ''
-      const of = folder === ROOT || folder.startsWith(`${ROOT}/`) ? ID : folder === '/work' || folder.startsWith('/work/') ? OTHER : ''
+      const isIn = (top: string) => folder === top || folder.startsWith(`${top}/`) || folder.startsWith(`${top}\\`)
+      const of = isIn(ROOT) || isIn(root) ? ID : isIn('/work') ? OTHER : ''
       if (of !== argv[4]) return { value: ok('', 'signoff: inbox requests: that folder is not in that project', 1) }
       const ids = argv.slice(5)
       const out = w.requestsOut ? w.requestsOut(ids) : answer(w, `${home}/requests/${argv[4]}`, ids)
@@ -313,8 +331,9 @@ function world(
     }
     if (argv.slice(1, 3).join(' ') === 'inbox open') {
       if (await held(w.openGate)) return aborted
-      // The inbox it opens: a new one writes its own inbox.json, of this plugin's version.
-      if (w.openExit === 0 && (w.opensNew ?? stopped)) serving(w, { version: '0.6.2' })
+      // The inbox it opens: a new one writes its own inbox.json, of this plugin's version (on Windows with its python).
+      const python = (JSON.parse(w.files[`${home}/inbox.json`]?.text ?? '{}') as { python?: string }).python
+      if (w.openExit === 0 && (w.opensNew ?? stopped)) serving(w, { version: '0.6.2', ...(python && { python }) }, home)
       if (w.openStarts) w.files[`${home}/inbox.lock`] = { text: '', mtimeMs: now } // an exit 1 too: only the code counts
       w.onOpen?.()
       stopped = false
@@ -701,8 +720,8 @@ const RESTART = 'Restart the inbox (older than this plugin; open pages close)'
 const RESTARTED = 'Signoff: the inbox restarted; pages open before it are closed'
 const MINE = JSON.stringify({ name: 'signoff', version: '0.6.2' })
 let serves = 0
-function serving(w: World, info: Record<string, unknown>) {
-  w.files[`${SO}/inbox.json`] = { text: JSON.stringify({ schema: 1, server_id: `s${++serves}`, port: 50123, ...info }), mtimeMs: NOW + serves }
+function serving(w: World, info: Record<string, unknown>, home = SO) {
+  w.files[`${home}/inbox.json`] = { text: JSON.stringify({ schema: 1, server_id: `s${++serves}`, port: 50123, ...info }), mtimeMs: NOW + serves }
 }
 const restarts = (w: World) => w.ran.filter(argv => argv[2] === 'stop' || argv[2] === 'open').map(argv => argv.slice(1).join(' '))
 
@@ -1190,15 +1209,181 @@ test('a state.json that is not schema 1 with whole counts shows nothing', async 
   }
 })
 
-test('Windows: the mod has no path there yet, so nothing is read or run; /signoff:open says so', async ($, on) => {
-  const { w, after } = world(on, { env: { USERPROFILE: 'C:\\Users\\test', OS: 'Windows_NT' } })
-  await start($)
-  await after(30_000)
-  expect([w.ran, w.fsCalls]).toEqual([[], 0])
+// Windows (AD-44, AD-45): a world with drive paths. The mod starts inbox.json's python with -I -B and the plugin's
+// signoff.py, in the home, and only a python it checked; else nothing starts and a fixed toast says what to do.
+const LOCAL = 'C:\\Users\\test\\AppData\\Local'
+const WIN_HOME = `${LOCAL}\\signoff`
+const WIN_ROOT = 'C:\\work\\demo'
+const WIN_CWD = `${WIN_ROOT}\\src`
+const WIN_PLUGIN = 'C:\\Users\\test\\.claude\\plugins\\cache\\signoff\\signoff\\0.6.2'
+const PY = `${LOCAL}\\Programs\\Python\\Python313\\python.exe`
+const WIN_ENV = { OS: 'Windows_NT', LOCALAPPDATA: LOCAL, USERPROFILE: 'C:\\Users\\test', ProgramFiles: 'C:\\Program Files' }
+const NO_KEY = 'Signoff: run signoff inbox open once in a terminal'
+const NOT_RUNNING = 'Signoff: the inbox is not running; start it with signoff inbox open in a terminal'
+const OLDER = 'Signoff: the inbox is older than this plugin; stop it with signoff inbox stop, then run signoff inbox open in a terminal'
+const winArgv = (python: string, ...args: string[]) => [python, '-I', '-B', `${WIN_PLUGIN}\\signoff\\signoff.py`, ...args]
+type WinWorld = { python?: string | null; env?: Record<string, string>; home?: string; root?: string; cwd?: string; lock?: boolean; pluginAt?: string | null; isFile?: boolean; links?: Record<string, string> }
+/** python: inbox.json's key (null: none); isFile: whether that path is a regular file. */
+function winWorld(on: On, { python = PY, env = WIN_ENV, home = WIN_HOME, root = WIN_ROOT, cwd = `${root}\\src`, lock = true, pluginAt = WIN_PLUGIN, isFile = true, links = {} }: WinWorld = {}) {
+  const made = world(on, { env, home, root, cwd, lock, links, pluginAt: pluginAt ?? undefined })
+  serving(made.w, { version: '0.6.2', ...(python !== null && { python }) }, home)
+  if (python && isFile) made.w.files[python] = { text: '', mtimeMs: NOW }
+  return made
+}
+const gitLooks = (w: World) => [...w.looked, ...w.reads].filter(p => /(^|[\\/])\.git([\\/]|$)/.test(p.replace(/^list:/, '')))
+
+test("Windows: the mod starts only the inbox's checked python, in the home: the band, the requests, the panel and its rows", async ($, on) => {
+  const { w, after, clock } = winWorld(on)
+  w.state([{ id: ID, waiting: 2 }])
+  await start($, { cwd: WIN_CWD })
+  await after(5000)
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  request(w, 1, clock.now(), 'hi', `${WIN_HOME}/requests/${ID}`)
+  await after(5000)
+  expect(w.submits.map(s => s.text)).toEqual([lineOf(R(1), 'hi')])
   await openCommand($)
-  expect(w.ran).toEqual([])
-  expect(w.toasts).toEqual(['Signoff: this command does not work on Windows yet; ask the agent to open the inbox'])
+  const panel = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  await panel.press({ key: 'item:3/0/2' })
+  await panel.press({ key: 'all' })
+  await panel.unmount()
+  expect(w.ran).toEqual([
+    winArgv(PY, 'inbox', 'home'),
+    winArgv(PY, 'inbox', 'requests', WIN_CWD, ID, R(1)),
+    winArgv(PY, 'inbox', 'rows', WIN_CWD),
+    winArgv(PY, 'inbox', 'open', '--run', '3', '--focus', '0/2', '--inbox', '7'),
+    winArgv(PY, 'inbox', 'open'),
+  ])
+  expect(w.cwds).toEqual(Array(5).fill(WIN_HOME))
+  expect(w.toasts).toEqual([OPENED, OPENED])
+  expect(gitLooks(w)).toEqual([]) // the project comes from projects/ only
 })
+
+type KeyCase = { name: string; toast: string; world?: WinWorld; before?: (w: World) => void }
+const KEY_CASES: KeyCase[] = [
+  { name: 'no python key (an inbox that wrote none)', toast: NO_KEY, world: { python: null } },
+  { name: 'a relative path', toast: NO_KEY, world: { python: 'python.exe' } },
+  { name: 'a UNC path', toast: NO_KEY, world: { python: '\\\\host\\share\\python.exe' } },
+  { name: 'a \\\\?\\ path', toast: NO_KEY, world: { python: `\\\\?\\${PY}` } },
+  { name: 'a /-style path', toast: NO_KEY, world: { python: PY.replace(/\\/g, '/') } },
+  { name: 'a : past the drive (a stream)', toast: NO_KEY, world: { python: `${LOCAL}\\Py:x\\python.exe` } },
+  { name: 'a control character', toast: NO_KEY, world: { python: `${LOCAL}\\Py\u0007\\python.exe` } },
+  { name: 'a format character', toast: NO_KEY, world: { python: `${LOCAL}\\Py\u202e\\python.exe` } },
+  { name: 'over 4096 characters', toast: NO_KEY, world: { python: `${LOCAL}\\${'a'.repeat(4096)}\\python.exe` } },
+  { name: 'not an .exe', toast: NO_KEY, world: { python: `${LOCAL}\\Py\\python.cmd` } },
+  { name: 'under the session root', toast: NO_KEY, world: { root: 'C:\\Users\\test\\proj', python: 'C:\\Users\\test\\proj\\src\\.venv\\Scripts\\python.exe' } },
+  { name: 'under a noted project root', toast: NO_KEY, world: { python: `${LOCAL}\\work\\.venv\\Scripts\\python.exe` },
+    before: w => void (w.files[`${WIN_HOME}/projects/${OTHER}.json`] = { text: JSON.stringify({ schema: 1, id: OTHER, root: `${LOCAL}\\Work\\`, name: 'w' }), mtimeMs: NOW }) },
+  { name: 'not there (a removed Python)', toast: NO_KEY, world: { isFile: false } },
+  { name: 'a folder', toast: NO_KEY, world: { isFile: false }, before: w => void (w.files[`${PY}/x`] = { text: '', mtimeMs: NOW }) },
+  { name: 'a link', toast: NO_KEY, world: { links: { [PY]: PY } } },
+  { name: 'outside the three folders, with the inbox down', toast: NOT_RUNNING, world: { python: 'C:\\Python313\\python.exe', lock: false },
+    before: w => void (w.files[`${WIN_HOME}/inbox.lock`] = { text: '', mtimeMs: NOW - 60_000 }) },
+  { name: 'outside the three folders, under %SystemRoot%, with the inbox down', toast: NOT_RUNNING, world: { python: 'C:\\Windows\\Temp\\python.exe', lock: false, env: { ...WIN_ENV, SystemRoot: 'C:\\Windows' } },
+    before: w => void (w.files[`${WIN_HOME}/inbox.lock`] = { text: '', mtimeMs: NOW - 60_000 }) },
+  { name: 'a home from SIGNOFF_INBOX_HOME', toast: NO_KEY, world: { env: { ...WIN_ENV, SIGNOFF_INBOX_HOME: WIN_HOME } } },
+  { name: 'a plugin root that is no drive path', toast: NO_KEY, world: { pluginAt: null } },
+]
+for (const c of KEY_CASES) {
+  test(`Windows: nothing starts with ${c.name}, and /signoff:open and the panel say why`, async ($, on) => {
+    const { w, after } = winWorld(on, c.world)
+    c.before?.(w)
+    w.state([{ id: ID, waiting: 2 }])
+    await start($, { cwd: c.world?.cwd ?? `${c.world?.root ?? WIN_ROOT}\\src` })
+    await after(15_000, { isAlive: c.toast !== NOT_RUNNING })
+    expect(await bandTexts($)).toEqual(['engine'])
+    await openCommand($)
+    const panel = await $.ui.mount({ ...pane(), surface: 'terminal' })
+    await panel.press({ key: 'all' })
+    await panel.unmount()
+    expect([w.ran, w.toasts]).toEqual([[], [c.toast, c.toast]])
+    expect(c.toast.length).toBeLessThanOrEqual(120)
+    expect(w.toasts.join('\n')).not.toMatch(/[A-Za-z]:\\|python/) // fixed text: no path
+  })
+}
+
+test('Windows: a python outside the three folders starts while the inbox lives, with no Restart row for an older inbox', async ($, on) => {
+  const own = 'C:\\Python313\\python.exe'
+  const { w, after } = winWorld(on, { python: own })
+  w.manifest = MINE
+  serving(w, { python: own }, WIN_HOME) // no version: an inbox before 0.6.2, older than this plugin
+  w.state([{ id: ID, waiting: 1 }])
+  await start($, { cwd: WIN_CWD })
+  await after(5000)
+  expect((await bandTexts($))[0]).toBe('Signoff: 1 waiting · inbox out of date')
+  await openCommand($)
+  const { buttons } = await paneButtons($)
+  expect(buttons.map(b => b.key)).not.toContain('restart')
+  expect(w.toasts).toEqual([OLDER])
+  expect(w.ran).toEqual([winArgv(own, 'inbox', 'home'), winArgv(own, 'inbox', 'rows', WIN_CWD)])
+  expect(w.ran.some(argv => argv.includes('stop'))).toBe(false)
+})
+
+test('Windows: Restart the inbox stops and opens it through the checked python, in the home', async ($, on) => {
+  const { w, after } = winWorld(on)
+  w.manifest = MINE
+  serving(w, { version: '0.6.1', python: PY }, WIN_HOME)
+  await start($, { cwd: WIN_CWD })
+  await after(5000)
+  await openCommand($)
+  const panel = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  await panel.press({ key: 'restart' })
+  await panel.unmount()
+  expect(w.ran.slice(2)).toEqual([winArgv(PY, 'inbox', 'stop'), winArgv(PY, 'inbox', 'open')])
+  expect([w.cwds, w.toasts]).toEqual([Array(4).fill(WIN_HOME), [RESTARTED]])
+})
+
+test('Windows: the home is %LOCALAPPDATA%\\signoff, else %USERPROFILE%\\AppData\\Local\\signoff; a relative one is none', async ($, on) => {
+  const { w, after } = winWorld(on, { env: { OS: 'Windows_NT', USERPROFILE: 'C:\\Users\\test', ProgramFiles: 'C:\\Program Files' } })
+  w.state([{ id: ID, waiting: 3 }])
+  await start($, { cwd: WIN_CWD })
+  await after(5000)
+  expect((await bandTexts($))[0]).toBe('Signoff: 3 waiting') // USERPROFILE's AppData\Local is the same home here
+  expect(w.cwds).toEqual([WIN_HOME])
+})
+
+for (const env of [{ ...WIN_ENV, LOCALAPPDATA: 'AppData\\Local' }, { OS: 'Windows_NT' }, { ...WIN_ENV, SIGNOFF_INBOX_HOME: 'signoff' }]) {
+  test(`Windows: no home to look at with ${JSON.stringify(env)}`, async ($, on) => {
+    const { w, after } = winWorld(on, { env })
+    await start($, { cwd: WIN_CWD })
+    await after(15_000)
+    expect([w.ran, w.fsCalls]).toEqual([[], 0])
+  })
+}
+
+// AD-45's table: the session's project on Windows, as the mod picks it from projects/ and as the hooks' project_root()
+// names it (test_hooks.py::WindowsPaths makes these folders on Windows and runs project_root on the rows without
+// python: false: a noted root's form, a UNC or \\?\ start, a stream and another drive are no folder it can make).
+type WinPathCase = { why: string; roots: Record<string, string>; session: string; project: string | null; python?: false }
+// windows paths cases: begin
+const WINDOWS_PATH_CASES: WinPathCase[] = [
+  {"why": "C:\\proj does not hold C:\\project2", "roots": {"0000000000000001": "C:\\proj", "0000000000000002": "C:\\project2"}, "session": "C:\\project2\\src", "project": "0000000000000002"},
+  {"why": "case does not count", "roots": {"0000000000000001": "C:\\proj", "0000000000000002": "C:\\project2"}, "session": "C:\\Project2\\src", "project": "0000000000000002"},
+  {"why": "a session at a root is that project", "roots": {"0000000000000001": "C:\\proj"}, "session": "C:\\PROJ", "project": "0000000000000001"},
+  {"why": "the longest root that holds it wins", "roots": {"0000000000000001": "C:\\proj", "0000000000000002": "C:\\proj\\sub"}, "session": "C:\\proj\\sub\\a", "project": "0000000000000002"},
+  {"why": "a noted root with a trailing \\", "roots": {"0000000000000001": "C:\\proj\\"}, "session": "C:\\proj\\a", "project": "0000000000000001", "python": false},
+  {"why": "a noted root with /", "roots": {"0000000000000001": "C:/proj"}, "session": "C:\\proj\\a", "project": "0000000000000001", "python": false},
+  {"why": "a UNC root is never one", "roots": {"0000000000000001": "\\\\host\\share\\proj"}, "session": "C:\\proj\\a", "project": null, "python": false},
+  {"why": "a UNC session is in no project", "roots": {"0000000000000001": "C:\\proj"}, "session": "\\\\host\\share\\proj", "project": null, "python": false},
+  {"why": "a \\\\?\\ session is in no project", "roots": {"0000000000000001": "C:\\proj"}, "session": "\\\\?\\C:\\proj\\a", "project": null, "python": false},
+  {"why": "a session with a : past its drive is in no project", "roots": {"0000000000000001": "C:\\proj"}, "session": "C:\\proj\\a:b", "project": null, "python": false},
+  {"why": "another drive", "roots": {"0000000000000001": "C:\\proj"}, "session": "D:\\proj\\a", "project": null, "python": false}
+]
+// windows paths cases: end
+
+for (const c of WINDOWS_PATH_CASES) {
+  test(`Windows paths: ${c.why}`, async ($, on) => {
+    const { w, after } = winWorld(on, { root: 'C:\\', cwd: c.session })
+    delete w.files[`${WIN_HOME}/projects/${ID}.json`]
+    const ids = Object.keys(c.roots)
+    for (const [id, root] of Object.entries(c.roots)) w.files[`${WIN_HOME}/projects/${id}.json`] = { text: JSON.stringify({ schema: 1, id, root, name: 'x' }), mtimeMs: NOW }
+    w.state(ids.map((id, k) => ({ id, waiting: k + 1 })))
+    await start($, { cwd: c.session })
+    await after(5000)
+    const shown = (await bandTexts($))[0]
+    expect(shown).toBe(c.project ? `Signoff: ${ids.indexOf(c.project) + 1} waiting` : 'engine')
+    expect(gitLooks(w)).toEqual([])
+  })
+}
 
 test('a survey takes the band', async ($, on) => {
   const { w, after } = world(on)

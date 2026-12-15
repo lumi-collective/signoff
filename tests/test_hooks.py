@@ -1345,15 +1345,16 @@ class WindowsGitBashHook(unittest.TestCase):
         self.assertFalse(local.exists())
 
 
-def write_markers(folder):
+def write_markers(folder, exe=True):
     """W15: a py (for sh), a py.bat, a py.cmd and (a renamed whoami.exe) a py.exe in the hook's working folder, which
-    must never run: each prints a marker or the user's name. The marker, to look for in the output."""
+    must never run: each prints a marker or the user's name. The marker, to look for in the output. exe False leaves
+    py.exe out, so whatever runs there shows the marker itself."""
     marker = "marker-%s" % os.urandom(8).hex()
     (folder / "py").write_bytes(b"#!/bin/sh\necho %s\n" % marker.encode())
     for name in ("py.bat", "py.cmd"):
         (folder / name).write_bytes(b"@echo %s\r\n" % marker.encode())
     whoami = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "whoami.exe"
-    if whoami.is_file():
+    if exe and whoami.is_file():
         shutil.copyfile(str(whoami), str(folder / "py.exe"))  # its output, the user's name, would change stdout
     return marker
 
@@ -1450,34 +1451,22 @@ class WindowsPowerShellHook(unittest.TestCase):
     def test_a_dot_or_an_empty_path_element_logged(self):
         # Whether PowerShell takes a . or an empty PATH element as the working folder is not measured: these runs
         # only log which py ran (the stand-in's count, the marker, stdout: a py.exe there prints the user's name).
+        # The '.' first run is in a folder with no py.exe, so a py.cmd or py.bat that runs there shows its marker.
         for shell in self.shells:
             w, project, marker = self.world(os.path.basename(shell))
             home = w / "local" / "signoff"
             home.mkdir(parents=True)
             (home / "inbox.lock").write_bytes(b"")
+            dot = w / "dot proj"
+            (dot / ".git").mkdir(parents=True)
+            dot_marker = write_markers(dot, exe=False)
             stand_in = str(self.stand_in)
-            for label, path in (("leading ';'", ";" + stand_in + ";" + self.system32),
-                                ("middle ';;'", self.system32 + ";;" + stand_in),
-                                ("'.' first", ".;" + stand_in + ";" + self.system32)):
-                self.run_ps(shell, w, project, marker, "PATH " + label, self.commands["UserPromptSubmit"],
-                            hook_input(project, "UserPromptSubmit"), self.env(w, PATH=path), w15=False)
-
-    def candidate_b(self, shell, w, project, marker, label, data, env):
-        """Candidate (b), logged only: the hook's stdin copied as bytes into a Process and its stdout back as bytes.
-        It is not in hooks.json: it would need [ and ' there."""
-        script = ("$i = [Console]::OpenStandardInput(); $m = New-Object System.IO.MemoryStream; $i.CopyTo($m); "
-                  "$b = $m.ToArray(); $p = New-Object System.Diagnostics.ProcessStartInfo; $p.FileName = '%s'; "
-                  "$p.Arguments = '-I -B %s -I %s inbox hook'; $p.UseShellExecute = $false; "
-                  "$p.RedirectStandardInput = $true; $p.RedirectStandardOutput = $true; "
-                  "$r = [System.Diagnostics.Process]::Start($p); $r.StandardInput.BaseStream.Write($b, 0, $b.Length); "
-                  "$r.StandardInput.Close(); $o = [Console]::OpenStandardOutput(); "
-                  "$r.StandardOutput.BaseStream.CopyTo($o); $o.Flush(); $r.WaitForExit(); exit 0"
-                  % (sys.executable, self.wrapper, ROOT / "plugin" / "signoff" / "signoff.py"))
-        try:
-            p, _ = self.run_ps(shell, w, project, marker, "candidate (b) " + label, script, data, env)
-            return p.stdout
-        except Exception as e:  # logged, never a failure: (b) is a measurement
-            sys.stderr.write("\n  candidate (b) %s: %s\n" % (label, type(e).__name__))
+            for label, path, folder, mark in (
+                    ("leading ';'", ";" + stand_in + ";" + self.system32, project, marker),
+                    ("middle ';;'", self.system32 + ";;" + stand_in, project, marker),
+                    ("'.' first", ".;" + stand_in + ";" + self.system32, dot, dot_marker)):
+                self.run_ps(shell, w, folder, mark, "PATH " + label, self.commands["UserPromptSubmit"],
+                            hook_input(folder, "UserPromptSubmit"), self.env(w, PATH=path), w15=False)
 
     def test_stdin_reaches_python_byte_for_byte(self):
         for shell in self.shells:
@@ -1488,7 +1477,6 @@ class WindowsPowerShellHook(unittest.TestCase):
             data = hook_input(project, "UserPromptSubmit")
             p, runs = self.run_ps(shell, w, project, marker, "UserPromptSubmit", self.commands["UserPromptSubmit"],
                                   data, self.env(w))
-            self.candidate_b(shell, w, project, marker, "UserPromptSubmit", data, self.env(w))
             self.assertEqual((p.returncode, p.stdout), (0, b""), (shell, p.stderr))
             self.assertEqual([(r["bytes"], r["sha256"]) for r in runs],
                              [(len(data), hashlib.sha256(data).hexdigest())], shell)
@@ -1510,7 +1498,6 @@ class WindowsPowerShellHook(unittest.TestCase):
                                     text="kérlek ő 字")
             p, _ = self.run_ps(shell, w, project, marker, "SessionStart, one request", self.commands["start"], data,
                                self.env(w))
-            self.candidate_b(shell, w, project, marker, "SessionStart, one request", data, self.env(w))
             self.assertEqual((empty.returncode, empty.stdout), (0, b""), (shell, empty.stderr))
             self.assertEqual((p.returncode, p.stdout), (0, handover_bytes(request)), (shell, p.stderr))
 
@@ -1631,6 +1618,49 @@ class ProjectRootInStep(unittest.TestCase):
                 with mock.patch.dict(os.environ, HOME=str(at(c.get("home", "/home/test")))), at_top:
                     found = signoff.project_root(start)
                 self.assertEqual(found, at(c["root"]) if c["root"] else None)
+
+
+def windows_path_cases():
+    """AD-45's table, which the kit runs against the mod's pick of a project on Windows, out of that test file."""
+    text = MOD_TEST.read_text(encoding="utf-8")
+    block = text.split("// windows paths cases: begin\n", 1)[1].split("// windows paths cases: end", 1)[0]
+    return json.loads(block[block.index("= [") + 2:])
+
+
+class WindowsPaths(unittest.TestCase):
+    """AD-45: the hooks' project_root() names the project the mod picks from projects/, on real folders. The kit's
+    C:\\ is a temporary folder here. Rows marked "python": false are the mod's alone (a noted root's form, a UNC or
+    \\\\?\\ start, a stream, another drive): no folder this test makes stands for them."""
+
+    def test_the_table_holds_the_cases(self):
+        whys = {c["why"] for c in windows_path_cases()}
+        self.assertLessEqual({"C:\\proj does not hold C:\\project2", "case does not count",
+                              "a noted root with a trailing \\", "a noted root with /"}, whys)
+
+    @unittest.skipUnless(sys.platform == "win32", "drive paths and case-blind folders are Windows'")
+    def test_project_root_agrees_with_the_table(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            if signoff.project_root(tmp) is not None:
+                self.skipTest("the temporary folder lies inside a project")
+        for c in windows_path_cases():
+            if c.get("python") is False:
+                continue
+            with self.subTest(c["why"]), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp).resolve()
+
+                def at(path):
+                    self.assertRegex(path, r"^C:\\")
+                    return base / path[3:]
+
+                for root in c["roots"].values():
+                    (at(root) / ".git").mkdir(parents=True)
+                start = at(c["session"])
+                start.mkdir(parents=True, exist_ok=True)
+                with mock.patch.dict(os.environ, HOME=str(base / "home"), USERPROFILE=str(base / "home")):
+                    found = signoff.project_root(start)
+                want = at(c["roots"][c["project"]]) if c["project"] else None
+                log_run("16b AD-45 " + c["why"], [("found", found), ("want", want)], [(str(base), "<tmp>")])
+                self.assertEqual(found and os.path.normcase(str(found)), want and os.path.normcase(str(want)))
 
 
 @unittest.skipIf(sys.platform == "win32", "the sh launcher is tested on POSIX")
@@ -1859,6 +1889,21 @@ class HooksFile(unittest.TestCase):
                 self.assertNotIn("options", field, name)
         self.assertEqual(json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))["modules"],
                          ["./register.tsx"])
+
+    def test_every_start_of_the_mod_goes_through_its_launcher(self):
+        # AD-44: launch() alone builds an argv (bin/signoff on POSIX, the checked python on Windows); every
+        # $.process.run takes the argv it gave, and the one spawn its whole start. The kit cannot read the source.
+        mod = (ROOT / "plugin" / "hooks" / "register.tsx").read_text(encoding="utf-8")
+        launcher = re.search(r"^function launch\(.*?^}\n", mod, re.M | re.S).group(0)
+        self.assertEqual(mod.count("bin/signoff"), 1)
+        self.assertIn("bin/signoff", launcher)
+        self.assertIn("[key.exe, '-I', '-B', key.script, ...args]", launcher)
+        runs = re.findall(r"\$\.process\.run\(([^,]*),", mod)
+        spawns = re.findall(r"\$\.process\.spawn\(([^)]*)\)", mod)
+        self.assertEqual((len(runs), set(runs)), (6, {"argv"}))
+        self.assertEqual(spawns, ["{ ...start, input: review.text }"])
+        self.assertEqual(len(re.findall(r"\$\.process\.", mod)), 7)
+        self.assertEqual(len(re.findall(r"const \{ argv, \.\.\.at \} = start", mod)), 6)
 
     def test_no_kit_test_ships_with_the_plugin(self):
         # An install gets all of plugin/, so the mod's test lives in tests/ and mod_test.py runs it on a copy.

@@ -77,6 +77,10 @@ const RESTART = 'Restart the inbox (older than this plugin; open pages close)'
 const RESTARTED = 'Signoff: the inbox restarted; pages open before it are closed'
 const NOT_STOPPED = 'Signoff: the old inbox could not be stopped. It still runs, and Restart opened it.'
 const OUT_OF_DATE = 'inbox out of date'
+// Windows, when no python key passes (AD-44): nothing starts, and these say what to do. No path.
+const NO_KEY = 'Signoff: run signoff inbox open once in a terminal'
+const NOT_RUNNING = 'Signoff: the inbox is not running; start it with signoff inbox open in a terminal'
+const OLDER = 'Signoff: the inbox is older than this plugin; stop it with signoff inbox stop, then run signoff inbox open in a terminal'
 
 const countA = atom({ plugin: 'signoff', key: 'count' } as const, 0)
 const hiddenA = atom({ plugin: 'signoff', key: 'hiddenFor' } as const, null)
@@ -93,6 +97,8 @@ const look = {
   isArmed: false,
   isWindows: false,
   candidates: [] as string[], // where an inbox.lock says an inbox has run
+  isOwnHome: false, // the candidate is SIGNOFF_INBOX_HOME's: on Windows nothing starts from it
+  isLiveOnly: false, // Windows: the last python key passed only as the live inbox's (no Restart row then)
   home: undefined as string | undefined,
   homeAsked: undefined as Promise<string | undefined> | undefined, // this load's one `inbox home` run
   project: undefined as string | undefined,
@@ -153,9 +159,26 @@ const planReview = () => (look.options.plan === 'inbox' ? 'inbox' : 'off')
 const isAbsolute = (path: string | undefined): path is string => typeof path === 'string' && path.startsWith('/')
 const line = (n: number) => `Signoff: ${n} waiting`
 
-// The defaults of inbox_home() on macOS and Linux, as hook.sh mirrors them: only to know whether to ask at all.
+// AD-45: on Windows a path counts only as X:\… once / is \, with no ':' past its drive (a stream), never \\ (UNC,
+// \\?\, \\.\). It is compared as this gives it: lower case, no trailing \. A holds B only at a separator.
+function winPath(path: unknown): string | undefined {
+  if (typeof path !== 'string') return undefined
+  const p = path.replace(/\//g, '\\')
+  return /^[A-Za-z]:\\/.test(p) && !p.slice(2).includes(':') ? p.replace(/\\+$/, '').toLowerCase() : undefined
+}
+const holds = (a: string, b: string, sep: string) => b === a || b.startsWith(a + sep)
+
+// The defaults of inbox_home(), as hook.sh mirrors them: only to know whether to ask at all.
 async function candidates($: Engine): Promise<string[]> {
   const own = await $.env.get('SIGNOFF_INBOX_HOME')
+  look.isOwnHome = !!own
+  if (look.isWindows) {
+    if (own) return winPath(own) ? [own] : []
+    const local = await $.env.get('LOCALAPPDATA')
+    if (local) return winPath(local) ? [`${local}\\signoff`] : []
+    const profile = await $.env.get('USERPROFILE')
+    return winPath(profile) ? [`${profile}\\AppData\\Local\\signoff`] : []
+  }
   if (own) return isAbsolute(own) ? [own] : []
   const home = await $.env.get('HOME')
   if (!isAbsolute(home)) return []
@@ -167,6 +190,55 @@ async function readJSON($: Engine, path: string): Promise<unknown> {
   const stat = await $.fs.stat(path)
   if (stat.kind !== 'file' || stat.size > MAX_FILE) return undefined
   return JSON.parse(await $.fs.read(path))
+}
+
+// The interpreter a Windows start runs (AD-44), in the home it was found in, and the plugin's own signoff.py.
+type Key = { exe: string; home: string; script: string }
+type Start = { argv: string[]; cwd?: string }
+
+// Every process this mod starts gets its argv and cwd here. macOS and Linux: the plugin's launcher, as ever. Windows:
+// inbox.json's python with -I -B and the plugin's signoff.py, in the home: never a bare name, a .cmd or a shell.
+// undefined on Windows without a key.
+function launch($: Engine, args: string[], key: Key | undefined, cwd?: string): Start | undefined {
+  if (!look.isWindows) return { argv: [`${$.plugin.root}/bin/signoff`, ...args], ...(cwd !== undefined && { cwd }) }
+  return key && { argv: [key.exe, '-I', '-B', key.script, ...args], cwd: key.home }
+}
+
+// A run's argv and cwd, or the toast that says why nothing starts. On Windows the key is checked at every start.
+async function command($: Engine, args: string[]): Promise<Start | string> {
+  const key = look.isWindows ? await pythonKey($) : undefined
+  return typeof key === 'string' ? key : (launch($, args, key) ?? NO_KEY)
+}
+
+// inbox.json's python on Windows, checked again before each start (the inbox checked its ACLs when it wrote it): its
+// form, a regular file, under none of the session's or the projects' roots, and under %LOCALAPPDATA%, %USERPROFILE%
+// or %ProgramFiles%, where no other user makes a folder. Outside those, only while the inbox lives: then that .exe runs
+// and cannot be replaced. Never from SIGNOFF_INBOX_HOME, a folder anyone may have made first. Else the toast to show.
+// The session's environment is a trusted input here, as it is for the hooks.
+async function pythonKey($: Engine): Promise<Key | string> {
+  try {
+    const [home] = look.isArmed ? look.candidates : await candidates($)
+    if (!home || look.isOwnHome) return NO_KEY
+    // The plugin's real folder, as Python's resolve() gives it: a drive path, or nothing starts.
+    const real = (await $.fs.stat($.plugin.root, { resolve: true })).realPath
+    if (!winPath(real)) return NO_KEY
+    const info = (await readJSON($, `${home}/inbox.json`).catch(() => undefined)) as { python?: unknown } | undefined
+    const exe = info?.python
+    if (typeof exe !== 'string' || exe.includes('/') || exe.length > MAX_LINE || NOT_ONE_LINE.test(exe) || !/\.exe$/i.test(exe)) return NO_KEY
+    const at = winPath(exe)
+    if (!at) return NO_KEY
+    const noted = (await $.fs.exists(`${home}/projects`)) ? await notes($, home) : [] // a failed listing: no key
+    const roots = [await $.session.root(), ...noted.map(n => n?.root)]
+    if (roots.some(root => { const r = winPath(root); return r !== undefined && holds(r, at, '\\') })) return NO_KEY
+    const file = await $.fs.stat(exe)
+    if (file.kind !== 'file' || file.isLink) return NO_KEY
+    const places = [await $.env.get('LOCALAPPDATA'), await $.env.get('USERPROFILE'), await $.env.get('ProgramFiles')]
+    look.isLiveOnly = !places.some(place => { const p = winPath(place); return p !== undefined && holds(p, at, '\\') })
+    if (look.isLiveOnly && !(await alive($, home))) return NOT_RUNNING
+    return { exe, home, script: `${(real as string).replace(/\//g, '\\').replace(/\\+$/, '')}\\signoff\\signoff.py` }
+  } catch {
+    return NO_KEY // fails closed
+  }
 }
 
 // signal: the call's, when a plan review's call asks.
@@ -183,14 +255,33 @@ async function findHome($: Engine, signal?: AbortSignal): Promise<string | undef
 
 async function askHome($: Engine, signal?: AbortSignal): Promise<string | undefined> {
   try {
-    const ran = await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'home'], { timeoutMs: 10_000 })
+    const start = await command($, ['inbox', 'home'])
+    if (typeof start === 'string') {
+      look.homeAsked = undefined // no process ran: the next look checks the key again
+      return undefined
+    }
+    const { argv, ...at } = start
+    const ran = await $.process.run(argv, { ...at, timeoutMs: 10_000 })
     const home = ran.stdout.replace(/\r?\n$/, '')
-    if (ran.exitCode === 0 && isAbsolute(home) && !home.includes('\n')) look.home = home
+    // On Windows the home it names must be the one whose key started it.
+    const isHome = look.isWindows ? !!winPath(home) && winPath(home) === winPath(at.cwd) : isAbsolute(home)
+    if (ran.exitCode === 0 && isHome && !home.includes('\n')) look.home = home
   } catch (err) {
     if (signal?.aborted) look.homeAsked = undefined // the interrupt killed its run, which is no failure: asked again
     $.ui.log(`signoff: inbox home failed (${err instanceof Error ? err.name : typeof err})`, { to: 'debug' })
   }
   return look.home
+}
+
+// The hooks' notes in projects/, as they read; an unreadable one as undefined.
+async function notes($: Engine, home: string): Promise<({ id?: unknown; root?: unknown } | undefined)[]> {
+  const folder = `${home}/projects`
+  const found = []
+  for (const entry of await $.fs.list(folder)) {
+    if (entry.kind !== 'file' || !entry.name.endsWith('.json') || entry.name.startsWith('.tmp-')) continue
+    found.push((await readJSON($, `${folder}/${entry.name}`).catch(() => undefined)) as { id?: unknown; root?: unknown } | undefined)
+  }
+  return found
 }
 
 // The hooks note each project's root in projects/<id>.json; the session's is the longest root holding the session's
@@ -201,16 +292,16 @@ async function findProject($: Engine, home: string): Promise<string | undefined>
   const session = await $.session.root()
   // A new note (a nested project's, say) changes the folder's time.
   if (at === look.projectsAt && session === look.root) return look.project
-  const real = (await $.fs.stat(session, { resolve: true })).realPath
+  const resolved = (await $.fs.stat(session, { resolve: true })).realPath
+  const real = look.isWindows ? winPath(resolved) : resolved
   if (!real) return undefined
   let best = ''
   let project: string | undefined
-  for (const entry of await $.fs.list(folder)) {
-    if (entry.kind !== 'file' || !entry.name.endsWith('.json') || entry.name.startsWith('.tmp-')) continue
-    const noted = (await readJSON($, `${folder}/${entry.name}`).catch(() => undefined)) as { id?: unknown; root?: unknown } | undefined
-    const root = typeof noted?.root === 'string' ? noted.root.replace(/\/$/, '') : ''
-    if (typeof noted?.id !== 'string' || !ID.test(noted.id) || !isAbsolute(root) || root.length <= best.length) continue
-    if (real === root || real.startsWith(`${root}/`)) {
+  for (const noted of await notes($, home)) {
+    const raw = typeof noted?.root === 'string' ? noted.root.replace(/\/$/, '') : ''
+    const root = look.isWindows ? (winPath(raw) ?? '') : raw
+    if (typeof noted?.id !== 'string' || !ID.test(noted.id) || !(look.isWindows ? root : isAbsolute(root)) || root.length <= best.length) continue
+    if (holds(root, real, look.isWindows ? '\\' : '/')) {
       best = root
       project = noted.id
     }
@@ -447,10 +538,13 @@ async function deliver($: Engine, home: string, project: string, root: string) {
     if (isResend && look.dropped.length) reply = { lines: look.dropped, named: look.dropped.map(d => d.id) }
     else {
       // The session root too: the command checks it is in this project (a nested one the hooks have not noted is not).
-      const ran = await $.process
-        .run([`${$.plugin.root}/bin/signoff`, 'inbox', 'requests', root, project, ...asked], { timeoutMs: 10_000 })
-        .catch(() => undefined)
-      reply = ran && checkReply($, ran, asked) // its stderr is never read
+      const start = await command($, ['inbox', 'requests', root, project, ...asked])
+      let ran
+      if (typeof start !== 'string') {
+        const { argv, ...at } = start
+        ran = await $.process.run(argv, { ...at, timeoutMs: 10_000 }).catch(() => undefined)
+      }
+      reply = ran && checkReply($, ran, asked) // its stderr is never read; no start is a failed hand-over
     }
     if (clears !== look.clears) return
     if (look.root !== root) return void (look.listedAt = -1) // the root moved while the command ran: asked again
@@ -571,7 +665,10 @@ async function reviewRoot($: Engine, signal?: AbortSignal): Promise<string | nul
 // look failed; else undefined.
 async function startInbox($: Engine, signal: AbortSignal): Promise<string | null | undefined> {
   try {
-    const ran = await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'open', '--no-open'], { timeoutMs: 5_000 })
+    const start = await command($, ['inbox', 'open', '--no-open'])
+    if (typeof start === 'string') return undefined
+    const { argv, ...at } = start
+    const ran = await $.process.run(argv, { ...at, timeoutMs: 5_000 })
     if (ran.exitCode !== 0) return undefined
   } catch {
     return undefined // could not start, ran past its time, or the call was interrupted
@@ -596,6 +693,7 @@ function newTopic(now: number, session: string): string {
 // listing gives its entries as they stand, so no link is followed (stat would follow one); a failed listing is no
 // marker there.
 async function projectRoot($: Engine, from: string): Promise<string | undefined> {
+  if (look.isWindows) return undefined // AD-45: never a .git there (a link may reach a share); projects/ only
   const home = await $.env.get('HOME')
   const real = async (path: string) => (await $.fs.stat(path, { resolve: true }).catch(() => undefined))?.realPath
   const homeReal = isAbsolute(home) ? await real(home) : undefined
@@ -626,10 +724,12 @@ async function lastRound($: Engine, root: string, topic: string): Promise<number
 }
 
 // Nothing is awaited from the caller's last check to the spawn. The plan goes on stdin only.
+// shortcut: no Windows key here, as canReview keeps the review off Windows; it needs one once the review runs there.
 function startReview($: Engine, root: string, review: PlanReview, isResume: boolean) {
-  const argv = [`${$.plugin.root}/bin/signoff`, 'plan', '--topic', review.topic, '--folder', planFolder(), ...(isResume ? ['--resume'] : [])]
   // The review's own root: today's may be another project, where --resume would find no round.
-  const child = { stream: $.process.spawn({ argv, cwd: review.root ?? root, input: review.text }), isStopped: false, isResume }
+  const start = launch($, ['plan', '--topic', review.topic, '--folder', planFolder(), ...(isResume ? ['--resume'] : [])], undefined, review.root ?? root)
+  if (!start) return
+  const child = { stream: $.process.spawn({ ...start, input: review.text }), isStopped: false, isResume }
   look.child = child
   void followReview($, child, review.topic)
 }
@@ -1018,10 +1118,12 @@ type Target = { run: number; round: number; item: number; inbox: number }
 // that item, or the list when it is gone). Its stderr may hold that link (no browser opened), so the mod reads
 // neither stream: only the exit code.
 async function openInbox($: Engine, target?: Target): Promise<string> {
-  if (look.isWindows || (await $.env.get('OS')) === 'Windows_NT') return 'Signoff: this command does not work on Windows yet; ask the agent to open the inbox'
   const to = target ? ['--run', `${target.run}`, '--focus', `${target.round}/${target.item}`, '--inbox', `${target.inbox}`] : []
   try {
-    const ran = await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'open', ...to], { timeoutMs: 30_000 })
+    const start = await command($, ['inbox', 'open', ...to])
+    if (typeof start === 'string') return start
+    const { argv, ...at } = start
+    const ran = await $.process.run(argv, { ...at, timeoutMs: 30_000 })
     // Exit 0 also when no browser opened (SSH, no desktop): then the link is on stderr, which a terminal shows.
     if (ran.exitCode === 0) return OPENED
   } catch {
@@ -1046,7 +1148,13 @@ const FAILED: PanelRows = { rounds: [], more: 0, inbox: 0, isFailed: true }
 async function fetchRows($: Engine): Promise<PanelRows> {
   try {
     const root = look.root || (await $.session.root())
-    const ran = await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'rows', root], { timeoutMs: 10_000 })
+    const start = await command($, ['inbox', 'rows', root])
+    if (typeof start === 'string') {
+      $.ui.toast(start)
+      return FAILED
+    }
+    const { argv, ...at } = start
+    const ran = await $.process.run(argv, { ...at, timeoutMs: 10_000 })
     if (ran.exitCode !== 0 || ran.isStdoutTruncated) return FAILED
     const got = JSON.parse(ran.stdout) as { rounds?: unknown; more?: unknown; inbox?: unknown }
     if (!Array.isArray(got?.rounds) || !isIndex(got.more)) return FAILED
@@ -1085,6 +1193,8 @@ async function openPanel($: Engine, isPress: boolean) {
   await update($, rowsA, () => null)
   const rows = await fetchRows($)
   await update($, rowsA, () => rows)
+  // Windows, a key taken only as the live inbox's: no Restart, which would leave no inbox; the user restarts it.
+  if (look.isLiveOnly && !rows.isFailed && (await read($, oldA))) $.ui.toast(OLDER)
 }
 
 async function closePanel($: Engine) {
@@ -1117,8 +1227,14 @@ async function restartInbox($: Engine) {
     }
     // Whether it restarted is the inbox's server_id, not the stop's exit code: stop exits 1 when no inbox answered,
     // and the open then starts a new one. The same id after the open is the old inbox, still running.
+    const start = await command($, ['inbox', 'stop'])
+    if (typeof start === 'string' || look.isLiveOnly) {
+      $.ui.toast(typeof start === 'string' ? start : OLDER) // the stop would leave no inbox this key may start
+      return
+    }
     const before = await serverId($)
-    await $.process.run([`${$.plugin.root}/bin/signoff`, 'inbox', 'stop'], { timeoutMs: 15_000 }).catch(() => undefined)
+    const { argv, ...at } = start
+    await $.process.run(argv, { ...at, timeoutMs: 15_000 }).catch(() => undefined)
     look.inboxKey = null // the next look reads the new inbox.json
     const said = await openInbox($)
     $.ui.toast(said !== OPENED ? said : before !== undefined && (await serverId($)) === before ? NOT_STOPPED : RESTARTED)
@@ -1179,7 +1295,7 @@ async function drawPanel($: Engine, e: DrawInput, isBand: boolean) {
       )}
       {list}
       <Box marginTop={1} gap={3} flexWrap="wrap">
-        {(await read($, oldA)) ? (
+        {(await read($, oldA)) && !look.isLiveOnly ? (
           <Button key="restart" plain {...(isBand ? {} : { hotkey: 'r' })} label={RESTART} onPress={() => restartInbox($)} />
         ) : null}
         <Button key="all" plain {...(isBand ? {} : { hotkey: 'a' })} label={rows?.isFailed ? 'Open the inbox' : 'All projects in the inbox'} onPress={go} />
@@ -1197,7 +1313,6 @@ async function arm($: Engine) {
   look.isArmed = true
   if (hint() !== 'status') $.ui.status(undefined) // a status line stays until replaced, also past a switch in /config
   look.isWindows = (await $.env.get('OS')) === 'Windows_NT'
-  if (look.isWindows) return // the mod has no Windows path yet: nothing to look at
   look.candidates = await candidates($)
   look.leftIds = (await read($, requestsA).catch(() => null))?.out ?? []
   $.clock.every(EVERY, () => void poll($)) // a reload drops it with the module
@@ -1274,11 +1389,11 @@ async function leftAtTurn($: Engine, text: string) {
 }
 
 // Typed at the prompt it opens the panel and says nothing: the command's output row would go into the conversation.
-// A `claude -p` run (origin sdk) has no screen: it opens the inbox, and its output is the line. Windows: a toast.
+// A `claude -p` run (origin sdk) has no screen: it opens the inbox, and its output is the line.
 async function onCommandRun($: Engine, e: Args<'command.run'>) {
+  if (!look.isArmed) look.isWindows = (await $.env.get('OS')) === 'Windows_NT' // arm says it otherwise
   if (e.origin.kind === 'sdk') return { text: (await openInbox($)).replace(/^Signoff: /, '') } // Claude Code prefixes the plugin's name
-  if (look.isWindows || (await $.env.get('OS')) === 'Windows_NT') $.ui.toast(await openInbox($))
-  else await openPanel($, false)
+  await openPanel($, false)
   return {}
 }
 
