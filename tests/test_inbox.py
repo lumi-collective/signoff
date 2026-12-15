@@ -4198,7 +4198,8 @@ class InboxStopping(InboxTest):
         self.assertIn("did not start", err.getvalue())
         # On Windows also -S: no site-packages, so no .pth file runs at the inbox's start (signoff needs none).
         flags = ["-I", "-S", "-B"] if sys.platform == "win32" else ["-I", "-B"]
-        self.assertEqual(started[0][0][:3] + started[0][0][-2:], [sys.executable] + flags + ["inbox", "serve"])
+        head = 1 + len(flags)
+        self.assertEqual(started[0][0][:head] + started[0][0][-2:], [sys.executable] + flags + ["inbox", "serve"])
 
     def test_open_that_meets_a_stopping_inbox_waits_and_starts_a_new_one(self):
         # A connection the old inbox took before its stop gets the stopping reply: no OSError, yet no link either.
