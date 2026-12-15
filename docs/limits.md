@@ -38,6 +38,12 @@ Plan review (how it works, and every case that gets Claude Code's own dialog: [P
   Claude Code by default leaves a Bash write to its auto mode classifier. See [the security model](security.md#what-runs-and-what-leaves-your-machine).
 - Under an organization's managed guard that runs no `classic` hooks of a mod, Claude Code's dialog asks once more
   after an approval. How plan review behaves there was not measured.
+- The plan review's measurements here were made on macOS and Linux. On Windows they are still to be made in a real
+  Claude Code: there the mod has run only in a simulated one, and `signoff plan` in CI.
+- On Windows, `signoff plan` checks its folder for links and then pins it by a handle. A link swapped in between
+  the check and the pin, or a junction made on the pinned folder between two of its checks, is not caught; only
+  someone who can write the project's folders as you can do that. A folder on a mapped network drive or a `subst`
+  of a share is refused (exit 1): the plan then gets Claude Code's own dialog, or the review's did-not-run message.
 - When a review ends without an answer (the session ends, or the plan goes through another way), its round leaves
   the inbox at its next look. The round's files stay until the topic's next plan replaces it. A review that an
   older plugin (before 0.6.2) started still waits in the inbox for up to 14 days, as before.

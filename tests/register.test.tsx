@@ -48,6 +48,8 @@ type World = {
   fsCalls: number
   /** Every path the mod stat'ed or listed, in order. */
   looked: string[]
+  /** Every path the mod asked $.fs.exists about, in order. */
+  existed: string[]
   listFailures: number
   /** A path in listFails refuses one $.fs.list, then leaves the set: a race the next look does not meet. */
   listFails: Set<string>
@@ -183,6 +185,7 @@ function world(
     logs: [],
     fsCalls: 0,
     looked: [],
+    existed: [],
     listFailures: 0,
     listFails: new Set(),
     rootFails: 0,
@@ -249,6 +252,7 @@ function world(
   on('fs.exists', (_, raw) => {
     const e = drive(raw)
     w.fsCalls++
+    w.existed.push(e.path)
     return { value: e.path in w.files || dirOf(e.path).length > 0 }
   })
   const MANIFEST = '/.claude-plugin/plugin.json' // under $.plugin.root, wherever the kit puts it
@@ -436,8 +440,8 @@ function world(
       isStopped: false,
       end: (stdout = '', code = 0, signal = null) => {
         // As signoff plan: the round it answers has its plan file beside it, the plan as it came on stdin.
-        const plan = /^(\/.*)\/round-([0-9]+)\.answers\.json\n$/.exec(stdout)
-        const path = plan && `${plan[1]}/plan-${plan[2]}.md`
+        const plan = /^(\/.*|[A-Za-z]:\\.*)([\\/])round-([0-9]+)\.answers\.json\r?\n$/.exec(stdout)
+        const path = plan && `${plan[1]}${plan[2]}plan-${plan[3]}.md`
         if (path && !(path in w.files) && e.input !== undefined) w.files[path] = { text: e.input, mtimeMs: now }
         settle({ stdout, code, signal })
       },
@@ -2642,7 +2646,8 @@ const PASSES: Pass[] = [
   { name: 'no plan setting (off by default)', options: {}, isFree: true },
   { name: 'an unknown plan setting', options: { plan: 'on' }, isFree: true },
   { name: 'not armed (claude -p, the SDK)', isArmed: false, isFree: true },
-  { name: 'Windows', world: { env: { HOME, OS: 'Windows_NT' } }, isFree: true },
+  // Windows now reaches decide, which looks at the session root (no drive path here): not free, still the dialog.
+  { name: 'Windows with a session root that is no drive path', world: { env: { HOME, OS: 'Windows_NT' } } },
   { name: 'a subagent', input: { plan: PLAN, agentId: 'agent-1' }, isFree: true },
   { name: 'no plan', input: {}, isFree: true },
   { name: 'a plan that is no text', input: { plan: 7 }, isFree: true },
@@ -4299,6 +4304,19 @@ for (const c of [
   })
 }
 
+// Measured on the Mac (2.1.347): the main loop's request carries agent_id and agent_type as keys whose value is
+// undefined. That is the main loop's: the window is taken. (Windows' value is PC-2's to measure.)
+test('in the pass window a request with agent_id and agent_type present as undefined gets the allow', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = world(on)
+  w.plan = held('approved')
+  await start($)
+  const { calling, release } = await inWindow($, w, after)
+  expect(await asks($, CALLED, { agent_id: undefined, agent_type: undefined })).toEqual(ALLOW)
+  expect(await asks($)).toEqual(DIALOG)
+  release()
+  await calling
+})
+
 // ExitPlanMode's one declared key, which Claude Code no longer uses: a Bash grant the user never saw in Signoff.
 test('an approved plan with allowedPrompts passes once, and the allow carries no allowedPrompts', { options: { plan: 'inbox' } }, async ($, on) => {
   const { w, after } = world(on)
@@ -5171,4 +5189,232 @@ test('a lapse on the queue before the start: no inbox is started', { options: { 
   await Promise.all([first, late].map(call => call.catch(() => undefined)))
   await after(1000)
   expect([opens(w), w.toasts, w.spawns]).toEqual([[], [], []])
+})
+
+// Plan review on Windows (#145): the same take-over with the inbox's checked python, the home as the child's working
+// folder and an absolute --folder under the noted project's root. Every Windows decision is a row here; none of
+// them looks for a .git. The mod has not run on real Windows yet: these are the kit's simulated world.
+const WIN_FOLDER = `${WIN_ROOT}\\.signoff`
+const WIN_TOPIC = `${WIN_FOLDER}\\${TOPIC}`
+const WIN_ANSWERS = `${WIN_TOPIC}\\round-01.answers.json`
+const NOT_NOTED_TOAST = "Signoff: this session's project is not noted yet, so Claude Code asks. Run signoff inbox open, then send a message."
+const winPlanArgv = (folder = WIN_FOLDER, ...more: string[]) => winArgv(PY, 'plan', '--topic', TOPIC, '--folder', folder, ...more)
+const WIN_START = winArgv(PY, 'inbox', 'open', '--no-open')
+const winOpens = (w: World) => w.ran.filter(argv => argv.includes('open'))
+const winDead = (w: World) => void (w.files[`${WIN_HOME}/inbox.lock`] = { text: '', mtimeMs: NOW - 60_000 })
+const winHeld = (phase: NonNullable<Plan>['phase']): NonNullable<Plan> => {
+  const h = held(phase)
+  return 'root' in h ? { ...h, root: WIN_CWD } : h
+}
+
+test('Plan review on Windows: a live inbox takes the plan over with the checked python, in the home, with an absolute --folder; Approve passes once', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = winWorld(on)
+  await start($, { cwd: WIN_CWD })
+  expect(await exitPlan($, { plan: `${PLAN}\r\n` })).toEqual({ deny: DENY })
+  await after(1000)
+  expect(w.spawns.map(s => [s.argv, s.cwd, s.input])).toEqual([[winPlanArgv(), WIN_HOME, PLAN]])
+  expect(w.plan).toEqual(winHeld('review'))
+  w.files[WIN_ANSWERS] = { text: answered('approve'), mtimeMs: NOW }
+  w.spawns[0]?.end(`${WIN_ANSWERS}\r\n`) // Python's stdout on Windows ends a line with \r\n
+  await after(1000)
+  await turn($)
+  await after(1000)
+  expect(w.submits.map(s => s.text)).toEqual([approvedText(WIN_ANSWERS)])
+  expect(await exitPlan($)).toEqual(w.nativeAnswer)
+  expect(w.native).toEqual([PLAN])
+  expect([w.toasts, gitLooks(w)]).toEqual([[], []])
+})
+
+// The answers path goes into the model's prompt and is read: on Windows only X:\…\<topic>\round-NN.answers.json.
+const WIN_ANSWER_PATHS: { path: string; isGood?: true }[] = [
+  { path: `${WIN_TOPIC}\\round-02.answers.json`, isGood: true },
+  { path: `${WIN_TOPIC}\\round-0002.answers.json`, isGood: true },
+  { path: `\\\\h\\s\\demo\\.signoff\\${TOPIC}\\round-02.answers.json` },
+  { path: `\\\\?\\${WIN_TOPIC}\\round-02.answers.json` },
+  { path: `\\\\.\\${WIN_TOPIC}\\round-02.answers.json` },
+  { path: `C:\\a\\x:y\\${TOPIC}\\round-02.answers.json` },
+  { path: `C:/a/.signoff/${TOPIC}/round-02.answers.json` },
+  { path: `C:\\a\\.signoff/${TOPIC}\\round-02.answers.json` },
+  { path: `/c/a/.signoff/${TOPIC}/round-02.answers.json` },
+  { path: `${WIN_FOLDER}\\${OLD_TOPIC}\\round-02.answers.json` },
+  { path: `${WIN_TOPIC}\\round-2.answers.json` },
+  { path: `${WIN_FOLDER}\\..\\.signoff\\${TOPIC}\\round-02.answers.json` },
+]
+for (const c of WIN_ANSWER_PATHS) {
+  for (const end of ['\n', '\r\n']) {
+    test(`Plan review on Windows: the answers path ${JSON.stringify(c.path + end)} is ${c.isGood ? 'taken' : 'refused, and never read'}`, { options: { plan: 'inbox' } }, async ($, on) => {
+      const { w, after } = winWorld(on)
+      await start($, { cwd: WIN_CWD })
+      expect(await exitPlan($)).toEqual({ deny: DENY })
+      await after(1000)
+      w.files[c.path] = { text: answered('approve'), mtimeMs: NOW }
+      w.spawns[0]?.end(`${c.path}${end}`)
+      await after(1000)
+      await turn($)
+      await after(1000)
+      expect(w.submits.map(s => s.text)).toEqual([c.isGood ? approvedText(c.path) : DID_NOT_RUN])
+      if (!c.isGood) expect([...w.reads, ...w.looked].filter(p => p.includes('round-'))).toEqual([])
+    })
+  }
+}
+
+type WinNoStart = { name: string; world?: WinWorld; isDead?: true; toast: string; before?: (w: World) => void }
+const WIN_NO_STARTS: WinNoStart[] = [
+  { name: 'a fresh install (no inbox.lock)', world: { lock: false }, toast: NOT_STARTED_TOAST },
+  { name: 'a home from SIGNOFF_INBOX_HOME', world: { env: { ...WIN_ENV, SIGNOFF_INBOX_HOME: WIN_HOME } }, isDead: true, toast: NOT_STARTED_TOAST },
+  { name: 'no python key', world: { python: null }, isDead: true, toast: NOT_STARTED_TOAST },
+  { name: 'a refused key (a relative path)', world: { python: 'python.exe' }, isDead: true, toast: NOT_STARTED_TOAST },
+  { name: 'a live-only key (outside the three folders) with the inbox down', world: { python: 'C:\\Python313\\python.exe' }, isDead: true, toast: NOT_STARTED_TOAST },
+  { name: 'a startable key, the project not noted', isDead: true, toast: NOT_NOTED_TOAST, before: w => void delete w.files[`${WIN_HOME}/projects/${ID}.json`] },
+]
+for (const c of WIN_NO_STARTS) {
+  test(`Plan review on Windows, no live inbox and ${c.name}: nothing starts, the dialog, and a toast`, { options: { plan: 'inbox' } }, async ($, on) => {
+    const { w, after } = winWorld(on, c.world)
+    if (c.isDead) winDead(w)
+    c.before?.(w)
+    w.openStarts = true
+    await start($, { cwd: WIN_CWD })
+    expect(await exitPlan($)).toEqual(w.nativeAnswer)
+    await after(1000, { isAlive: false })
+    expect([winOpens(w), w.spawns, w.toasts, w.native, w.plan]).toEqual([[], [], [c.toast], [PLAN], null])
+    expect(gitLooks(w)).toEqual([])
+    expect(c.toast.length).toBeLessThanOrEqual(120)
+    expect(c.toast).not.toMatch(/[A-Za-z]:\\|\//)
+  })
+}
+
+test('Plan review on Windows, no live inbox, a startable key and a noted project: the inbox is started through the checked python, in the home, and the plan is taken over', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = winWorld(on)
+  winDead(w)
+  w.openStarts = true
+  await start($, { cwd: WIN_CWD })
+  expect(await exitPlan($)).toEqual({ deny: DENY })
+  await after(1000)
+  expect(winOpens(w)).toEqual([WIN_START])
+  expect(w.cwds[w.ran.indexOf(winOpens(w)[0] as string[])]).toBe(WIN_HOME)
+  expect(w.spawns.map(s => [s.argv, s.cwd, s.input])).toEqual([[winPlanArgv(), WIN_HOME, PLAN]])
+  expect([w.toasts, w.native, gitLooks(w)]).toEqual([[STARTED_TOAST], [], []])
+})
+
+// Each test is a fresh load of the mod: the second test is the reload, and says it again.
+for (const name of ['a load', 'the next load']) {
+  test(`Plan review on Windows, a live inbox and the project not noted (${name}): the dialog, and the toast once in that load`, { options: { plan: 'inbox' } }, async ($, on) => {
+    const { w, after } = winWorld(on)
+    delete w.files[`${WIN_HOME}/projects/${ID}.json`]
+    await start($, { cwd: WIN_CWD })
+    await after(5000)
+    expect(await exitPlan($)).toEqual(w.nativeAnswer)
+    expect(await exitPlan($)).toEqual(w.nativeAnswer)
+    await after(1000)
+    expect([winOpens(w), w.spawns, w.toasts, w.native]).toEqual([[], [], [NOT_NOTED_TOAST], [PLAN, PLAN]])
+    expect(gitLooks(w)).toEqual([])
+  })
+}
+
+test('Plan review on Windows, a live inbox whose project look throws at the call: the dialog and the not-noted toast', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = winWorld(on)
+  await start($, { cwd: WIN_CWD })
+  await after(5000)
+  // A new note changes the folder's time, so the call lists it again, and that listing fails.
+  w.files[`${WIN_HOME}/projects/${'b'.repeat(16)}.json`] = { text: JSON.stringify({ schema: 1, id: 'b'.repeat(16), root: 'D:\\b', name: 'b' }), mtimeMs: NOW + 10_000 }
+  w.listFails.add(`${WIN_HOME}/projects`)
+  expect(await exitPlan($)).toEqual(w.nativeAnswer)
+  await after(1000)
+  expect([winOpens(w), w.spawns, w.toasts, gitLooks(w)]).toEqual([[], [], [NOT_NOTED_TOAST], []])
+})
+
+test('Plan review on Windows, a live inbox and a noted project but no usable key at the call: the dialog, and no toast', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = winWorld(on)
+  await start($, { cwd: WIN_CWD })
+  await after(5000) // the look found the home
+  delete w.files[PY] // that Python was removed since
+  expect(await exitPlan($)).toEqual(w.nativeAnswer)
+  await after(1000)
+  expect([w.ran.filter(argv => argv.includes('plan')), w.spawns, w.toasts, w.plan, gitLooks(w)]).toEqual([[], [], [], null, []])
+})
+
+test('Plan review on Windows, a live inbox and no key this load (no home): the dialog, and no toast', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = winWorld(on, { python: null })
+  await start($, { cwd: WIN_CWD })
+  await after(5000)
+  expect(await exitPlan($)).toEqual(w.nativeAnswer)
+  await after(1000)
+  expect([w.ran, w.spawns, w.toasts, gitLooks(w)]).toEqual([[], [], [], []])
+})
+
+for (const [name, real] of [
+  ['a UNC share', '\\\\host\\share\\demo\\src'],
+  ['a \\\\?\\ path', `\\\\?\\${WIN_CWD}`],
+  ['a device path', `\\\\.\\${WIN_CWD}`],
+] as const) {
+  test(`Plan review on Windows, a session root that resolves to ${name}: the dialog, nothing starts, no toast`, { options: { plan: 'inbox' } }, async ($, on) => {
+    const { w, after } = winWorld(on, { links: { [WIN_CWD]: real } })
+    await start($, { cwd: WIN_CWD })
+    await after(5000)
+    expect(await exitPlan($)).toEqual(w.nativeAnswer)
+    await after(1000)
+    expect([winOpens(w), w.spawns, w.toasts, w.plan, gitLooks(w)]).toEqual([[], [], [], null, []])
+  })
+}
+
+// The plan folder is looked at with $.fs.stat without resolve before the mod lists it: a link or junction anywhere
+// below the root (or below the drive, for an absolute setting) is the dialog, and it is never listed or tested.
+const WIN_LINKED: { name: string; folder?: string; link: string }[] = [
+  { name: 'a .signoff link', link: WIN_FOLDER },
+  { name: 'a topic folder link', link: WIN_TOPIC },
+  { name: 'a junction in the middle of a two-segment folder setting', folder: '_bmad-output/decisions', link: `${WIN_ROOT}\\_bmad-output` },
+  { name: 'a junction as the last segment of that setting', folder: '_bmad-output/decisions', link: `${WIN_ROOT}\\_bmad-output\\decisions` },
+  { name: 'an absolute folder setting with a link in it', folder: 'D:\\data\\decisions', link: 'D:\\data' },
+]
+for (const c of WIN_LINKED) {
+  test(`Plan review on Windows, ${c.name}: the dialog, and nothing under it is listed`, { options: { plan: 'inbox', ...(c.folder && { folder: c.folder }) } }, async ($, on) => {
+    const { w, after } = winWorld(on, { links: { [c.link]: 'E:\\else' } })
+    await start($, { cwd: WIN_CWD })
+    await after(5000)
+    expect(await exitPlan($)).toEqual(w.nativeAnswer)
+    await after(1000)
+    expect([w.spawns, w.toasts, w.plan, gitLooks(w)]).toEqual([[], [], null, []])
+    const touched = [...w.existed, ...w.looked.filter(p => p.startsWith('list:')).map(p => p.slice(5)), ...w.reads]
+    expect(touched.filter(p => p.startsWith(c.link))).toEqual([])
+  })
+}
+
+for (const [folder, absolute] of [
+  ['_bmad-output/decisions', `${WIN_ROOT}\\_bmad-output\\decisions`],
+  ['D:\\decisions', 'D:\\decisions'],
+  ['D:/decisions', 'D:\\decisions'],
+] as const) {
+  test(`Plan review on Windows: the folder setting ${JSON.stringify(folder)} goes as --folder ${JSON.stringify(absolute)}`, { options: { plan: 'inbox', folder } }, async ($, on) => {
+    const { w, after } = winWorld(on)
+    await start($, { cwd: WIN_CWD })
+    expect(await exitPlan($)).toEqual({ deny: DENY })
+    await after(1000)
+    expect(w.spawns.map(s => [s.argv, s.cwd])).toEqual([[winPlanArgv(absolute), WIN_HOME]])
+    expect(gitLooks(w)).toEqual([])
+  })
+}
+
+test('Plan review on Windows: a load restarts a kept review with --resume through the checked python', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = winWorld(on)
+  w.plan = winHeld('review')
+  await start($, { cwd: WIN_CWD })
+  await after(1000)
+  expect(w.spawns.map(s => [s.argv, s.cwd, s.input])).toEqual([[winPlanArgv(WIN_FOLDER, '--resume'), WIN_HOME, PLAN]])
+  expect(gitLooks(w)).toEqual([])
+})
+
+// A respawn whose key was refused meanwhile is a failed start: the did-not-run message and toast, no second child.
+test('Plan review on Windows: a respawn with the key refused meanwhile is the did-not-run path', { options: { plan: 'inbox' } }, async ($, on) => {
+  const { w, after } = winWorld(on)
+  w.plan = { ...winHeld('review'), after: 1 }
+  await start($, { cwd: WIN_CWD })
+  await after(1000)
+  expect(w.spawns).toHaveLength(1)
+  delete w.files[PY]
+  w.files[WIN_ANSWERS] = { text: answered('approve'), mtimeMs: NOW }
+  w.spawns[0]?.end(`${WIN_ANSWERS}\r\n`) // round 1, not above the take-over's: an older review's, so it respawns
+  await after(1000)
+  await turn($)
+  await after(1000)
+  expect([w.spawns.length, w.submits.map(s => s.text), w.toasts]).toEqual([1, [DID_NOT_RUN], [FAILED_TOAST]])
 })

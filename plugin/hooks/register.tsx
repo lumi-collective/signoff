@@ -13,7 +13,8 @@ import type { PanelRows, PlanReview } from '../types'
 // Open and /signoff:open open the panel: this project's open rounds from `signoff inbox rows`, run once per opening.
 
 type Engine = EngineInterface
-type Child = { stream: ReturnType<Engine['process']['spawn']>; isStopped: boolean; isResume: boolean } // signoff plan, as this load runs it
+// signoff plan, as this load runs it; no stream: a start that could not be made (Windows, no key), a failed start
+type Child = { stream: ReturnType<Engine['process']['spawn']> | undefined; isStopped: boolean; isResume: boolean }
 type Verdict = { deny: string } | 'native' | 'pass'
 type DrawInput = RenderInput<'Pane'> | RenderInput<'AbovePrompt'>
 type Line = { id: string; line: string } // a request's line, as checkReply took it
@@ -72,6 +73,9 @@ const FAILED_TOAST = 'Signoff: after a plugin update: /signoff:open, then Restar
 const STARTED_TOAST = 'Signoff: the inbox was not running, so the plan review started it. The plan waits for you there.'
 const STARTED_ANSWER_TOAST = 'Signoff: the inbox was not running, so the plan review started it.'
 const NOT_STARTED_TOAST ='Signoff: the inbox did not start for this plan; run signoff inbox open in a terminal. Claude Code asks this time.'
+// Windows only, once per load: there the project comes from the hooks' notes alone, and a session can be in a
+// project they have not noted yet (no .git is looked for there).
+const NOT_NOTED_TOAST = "Signoff: this session's project is not noted yet, so Claude Code asks. Run signoff inbox open, then send a message."
 const OPENED = 'Signoff: the inbox is open; no browser window? Run signoff inbox open in a terminal'
 const RESTART = 'Restart the inbox (older than this plugin; open pages close)'
 const RESTARTED = 'Signoff: the inbox restarted; pages open before it are closed'
@@ -154,6 +158,7 @@ const look = {
   window: undefined as { text: string; file: unknown; isUsed: boolean } | undefined,
   lapses: 0, // main-loop ExitPlanMode calls past their hook budget: one during a decision opens no window
   mayApprove: false, // an approval may be kept: only then does a prompt outside plan mode cost a $ call
+  isNotNotedToasted: false, // Windows: NOT_NOTED_TOAST was shown in this load
 }
 
 const hint = () => (look.options.hint === 'status' || look.options.hint === 'off' ? look.options.hint : 'band')
@@ -296,6 +301,23 @@ async function notes($: Engine, home: string): Promise<({ id?: unknown; root?: u
   return found
 }
 
+// The note whose root is the longest holding real (a real path, on Windows as winPath gives it): its id, and its root
+// as noted.
+function longest(found: ({ id?: unknown; root?: unknown } | undefined)[], real: string): { id: string; root: string } | undefined {
+  let best = ''
+  let project: { id: string; root: string } | undefined
+  for (const noted of found) {
+    const raw = typeof noted?.root === 'string' ? noted.root.replace(/\/$/, '') : ''
+    const root = look.isWindows ? (winPath(raw) ?? '') : raw
+    if (typeof noted?.id !== 'string' || !ID.test(noted.id) || !(look.isWindows ? root : isAbsolute(root)) || root.length <= best.length) continue
+    if (holds(root, real, look.isWindows ? '\\' : '/')) {
+      best = root
+      project = { id: noted.id, root: raw }
+    }
+  }
+  return project
+}
+
 // The hooks note each project's root in projects/<id>.json; the session's is the longest root holding the session's
 // root, as the monitor fixed its project at the session's start: a Bash `cd` does not move it.
 async function findProject($: Engine, home: string): Promise<string | undefined> {
@@ -307,17 +329,7 @@ async function findProject($: Engine, home: string): Promise<string | undefined>
   const resolved = (await $.fs.stat(session, { resolve: true })).realPath
   const real = look.isWindows ? winPath(resolved) : resolved
   if (!real) return undefined
-  let best = ''
-  let project: string | undefined
-  for (const noted of await notes($, home)) {
-    const raw = typeof noted?.root === 'string' ? noted.root.replace(/\/$/, '') : ''
-    const root = look.isWindows ? (winPath(raw) ?? '') : raw
-    if (typeof noted?.id !== 'string' || !ID.test(noted.id) || !(look.isWindows ? root : isAbsolute(root)) || root.length <= best.length) continue
-    if (holds(root, real, look.isWindows ? '\\' : '/')) {
-      best = root
-      project = noted.id
-    }
-  }
+  const project = longest(await notes($, home), real)?.id
   // The notes on the requests folder were the other project's, as at a /clear.
   if (project !== look.project) Object.assign(look, { listedAt: -1, isCut: false, failures: 0, retryAt: 0, dropped: [] })
   // The command checked the old root only (a nested project the hooks have not noted is not this one): it is asked again.
@@ -725,12 +737,13 @@ async function projectRoot($: Engine, from: string): Promise<string | undefined>
 // The highest round or plan number in the topic folder at a take-over, as signoff plan numbers them, so a resumed
 // child's answer from a round not above it is an older review's: no clock decides that. 0 with no folder yet;
 // undefined when it cannot be known, and then a resumed child takes no answer.
-async function lastRound($: Engine, root: string, topic: string): Promise<number | undefined> {
+// winBase: on Windows, the absolute folder the child gets, whose path was checked for links (winPrep, unlinked).
+async function lastRound($: Engine, root: string, topic: string, winBase?: string): Promise<number | undefined> {
   try {
     const folder = planFolder()
-    const base = isAbsolute(folder) ? folder : await projectRoot($, root).then(r => r && `${r}/${folder}`)
+    const base = look.isWindows ? winBase : isAbsolute(folder) ? folder : await projectRoot($, root).then(r => r && `${r}/${folder}`)
     if (!base) return undefined
-    const dir = `${base}/${topic}`
+    const dir = look.isWindows ? `${base}\\${topic}` : `${base}/${topic}`
     if (!(await $.fs.exists(dir))) return 0
     let n = 0
     for (const entry of await $.fs.list(dir)) n = Math.max(n, Number(/^(?:round|plan)-([0-9]+)\./.exec(entry.name)?.[1] ?? 0))
@@ -740,13 +753,51 @@ async function lastRound($: Engine, root: string, topic: string): Promise<number
   }
 }
 
-// Nothing is awaited from the caller's last check to the spawn. The plan goes on stdin only.
-// shortcut: no Windows key here, as canReview keeps the review off Windows; it needs one once the review runs there.
-function startReview($: Engine, root: string, review: PlanReview, isResume: boolean) {
+// What a start needs: the --folder, and on Windows the checked key. macOS and Linux: at once, with no $ call.
+type Prep = { folder: string; key?: Key; under?: string } // under: where the folder's own parts begin (Windows)
+const posixPrep = (): Prep => ({ folder: planFolder() })
+
+// Windows: the key, checked now, and the absolute folder under the review's own root's noted project root (the hooks'
+// notes, never a .git); undefined when either is missing, which a new review answers with Claude Code's own dialog
+// and a respawn with the did-not-run path.
+async function winPrep($: Engine, root: string): Promise<Prep | undefined> {
+  try {
+    const key = await pythonKey($)
+    if (typeof key === 'string') return undefined
+    const folder = planFolder().replace(/\//g, '\\').replace(/\\+$/, '')
+    if (winPath(folder)) return { folder, key, under: folder.slice(0, 2) }
+    if (/^\\|:/.test(folder)) return undefined // \x is under the current drive, C:x under its folder: no root's
+    const real = winPath((await $.fs.stat(root, { resolve: true })).realPath)
+    const noted = real && longest(await notes($, key.home), real)
+    const under = noted && noted.root.replace(/\//g, '\\').replace(/\\+$/, '')
+    return under && winPath(`${under}\\${folder}`) ? { folder: `${under}\\${folder}`, key, under } : undefined
+  } catch {
+    return undefined
+  }
+}
+
+// Windows, before the mod lists a plan folder: each part of it below the noted root (or the drive, for an absolute
+// setting) and the topic folder, by $.fs.stat without resolve, so no link is followed. 'link' for a link or junction,
+// 'missing' at the first part that is not there (nothing below it is either), else 'ok'.
+async function unlinked($: Engine, prep: Prep, topic: string): Promise<'link' | 'missing' | 'ok'> {
+  let path = prep.under as string
+  const parts = `${prep.folder}\\${topic}`.slice(path.length + 1).split('\\')
+  for (const part of parts) {
+    path = `${path}\\${part}`
+    const stat = await $.fs.stat(path).catch(() => undefined)
+    if (!stat) return 'missing'
+    if (stat.isLink) return 'link'
+  }
+  return 'ok'
+}
+
+// Nothing is awaited from the caller's last check to the spawn. The plan goes on stdin only. No prep: a start that
+// could not be made, which ends as a failed start does.
+function startReview($: Engine, root: string, review: PlanReview, isResume: boolean, prep: Prep | undefined) {
   // The review's own root: today's may be another project, where --resume would find no round.
-  const start = launch($, ['plan', '--topic', review.topic, '--folder', planFolder(), ...(isResume ? ['--resume'] : [])], undefined, review.root ?? root)
-  if (!start) return
-  const child = { stream: $.process.spawn({ ...start, input: review.text }), isStopped: false, isResume }
+  const args = prep && ['plan', '--topic', review.topic, '--folder', prep.folder, ...(isResume ? ['--resume'] : [])]
+  const start = args && launch($, args, prep.key, review.root ?? root)
+  const child = { stream: start && $.process.spawn({ ...start, input: review.text }), isStopped: false, isResume }
   look.child = child
   void followReview($, child, review.topic)
 }
@@ -758,16 +809,18 @@ function stopReview() {
   if (!child) return
   child.isStopped = true
   look.child = undefined
-  void child.stream.return(undefined as never).catch(() => undefined)
+  void child.stream?.return(undefined as never).catch(() => undefined)
 }
 
 async function followReview($: Engine, child: Child, topic: string) {
   let out = ''
   let isExit0 = false
   try {
-    for await (const piece of child.stream) if (piece.stream === 'stdout' && out.length <= MAX_LINE + 1) out += piece.text // stderr is never kept
-    const { code, signal } = await child.stream.result
-    isExit0 = code === 0 && signal === null
+    if (child.stream) {
+      for await (const piece of child.stream) if (piece.stream === 'stdout' && out.length <= MAX_LINE + 1) out += piece.text // stderr is never kept
+      const { code, signal } = await child.stream.result
+      isExit0 = code === 0 && signal === null
+    }
   } catch {
     // rejected: it could not start, the mod stopped it, or an unload killed it; settleReview tells them apart
   }
@@ -782,7 +835,10 @@ async function followReview($: Engine, child: Child, topic: string) {
 // One line: an absolute path to a round's answers file in that topic folder. It goes into the model's prompt.
 function answersPath(out: string, topic: string): string | undefined {
   const path = out.replace(/\r?\n$/, '')
-  if (!path.startsWith('/') || path.length > MAX_LINE || NOT_ONE_LINE.test(path)) return undefined
+  if (path.length > MAX_LINE || NOT_ONE_LINE.test(path)) return undefined
+  // Windows: X:\… as AD-45 takes it (never \\, \\?\ or \\.\, so no read opens a share), with no /.
+  if (look.isWindows) return winPath(path) && !path.includes('/') && new RegExp(`\\\\${topic}\\\\round-[0-9]{2,4}\\.answers\\.json$`).test(path) ? path : undefined
+  if (!path.startsWith('/')) return undefined
   return new RegExp(`/${topic}/round-[0-9]{2,4}\\.answers\\.json$`).test(path) ? path : undefined
 }
 
@@ -853,7 +909,9 @@ async function settleReview($: Engine, child: Child, path: string | undefined): 
     const server = path === undefined ? ((await serverId($)) ?? '') : undefined
     if (child.isStopped) return false
     if (!answer) {
-      startReview($, look.root, held, false) // no answer, no failure, no wake: the round this review never got
+      const prep = look.isWindows ? await winPrep($, held.root ?? look.root) : posixPrep()
+      if (child.isStopped) return false
+      startReview($, look.root, held, false, prep) // no answer, no failure, no wake: the round this review never got
       return false
     }
     const { phase, text } = answer
@@ -941,7 +999,10 @@ async function resumeReview($: Engine) {
   if (!root) return // kept: the next ExitPlanMode starts it again
   const session = (await $.session.id()).slice(0, 8)
   const held = await read($, planA)
-  if (held?.phase === 'review' && isOwn(held, session)) startReview($, root, held, true)
+  if (held?.phase !== 'review' || !isOwn(held, session)) return
+  const prep = look.isWindows ? await winPrep($, held.root ?? root) : posixPrep()
+  if (look.isWindows && look.child) return // one started while the key was checked
+  startReview($, root, held, true, prep)
 }
 
 // What an ExitPlanMode with a plan gets: Claude Code's own path, the approved plan's one pass, or a fixed deny.
@@ -966,10 +1027,19 @@ async function decide($: Engine, text: string, signal: AbortSignal, lapses: numb
     look.wake = undefined
     return isTaken ? 'pass' : 'native'
   }
+  // Windows: only a local drive root (a share's would reach a server); its realPath is the one resolve.
+  if (look.isWindows && !(await isLocalRoot($))) return 'native'
   let root = await reviewRoot($, signal)
+  if (root === null && look.isWindows) return notNoted($) // the inbox lives: the hooks have not noted the project
   // No live inbox: started for every call a live one would take (a kept review and a running child too), never after
   // a failure with no server_id, an interrupt or a lapse (also one on the queue), nor where no review could run.
-  const isStart = root === undefined && look.offFor !== '' && !signal.aborted && look.lapses === lapses && (await canStart($))
+  const can = root === undefined && look.offFor !== '' && !signal.aborted && look.lapses === lapses && (await canStart($))
+  if (can === NOT_NOTED_TOAST) return notNoted($)
+  if (typeof can === 'string') {
+    $.ui.toast(can)
+    return 'native'
+  }
+  const isStart = can
   if (isStart) {
     root = await startInbox($, signal)
     // Past its budget the call took Claude Code's own path already: no state, no child, no toast.
@@ -984,10 +1054,32 @@ async function decide($: Engine, text: string, signal: AbortSignal, lapses: numb
 }
 
 // Whether a started inbox could take the call: the session in a project by project_root()'s rule, and its root and
-// folder one line. Else nothing starts and nothing is said, as with a live inbox.
-async function canStart($: Engine): Promise<boolean> {
+// folder one line. Else nothing starts and nothing is said, as with a live inbox. Windows: a home with an inbox.lock
+// (never SIGNOFF_INBOX_HOME's), a key the panel could start and a noted project; else the toast that says why.
+async function canStart($: Engine): Promise<boolean | string> {
   const root = await $.session.root()
-  return !!(await projectRoot($, root)) && !NOT_ONE_LINE.test(root + planFolder())
+  if (!look.isWindows) return !!(await projectRoot($, root)) && !NOT_ONE_LINE.test(root + planFolder())
+  if (NOT_ONE_LINE.test(root + planFolder())) return false
+  const home = look.candidates[0]
+  if (!home || look.isOwnHome || !(await $.fs.exists(`${home}/inbox.lock`))) return NOT_STARTED_TOAST
+  if (await alive($, home)) return false // it lives, and this load has no home there: its key was refused
+  if (typeof (await pythonKey($)) === 'string') return NOT_STARTED_TOAST
+  return (await findProject($, home).catch(() => undefined)) ? true : NOT_NOTED_TOAST
+}
+
+async function isLocalRoot($: Engine): Promise<boolean> {
+  try {
+    return !!winPath((await $.fs.stat(await $.session.root(), { resolve: true })).realPath)
+  } catch {
+    return false
+  }
+}
+
+// Windows: the call goes to Claude Code's dialog, and once per load a toast says why and what to do.
+function notNoted($: Engine): Verdict {
+  if (!look.isNotNotedToasted) $.ui.toast(NOT_NOTED_TOAST)
+  look.isNotNotedToasted = true
+  return 'native'
 }
 
 // The call's verdict once an inbox lives and the session's root is known.
@@ -1000,8 +1092,9 @@ async function takeOver($: Engine, text: string, signal: AbortSignal, held: Plan
   }
   if (look.child) return { deny: OPEN_DENY }
   if (held?.phase === 'review') {
+    const prep = look.isWindows ? await winPrep($, held.root ?? root) : posixPrep()
     if (signal.aborted) return 'native'
-    startReview($, root, held, true) // the same round, with the text it holds
+    startReview($, root, held, true, prep) // the same round, with the text it holds
     return { deny: held.text === text ? DENY : OPEN_DENY }
   }
   // An answer still waiting for a hand-over was never sent: another text does not drop it unseen.
@@ -1009,9 +1102,14 @@ async function takeOver($: Engine, text: string, signal: AbortSignal, held: Plan
     if (held.phase === 'revise') return { deny: REVISE_DENY }
     if (held.phase === 'answered') return { deny: ANSWERED_DENY }
   }
+  const prep = look.isWindows ? await winPrep($, root) : posixPrep()
+  if (!prep) return 'native' // Windows: no key, or no noted root for the folder
   const since = await $.clock.now() // before the child: no answer of an older review is as new
   const topic = held?.topic ?? newTopic(since, session)
-  const after = await lastRound($, root, topic)
+  // Windows: no link below the root is followed, or listed by lastRound (a link to a share would reach a server).
+  const where = look.isWindows ? await unlinked($, prep, topic) : 'ok'
+  if (where === 'link') return 'native'
+  const after = where === 'missing' ? 0 : await lastRound($, root, topic, prep.folder)
   const review: PlanReview = { topic, text, phase: 'review', wake: null, since, root, ...(after !== undefined && { after }) }
   if (signal.aborted) return 'native'
   await update($, planA, () => review) // before the child, so its end finds the review
@@ -1022,7 +1120,7 @@ async function takeOver($: Engine, text: string, signal: AbortSignal, held: Plan
     return 'native'
   }
   look.wake = undefined // a kept wake goes with the new review
-  startReview($, root, review, false)
+  startReview($, root, review, false, prep)
   return { deny: DENY }
 }
 
@@ -1038,7 +1136,7 @@ async function endPlan($: Engine) {
 }
 
 function canReview(text: string): boolean {
-  if (planReview() === 'off' || !look.isArmed || look.isWindows || !text) return false
+  if (planReview() === 'off' || !look.isArmed || !text) return false
   return new TextEncoder().encode(text).length <= MAX_PLAN
 }
 

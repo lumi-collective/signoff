@@ -87,6 +87,18 @@ a prompt you send outside plan mode, turning the Plan review setting off, or an 
 quit or restart Claude Code. A root or folder setting with a control, format or separator character gets no plan
 review.
 
+On Windows the plan review trusts what the rest of the mod trusts there, and nothing more. It runs `signoff plan`
+and `signoff inbox open` only through the checked `python` key above, with the Signoff home as the working folder,
+never a `.git` look: the project and the root a relative folder setting goes under come from the hooks' notes, and
+`--folder` is always absolute. It takes the call over only when the session's root resolves to a local drive path
+(never `\\`), and before it lists the plan folder it checks each part below that root, and the topic folder, without
+following a link: a link or junction there gets Claude Code's own dialog, so no listing reaches a share. The answers
+path must be `X:\...\<topic>\round-NN.answers.json`; any other is not read. `signoff plan` checks its folder again
+before its first file operation: a drive path, no link or junction on it, and no part that resolves to a share
+(a mapped drive or a `subst`). It then holds the topic folder open with a handle that shares no delete, so the folder
+and its parents cannot be renamed meanwhile, walks the path again and checks that it names the same folder, and
+checks after each file it creates that the folder did not become a junction.
+
 The mod takes one line from the process: the answers path, checked to be one line in that topic folder. From that
 file it reads only `done`, `saved`, the plan item's `choice` and `source`, and whether its `comment` or `lines`,
 or the round's `free_text` (Anything else), hold anything, never their text. It reads at most 4 MiB, and a larger

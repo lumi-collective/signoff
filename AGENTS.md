@@ -314,8 +314,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   Plan review (AD-29): its hooks, registered only with `plan` `inbox` at the load (a change reloads the mod), are
   `tool.call` on `ExitPlanMode`, `classic.UserPromptSubmit` and `classic.PermissionRequest`, which answers that
   call's permission request for an approved plan. It takes a call
-  over only when the `plan` option is `inbox` (off by default; any other value is off), it has armed, not on
-  Windows, the inbox is live or it started one (below), the session's project found (one the hooks noted in
+  over only when the `plan` option is `inbox` (off by default; any other value is off), it has armed, the inbox is live or it started one (below), the session's project found (one the hooks noted in
   `projects/`, else by `projectRoot`, the copy of `project_root()`, as a gate only: the root stays the session's)
   (checked at the call, also with `hint` `off`), the session id's first 8 characters are letters, digits or
   hyphens, the session root and the `folder` setting hold no control, format or separator character (the answers
@@ -331,7 +330,15 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   after it the call goes on as above, and a deny comes with a fixed toast that the inbox was started (that the plan
   waits there only with the plain deny, a new review or a kept one of the same text); else `next(e)` and a fixed
   toast that names `signoff inbox open`. A lapse or an interrupt seen after the start gives `next(e)`, with no
-  state, child or toast.
+  state, child or toast. On Windows it also needs a session root whose real path is a local drive path (`X:\...`,
+  never `\\`), starts `signoff plan` through the checked `python` (see the mod rule) with the home as its working
+  folder and an absolute `--folder` under the noted project's root, and takes the answers path only as
+  `X:\...\<topic>\round-NN.answers.json`; no `projectRoot`. It starts an inbox there only with a lock in a default
+  home, a `python` the panel could start and a noted project, else that toast; with no noted project (or a failed
+  look for it), `next(e)` and, once per load, a fixed toast that the project is not noted yet and what to do. A key
+  refused at a respawn is a failed start. Before it lists the plan folder it checks each part below the root (below
+  the drive for an absolute setting) and the topic folder with `$.fs.stat` without `resolve`: a link or junction
+  is `next(e)`. Tests: `register.test.tsx` "Plan review on Windows".
   On exit 0 its stdout must be one line, an absolute path ending `/<topic>/round-NN.answers.json` with no control,
   format or separator character, at most 4096 characters; stderr is never kept. Of that file (at most 4 MiB, what
   `$.fs.read` takes) it uses only `done`, `saved`, the `plan` item's `choice` and `source`, and whether its
@@ -611,7 +618,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   nothing written. Then it makes the topic folder as `mkdir -p` does (one it cannot make: exit 1, "cannot write
   in") and opens it with `O_DIRECTORY | O_NOFOLLOW`
   (a link swapped in since the check: exit 1; either exit writes no file, but folders the `mkdir` made can stay
-  behind, empty), and through that descriptor (`dir_fd`; on Windows by path) creates,
+  behind, empty), and through that descriptor (`dir_fd`; on Windows by path, in the folder pinned by a handle that
+  shares no delete) creates,
   each `O_EXCL | O_NOFOLLOW`: for every older open round (no outcome file, no answers file that says done)
   `round-NN.outcome.json` `{log: "signoff plan", line: "replaced by round-MM", date}`, then `plan-MM.md` (the cut
   bytes) and `round-MM.json` (`plan_round`: every text a `PLAN_*` constant; one item `plan`, Approve and Ask for
@@ -623,8 +631,12 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   round. It waits as a waiter on that one round, never a page run, its `runs/` entry's `mode` `plan`: once
   that run ended or died, its round counts nowhere, parked too, gets no answer request (the mod's wake is its way
   back) and stays until the topic's next plan replaces it. When the inbox does not take the round in, it closes it (`not shown: the inbox is older than this plugin;
-  restart it`) and exits 1. Tests: `test_cli.py::CliPlan`, `test_contract_http.py::Plan`, `test_inbox.py::InboxPlan`,
-  `e2e_browser.py::run_plan`.
+  restart it`) and exits 1. On Windows, before its first file operation (`--resume` too), it refuses with exit 1,
+  nothing written, a `--folder` that is not drive-absolute, has a name-surrogate reparse point on its path, or whose
+  nearest existing folder resolves to `\\`; after the pin it walks the path again and matches the folder's
+  `(st_dev, st_ino)`, and after each create it checks that the pin is no reparse point. A link made between the
+  check and the pin is a same-user limit (`docs/limits.md`). Tests: `test_cli.py::CliPlan+CliPlanWindows`,
+  `test_contract_http.py::Plan`, `test_inbox.py::InboxPlan`, `e2e_browser.py::run_plan`.
 - **The hooks cost a session nothing.** They run in every Claude Code session of everyone who installs the
   plugin, so `inbox hook` always exits 0 (exit 2 would block a prompt or a stop), prints nothing (SessionStart and
   UserPromptSubmit stdout goes into the model's context) but the hand-over below, and writes nothing while
@@ -749,7 +761,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   take, a usage error, exit 1, nothing written. `signoff plan` exits as a waiter does (0 Done, 130 Ctrl+C, SIGTERM or SIGHUP; also 0 at once for a
   `--resume` whose round is done), and 1 for bad input (a usage error, stdin not UTF-8, empty or over
   `MAX_ATTACHMENT` once cut, a `--topic` off its pattern, a relative `--folder` outside any project, a topic folder
-  that is a link or a file), when no inbox is live, or when a live run waits on an older open round of the topic,
+  that is a link or a file, a `--folder` not on this computer, or with a link or junction on its path (Windows)),
+  when no inbox is live, or when a live run waits on an older open round of the topic,
   each with one stderr line and nothing written; 1 when the topic folder cannot be made (a read-only decisions
   folder, say) or opened as a folder of its own (a link swapped in, say), with no file written, though an empty
   folder the `mkdir` made can stay behind; 1 when a file it creates is already there (another writer since its
