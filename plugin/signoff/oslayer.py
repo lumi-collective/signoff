@@ -1,8 +1,10 @@
 """The Windows calls of the inbox's home check (AD-38): the home's owner, a walk of all it holds, and its protected
-DACL; a file's owner; and the inbox's control socket (AD-37), an AF_UNIX socket that Python on Windows cannot make.
-ctypes loads inside the functions, so the file loads on every OS; only inbox.py imports it, on Windows. It reads no
+DACL; a file's owner; the interpreter inbox.json names for the mod (AD-44); and the inbox's control socket (AD-37),
+an AF_UNIX socket that Python on Windows cannot make. ctypes loads inside the functions, so the file loads on every
+OS; only inbox.py imports it, on Windows. It reads no
 JSON and imports none of the plugin's other files. The SID and ACL bytes are read and built in plain Python, so the
 tests check that part on every OS."""
+import ntpath  # the python key's walk splits a Windows path, the same on every OS for the tests
 import os
 import select
 import socket  # also runs WSAStartup, which Winsock needs before WSASocketW
@@ -16,6 +18,13 @@ FULL = 0x1F01FF  # FILE_ALL_ACCESS, SDDL's FA
 INHERIT = 0x03  # OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
 INHERITED = 0x10  # INHERITED_ACE
 SYSTEM, ADMINS, OWNER_RIGHTS = "S-1-5-18", "S-1-5-32-544", "S-1-3-4"
+TRUSTED_INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+INHERIT_ONLY = 0x08  # INHERIT_ONLY_ACE
+GENERIC_ALL, GENERIC_WRITE = 0x10000000, 0x40000000
+# The python key's rights (AD-44). On the .exe and its folder: write data or add a file, append or add a folder,
+# delete a child, delete, WRITE_DAC, WRITE_OWNER. Above them only what renames a folder or takes it over.
+NEAR = 0x2 | 0x4 | 0x40 | 0x10000 | 0x40000 | 0x80000 | GENERIC_ALL | GENERIC_WRITE
+FAR = 0x40 | 0x10000 | 0x40000 | 0x80000 | GENERIC_ALL
 ALLOW = (0, 5, 9, 11)  # ACCESS_ALLOWED, its object, callback and callback object kinds
 DENY = (1, 6, 10, 12)  # the same for deny: they only take rights away
 TODO = "restore the home's permissions or move the home away (nothing in it was removed)"
@@ -302,6 +311,58 @@ def owned(path):
             api.CloseHandle(h)
     except Exception:
         return False
+
+
+def gives(acl, trusted, rights):
+    """What in a DACL gives anyone outside trusted one of rights, or None. An inherit-only ACE gives nothing on the
+    entry itself, and a deny ACE only takes away."""
+    if acl is None:
+        return "has no access list, so everyone may use it"
+    for kind, flags, mask, sid in aces(acl):
+        if kind in DENY or flags & INHERIT_ONLY:
+            continue
+        if kind not in ALLOW:
+            return "has an access entry of a kind the check does not know (type %d)" % kind
+        if mask & rights and sid not in trusted:
+            return "gives access to %s" % sid
+    return None
+
+
+def _level(api, path, trusted, rights):
+    """One entry of the walk: no reparse point, owned by one of trusted, and gives no one else any of rights."""
+    h = _open(api, path, READ_CONTROL, OPEN_REPARSE | BACKUP)
+    try:
+        attributes, _ = _attributes(api, h)
+        owner, _, acl = _security(api, h)
+    finally:
+        api.CloseHandle(h)
+    if attributes & REPARSE_POINT:
+        return "is a link or another reparse point"
+    if owner not in trusted:
+        return "is owned by %s" % owner
+    return gives(acl, trusted, rights)
+
+
+def python_problem(path, top=None):
+    """None when inbox.json may name the interpreter at path (AD-44), else what fails: the .exe and every folder above
+    it, up to top (a test's own folder) or the drive root, owned by the user, SYSTEM, Administrators or
+    TrustedInstaller, with no right for anyone else that could change what runs. On the .exe and its own folder that
+    is any write or create (a new DLL there loads too); above it only the rights that rename or take a folder over.
+    Fails closed: any error is a no."""
+    try:
+        api = _api()
+        trusted = tuple(_token(api)) + (SYSTEM, ADMINS, TRUSTED_INSTALLER, OWNER_RIGHTS)
+        level, depth = path, 0
+        while True:
+            problem = _level(api, level, trusted, NEAR if depth < 2 else FAR)
+            if problem:
+                return "%s %s" % (level, problem)
+            up = ntpath.dirname(level)
+            if level == top or up == level:
+                return None
+            level, depth = up, depth + 1
+    except Exception as e:
+        return "%s cannot be checked (%s)" % (path, e)
 
 
 def _socket_path(path):

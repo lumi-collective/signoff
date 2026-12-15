@@ -116,6 +116,160 @@ class Parsing(unittest.TestCase):
         self.assertEqual(oslayer.aces(good), [(0, 0, FULL, USER)])
 
 
+TI = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"  # TrustedInstaller
+WD, AD, DC, DE, WDAC, WO = 0x2, 0x4, 0x40, 0x10000, 0x40000, 0x80000  # icacls's specific rights, as masks
+GA, GW = 0x10000000, 0x40000000
+IO = 0x08  # INHERIT_ONLY_ACE
+
+
+class PythonKey(unittest.TestCase):
+    """inbox.json's python on Windows (AD-44): the .exe and every folder above it, each owned by the user, SYSTEM,
+    Administrators or TrustedInstaller, and no one else holding a right that could change what runs. The rights per
+    level and the walk, in plain Python on every OS; PythonKeyOnNtfs runs it on real folders."""
+
+    TRUSTED = (USER, BA, SY, BA, TI, OW)
+
+    def test_near_the_exe_any_write_counts(self):
+        for right in (WD, AD, DC, DE, WDAC, WO, GA, GW, FULL, 0x120116):  # 0x120116: icacls's (W)
+            self.assertIn(EVERYONE, oslayer.gives(acl(ace(0, 0, EVERYONE, mask=right)), self.TRUSTED, oslayer.NEAR),
+                          hex(right))
+        self.assertIsNone(oslayer.gives(acl(ace(0, 0, EVERYONE, mask=0x1200A9)), self.TRUSTED, oslayer.NEAR))  # RX
+
+    def test_above_it_only_what_renames_counts(self):
+        for right in (DE, DC, WDAC, WO, GA, FULL):
+            self.assertIn(EVERYONE, oslayer.gives(acl(ace(0, 0, EVERYONE, mask=right)), self.TRUSTED, oslayer.FAR),
+                          hex(right))
+        for right in (WD, AD, GW, 0x120116, 0x1200A9):  # C:\'s Authenticated Users (AD) keeps every Python
+            self.assertIsNone(oslayer.gives(acl(ace(0, 0, EVERYONE, mask=right)), self.TRUSTED, oslayer.FAR),
+                              hex(right))
+
+    def test_the_trusted_four_the_owner_rights_inherit_only_and_deny_aces_pass(self):
+        for sid in self.TRUSTED:
+            self.assertIsNone(oslayer.gives(acl(ace(0, OICI, sid)), self.TRUSTED, oslayer.NEAR), sid)
+        # CREATOR OWNER:(OI)(CI)(IO)(F), as C:\Program Files has it: no right on the folder itself.
+        self.assertIsNone(oslayer.gives(acl(ace(0, OICI | IO, "S-1-3-0")), self.TRUSTED, oslayer.NEAR))
+        self.assertIn("S-1-3-0", oslayer.gives(acl(ace(0, OICI, "S-1-3-0")), self.TRUSTED, oslayer.NEAR))  # its twin
+        self.assertIsNone(oslayer.gives(acl(ace(1, 0, EVERYONE), ace(0, 0, USER)), self.TRUSTED, oslayer.NEAR))
+        self.assertIn(EVERYONE, oslayer.gives(acl(ace(0, INHERITED, EVERYONE)), self.TRUSTED, oslayer.NEAR))
+
+    def test_no_dacl_or_an_ace_kind_it_does_not_know_is_a_no(self):
+        self.assertIn("no access list", oslayer.gives(None, self.TRUSTED, oslayer.FAR))
+        self.assertIn("type 2", oslayer.gives(acl(ace(2, 0, USER)), self.TRUSTED, oslayer.FAR))
+
+    def walk(self, path, top=None, problems=None, error=None):
+        """python_problem with the Windows calls stood in: (its answer, [(level, rights)] as it looked)."""
+        seen = []
+
+        def level(api, at, trusted, rights):
+            self.assertEqual(trusted, (USER, BA, SY, BA, TI, OW))
+            seen.append((at, rights))
+            if error:
+                raise error
+            return (problems or {}).get(at)
+
+        with mock.patch.object(oslayer, "_api", return_value=None), \
+                mock.patch.object(oslayer, "_token", return_value=[USER, BA]), \
+                mock.patch.object(oslayer, "_level", side_effect=level):
+            return oslayer.python_problem(path, top), seen
+
+    def test_the_walk_goes_from_the_exe_to_the_drive_root(self):
+        exe = "C:\\Program Files\\Python313\\python.exe"
+        near, far = oslayer.NEAR, oslayer.FAR
+        self.assertEqual(self.walk(exe), (None, [(exe, near), ("C:\\Program Files\\Python313", near),
+                                                 ("C:\\Program Files", far), ("C:\\", far)]))
+        self.assertEqual(self.walk(exe, top="C:\\Program Files\\Python313"),
+                         (None, [(exe, near), ("C:\\Program Files\\Python313", near)]))
+        got, seen = self.walk(exe, problems={"C:\\Program Files": "gives access to %s" % EVERYONE})
+        self.assertEqual(got, "C:\\Program Files gives access to %s" % EVERYONE)
+        self.assertEqual(len(seen), 3)  # the first no ends the walk
+        got, _ = self.walk(exe, error=OSError(5, "CreateFileW failed (Windows error 5)"))
+        self.assertIn("cannot be checked", got)  # any error is a no, never a pass or a traceback
+
+
+@unittest.skipUnless(WINDOWS, "the python key's ACL check runs on Windows")
+class PythonKeyOnNtfs(unittest.TestCase):
+    """The check on real NTFS, only below a folder whose DACL the test sets: what lies above it on the runner is not
+    known. One run logs what the check says about this very Python, with no assert."""
+
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp()).resolve()
+        self.user = Home.whoami()[0]
+        self.addCleanup(shutil.rmtree, str(self.base), True)
+
+    def tree(self, name):
+        """top (a protected DACL: SY, BA and the user), top\\py (protected the same way), top\\py\\python.exe."""
+        top = self.base / name
+        folder = top / "py"
+        folder.mkdir(parents=True)
+        exe = folder / "python.exe"
+        exe.write_bytes(b"")
+        for path in (top, folder):
+            p = Home.run_tool("icacls", str(path), "/inheritance:r", "/grant:r", "*%s:(OI)(CI)F" % SY,
+                              "*%s:(OI)(CI)F" % BA, "*%s:(OI)(CI)F" % self.user)
+            self.assertEqual(p.returncode, 0)
+        return top, folder, exe
+
+    def problem(self, exe, top):
+        got = oslayer.python_problem(str(exe), str(top))
+        Home.log("python_problem(%s): %r" % (exe.relative_to(self.base), got))
+        return got
+
+    def grant(self, path, how):
+        self.assertEqual(Home.run_tool("icacls", str(path), "/grant", "*%s:%s" % (EVERYONE, how)).returncode, 0)
+
+    def test_a_clean_tree_passes(self):
+        top, _, exe = self.tree("clean")
+        self.assertIsNone(self.problem(exe, top))
+
+    def test_each_right_at_its_level(self):
+        near = ("(WD)", "(AD)", "(DE)", "(WDAC)", "(WO)")
+        cases = [(level, how, True) for level in ("exe", "folder") for how in near]
+        cases += [("top", how, True) for how in ("(DE)", "(DC)", "(WDAC)", "(WO)")]
+        cases += [("top", how, False) for how in ("(WD)", "(AD)", "(RX)")] + [("exe", "(RX)", False)]
+        results = []
+        for n, (level, how, refused) in enumerate(cases):
+            top, folder, exe = self.tree("t%d" % n)
+            self.grant({"exe": exe, "folder": folder, "top": top}[level], how)
+            results.append((level, how, refused, self.problem(exe, top)))
+        for level, how, refused, got in results:
+            self.assertEqual(got is not None, refused, (level, how, got))
+            if refused:
+                self.assertIn(EVERYONE, got, (level, how))
+
+    def test_an_inherit_only_entry_is_skipped(self):
+        top, _, exe = self.tree("io")  # top\py is protected, so top's inheritable entry stays on top alone
+        self.grant(top, "(OI)(CI)(IO)(F)")
+        self.assertIsNone(self.problem(exe, top))
+        top, _, exe = self.tree("io-twin")
+        self.grant(top, "(OI)(CI)(F)")
+        self.assertIn(EVERYONE, self.problem(exe, top))
+
+    def test_an_owner_outside_the_four_is_refused(self):
+        top, _, exe = self.tree("owner")
+        users = "S-1-5-32-545"
+        if Home.run_tool("icacls", str(exe), "/setowner", "*%s" % users).returncode:
+            self.skipTest("icacls /setowner to Users failed on this runner")
+        self.assertIn("owned by %s" % users, self.problem(exe, top))
+
+    def test_this_python_logged(self):
+        # Logged only: the runner's interpreter, its folders' DACLs not known. Each level as the walk sees it.
+        api = oslayer._api()
+        trusted = tuple(oslayer._token(api)) + (SY, BA, TI, OW)
+        level, depth = sys.executable, 0
+        while True:
+            try:
+                got = oslayer._level(api, level, trusted, oslayer.NEAR if depth < 2 else oslayer.FAR)
+            except OSError as e:
+                got = "error %s" % e
+            Home.log("python key, level %d %s: %r" % (depth, level, got))
+            up = os.path.dirname(level)
+            if up == level:
+                break
+            level, depth = up, depth + 1
+        Home.log("python_problem(sys.executable): %r; prefix == base_prefix: %s"
+                 % (oslayer.python_problem(sys.executable), sys.prefix == sys.base_prefix))
+
+
 class SocketPath(unittest.TestCase):
     """The control socket's path is checked inside oslayer's own calls, before any Winsock call: Winsock cuts a long
     path without an error (W1), so a client could reach another file. Every OS: the check needs no ctypes."""

@@ -443,6 +443,23 @@ class _Group(_Rounds):
         return data
 
 
+def python_key(exe, roots):
+    """inbox.json's python on Windows (AD-44): exe, the inbox's own interpreter, when the mod may start it in every
+    session; else None, and the key is left out. A drive-absolute .exe with no ':' past its drive (no stream), not a
+    venv's (its .pth files would run), under no project root, and passing oslayer's ACL check last, as it is the
+    slow one."""
+    if not (re.match(r"[A-Za-z]:\\", exe) and "/" not in exe and ":" not in exe[2:] and exe.lower().endswith(".exe")):
+        return None
+    if sys.prefix != sys.base_prefix:
+        return None
+    key = exe.lower()
+    for root in roots:
+        root = root.replace("/", "\\").rstrip("\\").lower()
+        if key.startswith(root + "\\"):
+            return None
+    return exe if oslayer.python_problem(exe) is None else None
+
+
 def _connect(path, timeout):
     """A client of the control socket, the connect bounded by timeout: Python's own on macOS and Linux, oslayer's on
     Windows, where Python has no AF_UNIX. A refused connect is ConnectionRefusedError on both."""
@@ -576,10 +593,15 @@ class InboxServer(_Server):
             self.round_locks = _RoundLocks()
             self.control = _control_socket(home / "inbox.sock")
             self._listen(port)
-            write_atomic(home / "inbox.json", json.dumps({
-                "schema": 1, "server_id": secrets.token_hex(16), "port": self.server_address[1],
-                # version: the plugin's that started it, so a newer session's mod can tell it is older.
-                "control": str(home / "inbox.sock"), "version": plugin_version()}, indent=2) + "\n")
+            info = {"schema": 1, "server_id": secrets.token_hex(16), "port": self.server_address[1],
+                    # version: the plugin's that started it, so a newer session's mod can tell it is older.
+                    "control": str(home / "inbox.sock"), "version": plugin_version()}
+            # python: on Windows, what the mod starts (AD-44); nothing reads it elsewhere.
+            if sys.platform == "win32":
+                python = python_key(sys.executable, [p["root"] for p in self._projects().values()])
+                if python:
+                    info["python"] = python
+            write_atomic(home / "inbox.json", json.dumps(info, indent=2) + "\n")
         except BaseException:
             self.close()
             raise

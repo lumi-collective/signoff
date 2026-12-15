@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 import webbrowser
 from pathlib import Path
@@ -2441,6 +2442,9 @@ class InboxLife(InboxTest):
     def test_inbox_json_and_the_control_socket(self):
         self.start()
         info = json.loads((self.home / "inbox.json").read_text(encoding="utf-8"))
+        if not POSIX:  # python, or none: what the check says of the runner's interpreter (PythonKey pins both)
+            sys.stderr.write("\n  16b inbox.json python on this runner: %r\n" % info.get("python"))
+            self.assertEqual(info.pop("python", sys.executable), sys.executable)
         self.assertEqual(sorted(info), ["control", "port", "schema", "server_id", "version"])
         self.assertEqual((info["schema"], info["port"], info["control"]), (1, self.port, str(self.home / "inbox.sock")))
         manifest = json.loads((ROOT / "plugin" / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
@@ -2473,6 +2477,66 @@ class InboxLife(InboxTest):
         with self.assertRaises(signoff.DecisionsError):
             signoff.InboxServer(self.home)
         self.assertEqual((self.home / "inbox.sock").read_bytes(), b"mine")
+
+
+class PythonKey(unittest.TestCase):
+    """inbox.json's python (AD-44): the rule on every OS, oslayer's ACL check stood in for; that check itself is
+    test_oslayer.py's. Each refusal has a twin that passes."""
+
+    GOOD = "C:\\Users\\test\\AppData\\Local\\Programs\\Python\\Python313\\python.exe"
+
+    def key(self, exe, roots=(), problem=None, venv=False):
+        """(python_key's answer, the paths the check was asked about)."""
+        asked = []
+
+        def python_problem(path):
+            asked.append(path)
+            return problem
+
+        import inbox
+        with patch_all("oslayer", mock.Mock(python_problem=python_problem)), \
+                mock.patch.object(sys, "base_prefix", sys.prefix + ("-base" if venv else "")):
+            return inbox.python_key(exe, list(roots)), asked
+
+    def test_a_checked_exe_is_the_key(self):
+        self.assertEqual(self.key(self.GOOD), (self.GOOD, [self.GOOD]))
+        self.assertEqual(self.key("d:\\py\\PYTHON.EXE")[0], "d:\\py\\PYTHON.EXE")
+
+    def test_another_form_is_left_out_before_the_check(self):
+        for exe in ("python.exe", "py\\python.exe", "\\\\host\\share\\python.exe", "\\\\?\\C:\\py\\python.exe",
+                    "C:/py/python.exe", "C:\\py/python.exe", "C:\\py\\x:y\\python.exe", "C:\\py\\python.exe:alt",
+                    "C:\\py\\python", "C:\\py\\python.cmd", "C:python.exe", ""):
+            self.assertEqual(self.key(exe), (None, []), exe)
+
+    def test_a_venv_is_left_out(self):
+        self.assertEqual(self.key(self.GOOD, venv=True), (None, []))
+
+    def test_an_exe_under_a_project_root_is_left_out(self):
+        exe = "C:\\Work\\Proj\\.venv\\Scripts\\python.exe"
+        for root in ("C:\\Work\\Proj", "c:\\work\\proj", "C:/Work/Proj", "C:\\Work\\Proj\\", "C:\\Work"):
+            self.assertEqual(self.key(exe, [root]), (None, []), root)
+        # Twins: a root beside it with the same start, or none that holds it.
+        self.assertEqual(self.key("C:\\Work\\Proj2\\python.exe", ["C:\\Work\\Proj"])[0], "C:\\Work\\Proj2\\python.exe")
+        self.assertEqual(self.key(exe, ["D:\\Work\\Proj"])[0], exe)
+
+    def test_a_failed_check_is_left_out(self):
+        self.assertEqual(self.key(self.GOOD, problem="C:\\ gives access to S-1-1-0"), (None, [self.GOOD]))
+
+    @unittest.skipIf(POSIX, "inbox.json gets python on Windows only")
+    def test_the_inbox_writes_it_on_windows_only_when_it_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for n, problem in enumerate((None, "a stand-in refusal")):
+                home = Path(tmp).resolve() / ("home-%d" % n)
+                import inbox
+                layer = types.SimpleNamespace(**dict(vars(inbox.oslayer), python_problem=lambda path: problem))
+                with patch_all("oslayer", layer), mock.patch.object(sys, "base_prefix", sys.prefix):
+                    server = signoff.InboxServer(home)
+                try:
+                    info = json.loads((home / "inbox.json").read_text(encoding="utf-8"))
+                finally:
+                    server.close()
+                sys.stderr.write("\n  16b python key, the check %s: %r\n" % (problem or "passing", info.get("python")))
+                self.assertEqual(info.get("python"), None if problem else sys.executable)
 
 
 class InboxOrphan(InboxTest):
