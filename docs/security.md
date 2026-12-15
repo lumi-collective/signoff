@@ -49,16 +49,21 @@ the user's own, in the 0700 home, as before.
 
 On Windows the mod runs no `signoff` launcher, no `py`, no bare name, no `.cmd` and no shell. Every command it
 runs (`inbox home`, `requests`, `rows`, `open`, `stop`) is the `python` that the inbox wrote into `inbox.json`, run
-with `-I -B` and the plugin's own `signoff.py` (its real folder, a drive path), with the Signoff home as its working
-folder. The inbox writes that key only for its own interpreter: a full `X:\…\*.exe` path, not in a virtual
+with `-I -S -B` and the plugin's own `signoff.py` (its real folder, a drive path), with the Signoff home as its
+working folder. `-S` keeps `site-packages` out, so no `.pth` file there runs at a start; Signoff needs the standard
+library only. `signoff inbox open` starts the inbox with `-S` on Windows too. The inbox writes that key only for its own interpreter: a full `X:\…\*.exe` path, not in a virtual
 environment, not inside a project's root, and only when the file and every folder above it are owned by you,
-SYSTEM, Administrators or TrustedInstaller, and give no one else the right to write it or its folder, or to delete,
-rename, re-permission or take over any of them. The mod checks the key again before every start: the same form, no
-control or format character, at most 4096 characters, a regular file and no link, not inside the session's root or
+SYSTEM, Administrators or TrustedInstaller, and give no one else the right to write it or its folder, to add a file
+to the folder above (where Python looks for a `pyvenv.cfg` at every start), or to delete, rename, re-permission or
+take over any of them; and only when no `pyvenv.cfg` sits in either of those two folders. The folders below the
+`.exe`'s own (its `Lib`) are not checked: they keep what they inherit from it; with `-S` no `site-packages` is read. When the inbox
+leaves the key out, it writes one line saying why to its log. The mod checks the key again before every start: the same form, no
+control or format character, no `.` or `..` segment, at most 4096 characters, a regular file and no link, not inside the session's root or
 a project root, and under `%LOCALAPPDATA%`, `%USERPROFILE%` or `%ProgramFiles%`, where other users cannot make
 folders. A Python outside those three it runs only while the inbox runs, as that `.exe` is then in use, and with it
 the panel offers no Restart. It never takes a key from a home that `SIGNOFF_INBOX_HOME` named, as anyone may have
-made that folder first. The session's environment (`LOCALAPPDATA` and the others) is trusted, as the hooks trust it.
+made that folder first. A key it refused it checks again only once `inbox.json`'s time or size changes, not at
+every look. The session's environment (`LOCALAPPDATA` and the others) is trusted, as the hooks trust it.
 On Windows the mod finds the session's project only in the hooks' `projects/` notes, never by looking for `.git`.
 
 A plan review needs the `plan` setting at `inbox`. If no inbox lives, the tool hook first runs `signoff inbox open

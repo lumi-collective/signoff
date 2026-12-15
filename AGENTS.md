@@ -293,17 +293,20 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   `register.test.tsx` "the band says an older inbox is out of date", `register.test.tsx` "Restart the inbox: stop,
   then open".
   On Windows the mod never starts `bin/signoff`, a bare name, a `.cmd` or a shell: every start runs `inbox.json`'s
-  `python` (a drive-absolute `.exe`) with `-I -B <root>\signoff\signoff.py`, the home as its working folder. It takes
+  `python` (a drive-absolute `.exe`) with `-I -S -B <root>\signoff\signoff.py` (`-S` also where `open` starts
+  `inbox serve` there: no `.pth` runs), the home as its working folder. It takes
   that key only under `%LOCALAPPDATA%`, `%USERPROFILE%` or `%ProgramFiles%` (never `%SystemRoot%`), not under the
   session's root or a project root, as a regular file, and never from `SIGNOFF_INBOX_HOME`; the session's environment
   is a trusted input. A key outside those three it takes only while the inbox is live; else nothing starts and a fixed
   toast says to run `signoff inbox open` in a terminal, and with such a key the panel shows no Restart, only a fixed
   toast to stop and open the inbox by hand. With no key nothing starts, and `/signoff:open` says to run `signoff inbox
-  open` once. The inbox writes `python` only for its own `sys.executable` outside a venv, whose file and folders no
-  other principal can write or take back (inherit-only ACEs skipped; above its own folder only the rights that rename
-  count), and not under a project root. Paths on Windows: absolute only as `X:\` with no `:` after it, `\\` never a
-  candidate, root or answers path; compared with `\`, no trailing `\`, lower case; A holds B only when equal or B
-  starts with A + `\`. The session's project comes from `projects/` only (no `projectRoot`, no `.git`). Tests:
+  open` once. A refused key is checked again only once `inbox.json`'s time or size changes. The inbox writes `python`
+  only for its own `sys.executable` outside a venv, with no `pyvenv.cfg` in its folder or the one above, whose file
+  and folders no other principal can write or take back (inherit-only ACEs skipped; on the folder above its own
+  adding a file counts too, higher up only the rights that rename), and not under a project root, else one stderr
+  line says why. Paths on Windows: absolute only as `X:\` with no `:` after it and no `.` or `..` segment, `\\`
+  never a candidate, root or answers path; compared with `\`, no trailing `\`, lower case; A holds B only when equal
+  or B starts with A + `\`. The session's project comes from `projects/` only (no `projectRoot`, no `.git`). Tests:
   `register.test.tsx` "Windows: the mod starts only the inbox's checked python, in the home", `register.test.tsx`
   "Windows paths", `test_oslayer.py::PythonKey+PythonKeyOnNtfs`, `test_inbox.py::PythonKey`,
   `test_hooks.py::WindowsPaths+HooksFile`.

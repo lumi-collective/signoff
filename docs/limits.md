@@ -138,7 +138,9 @@ On Windows:
 - The hooks look for `py` on `PATH` only, not in the working folder. A `PATH` that holds `.` still gives them the
   working folder in Git Bash; in PowerShell that is not measured. Git Bash drops an empty element (`;;`).
 - A hook in an elevated session (Run as administrator) may make a folder or file in the Signoff home that belongs to
-  Administrators. An inbox that is not elevated may then not read it, and that project's items do not show. Not
+  Administrators. An inbox that is not elevated may then not read it, and that project's items do not show. When the
+  home itself was first made from an elevated window, it belongs to Administrators and an inbox started from a plain
+  window may refuse it; then, in a plain window, move the folder away and run `signoff inbox open` again. Not
   measured.
 - With a `PATH` that starts with an empty element (`;…`), cmd finds no `py` for `signoff.cmd` and says `'py' is
   not recognized`. Remove the leading `;` from `PATH`.

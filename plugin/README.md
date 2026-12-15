@@ -86,7 +86,7 @@ inbox's count of what waits on you. That count covers open rounds, waiting todo 
 waiting on a permission or an answer, this one included. The mod also checks whether the inbox is older than the
 plugin. For that it reads the inbox's inbox.json when that file changed, and the plugin's own plugin.json once a load.
 On Windows it runs no launcher: each time, it runs the Python that the inbox wrote into inbox.json, with the
-plugin's signoff.py, and only after it checks that Python again: a full path to an .exe in your local app data,
+plugin's signoff.py and without that Python's site-packages, and only after it checks that Python again: a full path to an .exe in your local app data,
 your user folder or Program Files, not inside a project. A Python elsewhere it runs only while the inbox runs.
 Without one it runs nothing and says to run signoff inbox open once in a terminal. This has run only in a
 simulated Claude Code so far.
