@@ -2167,10 +2167,64 @@ def _plan_reusable(path, n, plan):
         return None
 
 
+PINNED = os.name == "nt"  # Windows has no dir_fd: the folder is pinned by a handle, and files are made by path
+NAME_SURROGATE = 0x20000000  # a reparse tag's bit for a link or a junction (MS-FSCC); OneDrive's tags lack it
+SWAPPED = "a link swapped in since the check"
+
+
+def _local_folder(topic):
+    """Windows: why topic is not a folder signoff plan may write in, or None. It must be drive-absolute, with no
+    link or junction on any part of it that exists. lstat follows no link; realpath, which does, runs only once none
+    was found, so a link to a share never gets a connection. A mapped drive or a subst of a share resolves to \\\\."""
+    text = str(topic)
+    if len(topic.drive) != 2 or topic.drive[1] != ":" or topic.root != "\\" or ":" in text[2:]:
+        return "not a local drive path"
+    nearest = path = Path(topic.anchor)
+    for part in topic.parts[1:]:
+        path = path / part
+        try:
+            st = os.lstat(str(path))
+        except (FileNotFoundError, NotADirectoryError):
+            break
+        if getattr(st, "st_reparse_tag", 0) & NAME_SURROGATE:
+            return "a link or junction"
+        nearest = path
+    return "on another computer" if os.path.realpath(str(nearest)).startswith("\\\\") else None
+
+
+def _pin(topic):
+    """Windows: a descriptor of the topic folder, opened at its own name with no link followed there, and shared with
+    no delete, so while it is open the folder and its parents cannot be renamed or removed. The path is walked again
+    after the open, and it must name the same folder."""
+    import _winapi
+    import msvcrt
+    handle = _winapi.CreateFile(str(topic), 0x0001 | 0x00100000,  # FILE_LIST_DIRECTORY | SYNCHRONIZE
+                                0x1 | 0x2, 0,  # FILE_SHARE_READ | FILE_SHARE_WRITE: no FILE_SHARE_DELETE
+                                3,  # OPEN_EXISTING
+                                0x02000000 | 0x00200000, 0)  # FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY)
+    except OSError:
+        _winapi.CloseHandle(handle)
+        raise
+    try:
+        st = os.fstat(fd)
+        if st.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT or _local_folder(topic):
+            raise OSError(SWAPPED)
+        here = os.lstat(str(topic))
+        if (here.st_dev, here.st_ino) != (st.st_dev, st.st_ino):
+            raise OSError(SWAPPED)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 def _open_folder(path):
-    """A descriptor of the folder at path, opened not through a link at its name, or None where a folder cannot be
-    opened so. shortcut: on Windows (no dir_fd) the files are created by path after the earlier link check alone;
-    the inbox does not run there, so signoff plan never gets that far but in tests."""
+    """A descriptor of the folder at path, opened not through a link at its name (on Windows the pin), or None
+    where a folder cannot be opened so."""
+    if PINNED:
+        return _pin(path)
     if os.open not in os.supports_dir_fd or not hasattr(os, "O_DIRECTORY"):
         return None
     return os.open(str(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -2178,11 +2232,15 @@ def _open_folder(path):
 
 def _create(fd, folder, name, data):
     """Create name in folder with data: never over a file, never through a link, inside the folder's descriptor
-    when there is one."""
+    when there is one. On Windows by path, in the pinned folder, which must still be no reparse point after it:
+    FSCTL_SET_REPARSE_POINT needs only a right the pin shares."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-    out = os.open(name, flags, 0o666, dir_fd=fd) if fd is not None else os.open(str(folder / name), flags, 0o666)
+    by_path = fd is None or PINNED
+    out = os.open(str(folder / name), flags, 0o666) if by_path else os.open(name, flags, 0o666, dir_fd=fd)
     with os.fdopen(out, "wb") as f:
         f.write(data)
+    if fd is not None and PINNED and os.fstat(fd).st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise OSError(SWAPPED)
 
 
 def _close_round(fd, path, line):
@@ -2233,6 +2291,13 @@ def _plan(argv):
             return say("a relative --folder needs a project around the current folder; give an absolute one")
         folder = root / folder
     topic = folder / opts["--topic"]
+    if PINNED:  # before any other look at the path: a link on it may lead to a share
+        try:
+            why = _local_folder(topic)
+        except OSError as e:
+            return say("cannot read %s (%s)" % (topic, e.strerror or e))
+        if why:
+            return say("%s must be a folder on this computer, with no link or junction on its path" % topic)
     if os.path.lexists(str(topic)) and (topic.is_symlink() or not topic.is_dir()):
         return say("%s must be a folder, not a link or a file" % topic)
     nums, rounds = [0], []

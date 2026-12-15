@@ -2172,7 +2172,6 @@ class InboxRows(InboxTest):
         self.assertLess(len(json.dumps(reply)), 65536 - 1024)
 
 
-@unittest.skipUnless(POSIX, "signoff plan's Windows path is a later change (its folder pinning there)")
 class InboxPlan(InboxTest):
     """signoff plan's fixed round, as the inbox shows it: a row in Waiting on you and in the panel's rows, with no
     recommendation."""

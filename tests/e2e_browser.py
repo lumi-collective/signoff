@@ -4972,10 +4972,7 @@ def run():
     run_focus_link(work)
     run_held(work)
     run_connection(work)
-    if WINDOWS:
-        print("SKIP: signoff plan (its Windows path is a later change)", flush=True)
-    else:
-        run_plan(work)
+    run_plan(work)
     run_round_age(work)
     print("the inbox part took %.0f s" % (time.monotonic() - began), flush=True)  # the Windows leg's time on CI
     topic = work / "2026-01-05-settings"

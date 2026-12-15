@@ -939,7 +939,6 @@ class CliInbox(unittest.TestCase):
 
 
 PLAN_TOPIC = "2026-11-15-plan-abcd1234"
-PLAN_LATER = "signoff plan's Windows path is a later change (its folder pinning there)"
 # JavaScript's trimEnd() takes the white space at the end (U+3000, U+FEFF, U+2028 too) but not U+001C, which
 # Python's rstrip() would take: the mod and the command must cut the same bytes.
 PLAN_KEPT = ("# Plan\n\n1. " + chr(0xC4) + "ndern  \r\n2. Ship\x1c").encode("utf-8")
@@ -1366,8 +1365,7 @@ class CliPlan(unittest.TestCase):
         self.assertIn("cannot write in", err)
         self.assertNotIn("not a link", err)  # a read-only decisions folder is no link; its path may hold the word
 
-    @unittest.skipIf(sys.platform == "win32", "the folder is opened as a descriptor on POSIX only")
-    def test_a_file_that_appears_at_the_new_name_is_never_written_over(self):
+    def test_a_file_that_appears_at_the_new_name_is_never_written_over(self):  # on Windows through the pin
         self.live()
         self.seed(1)
         opened = signoff._open_folder
@@ -1390,7 +1388,6 @@ class CliPlan(unittest.TestCase):
         (self.topic / "round-9999.answers.json").write_text("{}", encoding="utf-8")
         self.refused(self.argv(), words=("no round number left",))
 
-    @unittest.skipIf(sys.platform == "win32", PLAN_LATER)
     def test_resume_on_an_open_round_an_older_inbox_refuses_closes_it(self):
         self.seed(1)
         self.live()
@@ -1440,11 +1437,175 @@ class CliPlan(unittest.TestCase):
         self.assertEqual((self.topic / "plan-01.md").read_bytes(), PLAN_KEPT)
         self.assertFalse((self.topic / "round-01.answers.json").exists())
 
-    @unittest.skipIf(sys.platform == "win32", PLAN_LATER)
     def test_an_inbox_that_never_takes_the_round_in_gets_it_closed(self):
         self.live()
         CliInbox.looking(self)  # touches inbox.lock as an inbox's looks do, and locks no round
         self.older_inbox_refused(self.start(self.argv()))
+
+
+@unittest.skipUnless(sys.platform == "win32", "signoff plan's Windows checks: junctions, the pin, NTFS ids")
+class CliPlanWindows(unittest.TestCase):
+    """signoff plan on Windows: before its first file operation it refuses a path that is not a local drive path,
+    holds a link or junction, or resolves to a share; it pins the topic folder by a handle that shares no delete, and
+    checks the pin again. Each test logs what it saw. In process, the folder is always absolute: a relative one
+    would be under this checkout."""
+
+    setUp, tearDown, live, argv = CliPlan.setUp, CliPlan.tearDown, CliPlan.live, CliPlan.argv
+    run_plan, files, refused, in_process = CliPlan.run_plan, CliPlan.files, CliPlan.refused, CliPlan.in_process
+
+    def log(self, text):
+        sys.stderr.write("\n  145 %s\n" % text.replace(str(self.base), "<tmp>"))
+        sys.stderr.flush()
+
+    def junction(self, link, target):
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))  # needs no right, unlike a symlink
+
+    def elsewhere(self):
+        folder = self.base / "elsewhere"
+        folder.mkdir(exist_ok=True)
+        return folder
+
+    def counted(self, argv):
+        """In process: (exit code, stderr, the lexists and iterdir calls it made outside the Signoff home)."""
+        calls, lexists, iterdir = [], os.path.lexists, Path.iterdir
+
+        def note(kind, path):
+            if not os.path.normcase(str(path)).startswith(os.path.normcase(str(self.home))):
+                calls.append((kind, str(path)))
+
+        def counting_lexists(path):
+            note("lexists", path)
+            return lexists(path)
+
+        def counting_iterdir(path):
+            note("iterdir", path)
+            return iterdir(path)
+
+        with mock.patch.object(os.path, "lexists", counting_lexists), mock.patch.object(Path, "iterdir", counting_iterdir), \
+                patch_all("_run", return_value=0):
+            code, err = self.in_process(argv)
+        return code, err, calls
+
+    def test_a_junction_on_the_path_is_refused_before_any_look(self):
+        self.live()
+        target = self.elsewhere()
+        self.junction(self.project / ".signoff", target)
+        for more in ((), ("--resume",)):
+            self.refused(self.argv(*more), words=("no link or junction",))
+            code, err, calls = self.counted(self.argv(*more, folder=str(self.project / ".signoff")))
+            self.log("junction .signoff %s: exit %d, %r, calls before %r" % (more, code, err.strip(), calls))
+            self.assertEqual((code, calls), (1, []), err)
+        self.assertEqual(os.listdir(str(target)), [])
+
+    def test_a_junction_in_the_middle_of_an_absolute_folder_is_refused(self):
+        self.live()
+        target = self.elsewhere()
+        (target / "decisions").mkdir()
+        self.junction(self.base / "mid", target)
+        folder = self.base / "mid" / "decisions"
+        for more in ((), ("--resume",)):
+            self.refused(self.argv(*more, folder=str(folder)), cwd=self.base, words=("no link or junction",))
+        self.log("junction mid-path: %r" % os.lstat(str(self.base / "mid")).st_reparse_tag)
+        self.assertEqual(os.listdir(str(target / "decisions")), [])
+
+    def test_a_symlink_on_the_path_is_refused(self):
+        self.live()
+        target = self.elsewhere()
+        try:
+            os.symlink(str(target), str(self.project / ".signoff"), target_is_directory=True)
+        except OSError as e:
+            self.log("no symlink right: %r" % e)
+            self.skipTest("this runner has no right to make a symlink (%s)" % e)
+        for more in ((), ("--resume",)):
+            self.refused(self.argv(*more), words=("no link or junction",))
+        self.log("symlink .signoff: tag %#x" % os.lstat(str(self.project / ".signoff")).st_reparse_tag)
+        self.assertEqual(os.listdir(str(target)), [])
+
+    def test_a_network_or_device_folder_is_refused_before_any_look(self):
+        self.live()
+        for folder in ("\\\\host\\share\\decisions", "\\\\?\\%s" % (self.base / "decisions"), "\\\\.\\C:\\decisions",
+                       "%s\\x:y" % self.base):
+            code, err, calls = self.counted(self.argv(folder=folder))
+            self.log("--folder %s: exit %d, %r, calls %r" % (folder, code, err.strip(), calls))
+            self.assertEqual((code, err.count("\n"), calls), (1, 1, []), err)
+            self.assertIn("on this computer", err)
+
+    def test_a_folder_that_resolves_to_a_share_is_refused(self):
+        self.live()
+        real = os.path.realpath
+        share = lambda p: "\\\\server\\share\\project" if os.path.normcase(p) == os.path.normcase(str(self.project)) else real(p)
+        with mock.patch.object(os.path, "realpath", share):
+            code, err, calls = self.counted(self.argv(folder=str(self.project / ".signoff")))
+        self.log("a mapped drive: exit %d, %r" % (code, err.strip()))
+        self.assertEqual((code, err.count("\n"), calls), (1, 1, []), err)
+        self.assertIn("on this computer", err)
+        self.assertFalse((self.project / ".signoff").exists())
+
+    def test_the_pin_names_the_topic_folder_and_holds_its_name(self):
+        # Measured on CI only: whether lstat and fstat agree on the folder's ids, and whether a rename fails.
+        self.topic.mkdir(parents=True)
+        fd = signoff._open_folder(self.topic)
+        try:
+            here, pinned = os.lstat(str(self.topic)), os.fstat(fd)
+            self.log("lstat (dev, ino) %r, fstat %r" % ((here.st_dev, here.st_ino), (pinned.st_dev, pinned.st_ino)))
+            self.assertEqual((here.st_dev, here.st_ino), (pinned.st_dev, pinned.st_ino))
+            for path in (self.topic, self.topic.parent):
+                with self.assertRaises(OSError) as e:
+                    os.rename(str(path), str(path) + "-moved")
+                self.log("rename of %s while pinned: %r" % (path.name, e.exception))
+        finally:
+            os.close(fd)
+        os.rename(str(self.topic), str(self.topic) + "-moved")  # once let go, it moves
+
+    def test_a_junction_linked_in_after_the_check_gets_nothing(self):
+        self.live()
+        target = self.elsewhere()
+
+        def linked_in(path, *args, **kwargs):  # the folder appears as a junction between the check and the pin
+            os.makedirs(str(path.parent), exist_ok=True)
+            self.junction(path, target)
+
+        with mock.patch.object(Path, "mkdir", linked_in), patch_all("_run", return_value=0):
+            code, err = self.in_process(self.argv(folder=str(self.project / ".signoff")))
+        self.log("junction after the check: exit %d, %r" % (code, err.strip()))
+        self.assertEqual((code, err.count("\n")), (1, 1), err)
+        self.assertIn("cannot open", err)
+        self.assertEqual(os.listdir(str(target)), [])
+
+    def faked(self, change):
+        """os.fstat with change(st, n) applied to a folder's stat, n counting those calls: a stand-in object."""
+        real, seen = os.fstat, []
+
+        def fstat(fd):
+            st = real(fd)
+            if not stat.S_ISDIR(st.st_mode):
+                return st
+            seen.append(fd)
+            fields = {k: getattr(st, k) for k in dir(st) if k.startswith("st_")}
+            fields.update(change(st, len(seen)))
+            return types.SimpleNamespace(**fields)
+        return mock.patch.object(os, "fstat", fstat)
+
+    def test_a_pin_on_another_folder_than_the_path_names_is_refused(self):
+        self.live()
+        with self.faked(lambda st, n: {"st_ino": st.st_ino + 1}), patch_all("_run", return_value=0):
+            code, err = self.in_process(self.argv(folder=str(self.project / ".signoff")))
+        self.log("(dev, ino) mismatch: exit %d, %r" % (code, err.strip()))
+        self.assertEqual((code, err.count("\n")), (1, 1), err)
+        self.assertIn(signoff.SWAPPED, err)
+        self.assertEqual(os.listdir(str(self.topic)), [])  # the folder the mkdir made stays, empty
+
+    def test_a_pin_that_becomes_a_reparse_point_after_a_create_stops(self):
+        self.live()
+        bit = stat.FILE_ATTRIBUTE_REPARSE_POINT
+        with self.faked(lambda st, n: {"st_file_attributes": st.st_file_attributes | bit} if n > 1 else {}), \
+                patch_all("_run", return_value=0):
+            code, err = self.in_process(self.argv(folder=str(self.project / ".signoff")))
+        self.log("reparse bit after a create: exit %d, %r, left %r" % (code, err.strip(), os.listdir(str(self.topic))))
+        self.assertEqual((code, err.count("\n")), (1, 1), err)
+        self.assertIn(signoff.SWAPPED, err)
+        self.assertEqual(os.listdir(str(self.topic)), ["plan-01.md"])  # made before the check, left as exit 1 leaves it
 
 
 def datetime_today():

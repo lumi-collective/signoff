@@ -1989,7 +1989,6 @@ class InboxWaiter(unittest.TestCase):
         self.assertIsNone(fd, "nobody holds the round's lock: the inbox did not take it in")
 
 
-@unittest.skipIf(WINDOWS, "signoff plan's Windows path is a later change (its folder pinning there)")
 class Plan(unittest.TestCase):
     """<command> plan --topic <t> --folder <f> [--resume], the plan on stdin: one fixed round beside the plan, a
     waiter on it beside <command> inbox serve, and the one answers path on stdout once the user's Done is saved
@@ -2033,15 +2032,11 @@ class Plan(unittest.TestCase):
         self.page = resp.getheader("Location")
         return proc
 
-    def held(self, folder):
-        import fcntl
-        fd = os.open(os.path.join(folder, "round-01.json.lock"), os.O_RDWR | os.O_CREAT, 0o600)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
+    def held(self, folder, name="round-01.json.lock"):
+        fd = hold(os.path.join(folder, name))
+        if fd is None:
             return True
-        finally:
-            os.close(fd)  # closing lets go of a lock this test took
+        os.close(fd)  # closing lets go of a lock this test took
         return False
 
     def rev(self, run):
@@ -2130,20 +2125,12 @@ class Plan(unittest.TestCase):
             proc.stdin.write("# Plan\n")
             proc.stdin.close()
             proc.stdin = None
-            import fcntl
             lock, deadline = os.path.join(self.topic, "round-02.json.lock"), time.monotonic() + 30
             while True:  # the inbox took round 2 in: it holds its lock
                 self.assertIsNone(proc.poll(), proc.poll() is not None and proc.communicate())
                 self.assertLess(time.monotonic(), deadline, "the inbox did not take round 2 in")
-                if os.path.exists(lock):
-                    fd = os.open(lock, os.O_RDWR)
-                    try:
-                        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        fcntl.flock(fd, fcntl.LOCK_UN)
-                    except BlockingIOError:
-                        break
-                    finally:
-                        os.close(fd)
+                if os.path.exists(lock) and self.held(self.topic, "round-02.json.lock"):
+                    break
                 time.sleep(0.1)
             time.sleep(1.5)
             self.assertIsNone(proc.poll(), proc.poll() is not None and proc.communicate())
