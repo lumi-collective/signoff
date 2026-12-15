@@ -32,7 +32,7 @@ A round's page shows its own labels in English, or in Hungarian when the agent s
 | Mode | Use it when | How to turn it on | What changes |
 |---|---|---|---|
 | A round | An agent has a batch too big for Claude Code's own question prompt, or one with a picture. | Nothing. The skill tells the agent when to write one. | A page opens in your browser, and Signoff stops at Done. |
-| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. On Windows that line does not show yet; with Git Bash, the rest works there. |
+| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. On Windows that line does not show yet; the rest works there with Git Bash, or without it in PowerShell, which has not run under a real Claude Code yet. |
 | Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in `/config` to inbox. The plugin starts the inbox when it does not run. | When Claude leaves plan mode, its plan waits in the inbox as a round. Plan review does not run on Windows yet. |
 
 ## Who it's for
@@ -177,8 +177,8 @@ the same tab; Done there writes the answers file, and the waiting run wakes its 
 send a message to the project's agent. **Park** takes a round out of Waiting on you into Parked, which counts
 nowhere, until you press **Back** or the agent writes the round again; the round's files and its run stay as they were. Each project in the sidebar
 links to its past decisions, read only. The inbox listens on `127.0.0.1` with the same rules as a run, never runs a
-command from a todo file. On Windows, with Git Bash, the hooks tell it about projects and sessions there too, so todo
-items, messages, Park, past decisions and live sessions work. The mod does not run there yet: no line above the
+command from a todo file. On Windows the hooks tell it about projects and sessions there too (with Git Bash, or without
+it in PowerShell, which does the same checks but has not run under a real Claude Code yet), so todo items, messages, Park, past decisions and live sessions work. The mod does not run there yet: no line above the
 prompt, no panel or `/signoff:open`, and a message reaches a session only when it starts. Everything about it is in
 [docs/inbox.md](docs/inbox.md).
 

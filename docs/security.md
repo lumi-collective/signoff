@@ -11,7 +11,7 @@ script in every Claude Code session: at its start and end, at each prompt, when 
 of each turn. Until the inbox has run, they only look for `inbox.lock` and stop, and the script starts no Python (with
 `SIGNOFF_INBOX_HOME` set, the Python program looks). On Windows they look in `%LOCALAPPDATA%\signoff` (else
 `%USERPROFILE%\AppData\Local\signoff`) the same way, and start Python through the `py` launcher found on `PATH`,
-never in the working folder. One exception on macOS, at a new session's start (not a resumed, cleared or compacted one), while the Signoff app is in `/Applications` or
+not in the working folder unless `PATH` holds `.` (see [Limits](limits.md)). One exception on macOS, at a new session's start (not a resumed, cleared or compacted one), while the Signoff app is in `/Applications` or
 `~/Applications`: the script, still without Python, makes `launcher` in the Signoff home a link to the plugin's own
 `bin/signoff` (the home made 0700 when absent; nothing when the home is a link or not yours), so the app finds
 the plugin. It writes only when the link is missing or points elsewhere, as a new link renamed over the old one,
@@ -22,8 +22,8 @@ call only while some session may also wait on you (`waiting.flag`). They always
 exit 0 and print nothing, so they never block or change a session; without Python they do nothing. The one
 exception is the hand-over of messages from the inbox at a session's start, described in [the inbox's page](inbox.md#the-inbox). They
 run in `sh`: on Windows that is Git Bash, which Claude Code uses for hooks when it is installed; without it Claude
-Code uses PowerShell, where the part of each command after `#>` does the same checks with environment values only
-(Claude Code then says once per session that a hook ran in PowerShell; for Signoff's hooks you can ignore it). On
+Code uses PowerShell, where the part of each command after `#>` does the same checks with environment values only,
+but has not run under a real Claude Code yet (see [Limits](limits.md); Claude Code then says once per session that a hook ran in PowerShell; for Signoff's hooks you can ignore it). On
 Windows the session's Claude Code process id comes from `CLAUDE_PID`, which Claude Code sets. The plugin keeps no
 background process in a session but a plan review's waiter while that review is open (below). The plugin's mod
 (`plugin/hooks/register.tsx`, in a Claude Code

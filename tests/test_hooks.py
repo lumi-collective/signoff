@@ -23,6 +23,8 @@ MOD_TEST = ROOT / "tests" / "register.test.tsx"
 SENTINELS = ("SENTINEL-PROMPT", "SENTINEL-PATH", "SENTINEL-MSG", "SENTINEL-TOKEN", "SENTINEL-INPUT",
              "SENTINEL-RESPONSE")
 BG_VARS = ("CLAUDE_JOB_DIR", "CLAUDE_CODE_SESSION_ATTENDED")
+# Where `inbox hook` reads Claude Code's pid: Claude Code's own CLAUDE_PID on Windows, hook.sh's $PPID elsewhere.
+PID_VAR = "CLAUDE_PID" if sys.platform == "win32" else "SIGNOFF_CLAUDE_PID"
 
 
 def files_under(folder):
@@ -70,7 +72,8 @@ class HookBase(unittest.TestCase):
         (self.project / "src").mkdir()
         self.pid = hashlib.sha256(str(self.project).encode("utf-8")).hexdigest()[:16]
         self.env = dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home), CLAUDE_CODE_MESSAGING_TOKEN="SENTINEL-TOKEN")
-        for name in BG_VARS:  # these tests may run inside a background Claude Code session: bg only where asked
+        # These tests may run inside a Claude Code session: bg only where asked, and a pid only where a test sets one.
+        for name in BG_VARS + ("CLAUDE_PID", "SIGNOFF_CLAUDE_PID"):
             self.env.pop(name, None)
         # A cleanup, not tearDown: cleanups run last in, first out, so a test's process (whose cwd is in here) is
         # stopped before the folder goes; Windows will not remove a process's current folder.
@@ -239,7 +242,7 @@ class Hook(HookBase):
         self.assertEqual(sorted(os.listdir(self.project / "rel")), ["inbox.lock"])
 
     def test_a_pid_that_is_not_a_number_is_null(self):
-        self.run_hook(self.event("Stop"), env=dict(self.env, SIGNOFF_CLAUDE_PID="²"))
+        self.run_hook(self.event("Stop"), env=dict(self.env, **{PID_VAR: "²"}))
         self.assertIsNone(self.session()["pid"])
 
     def test_no_project_writes_nothing(self):
@@ -399,7 +402,7 @@ class LiveWaiting(HookBase):
 
     def test_the_flag_stays_on_while_another_live_session_waits(self):
         a, b = "aaaaaaaa-0000-4000-8000-000000000001", "bbbbbbbb-0000-4000-8000-000000000002"
-        env = dict(self.env, SIGNOFF_CLAUDE_PID=str(os.getpid()))  # a live pid: this test's
+        env = dict(self.env, **{PID_VAR: str(os.getpid())})  # a live pid: this test's
         self.asks(session=a, env=env)
         self.asks(session=b, env=env)
         self.run_hook(self.event("PostToolUse", session=a), env=env)
@@ -412,15 +415,15 @@ class LiveWaiting(HookBase):
         old = "2026-01-01T00:00:00Z"
         path = self.home / "sessions" / "3f2a9c1e-0b7d-4e55-9a10-6c2b8d4e7f01.json"
         path.parent.mkdir()
-        env = {k: v for k, v in self.env.items() if k != "SIGNOFF_CLAUDE_PID"}
+        env = self.env  # no pid of its own (HookBase drops both names)
         for was, now, keeps in ((4321, 4321, True), (None, None, True), (4321, 4322, False), (None, 4321, False)):
             signoff.write_atomic(path, json.dumps({"schema": 1, "session": path.stem, "project": self.pid,
                                                    "pid": was, "state": "idle", "at": old}))
-            self.asks(env=dict(env, SIGNOFF_CLAUDE_PID=str(now)) if now else env)
+            self.asks(env=dict(env, **{PID_VAR: str(now)}) if now else env)
             s = self.session()
             self.assertEqual((s["state"], s["pid"], s["waiting"], s["at"] == old), ("idle", now, "permission", keeps),
                              (was, now))
-            self.run_hook(self.event("PostToolUse"), env=dict(env, SIGNOFF_CLAUDE_PID="4323"))  # a clear, too
+            self.run_hook(self.event("PostToolUse"), env=dict(env, **{PID_VAR: "4323"}))  # a clear, too
             s = self.session()
             self.assertEqual((s["state"], s["pid"], "waiting" in s, s["at"] == old), ("idle", 4323, False, False))
 
@@ -503,7 +506,7 @@ class HandOver(HookBase):
         self.assertEqual(len(self.lines(self.start())), 1, "a session file too old to read")
         # The same Claude Code process under a new session id (/clear) is no other session.
         self.other()
-        env = dict(self.env, SIGNOFF_CLAUDE_PID=str(os.getpid()))
+        env = dict(self.env, **{PID_VAR: str(os.getpid())})
         self.assertEqual(len(self.lines(self.start(env=env))), 1)
 
     def test_other_events_and_a_compaction_hand_over_nothing(self):
@@ -816,24 +819,6 @@ class HookLauncher(unittest.TestCase):
         self.run_sh(str(self.home.parent / "nothing-here"))
         self.assertFalse((self.home / "sessions").exists())
 
-    def test_on_windows_it_runs_py_without_the_parent_pid(self):
-        # Git Bash's $PPID is 1, not Claude Code: there hook.sh runs py, the launcher, and passes no pid (Python takes
-        # CLAUDE_PID). Here a py that notes its arguments stands in; WindowsGitBashHook runs the real one.
-        local = self.home.parent / "local"
-        (local / "signoff").mkdir(parents=True)
-        (local / "signoff" / "inbox.lock").write_bytes(b"")
-        seen = self.home.parent / "py-seen"
-        (self.bin / "py").write_text('#!/bin/sh\necho "$* ${SIGNOFF_CLAUDE_PID-unset}" > "%s"\n' % seen)
-        (self.bin / "py").chmod(0o755)
-        env = dict(os.environ, PATH=str(self.bin) + os.pathsep + "/usr/bin:/bin", OS="Windows_NT",
-                   LOCALAPPDATA=str(local))
-        for name in ("SIGNOFF_INBOX_HOME", "SIGNOFF_CLAUDE_PID"):
-            env.pop(name, None)
-        p = subprocess.run(["/bin/sh", str(HOOK_SH)], input=self.data, capture_output=True, env=env, timeout=30)
-        self.assertEqual((p.returncode, p.stdout, p.stderr), (0, b"", b""))
-        self.assertEqual(seen.read_text().strip(),
-                         "-3 -I %s/../signoff/signoff.py inbox hook unset" % HOOK_SH.parent)
-
     def test_the_hooks_json_command_through_each_sh(self):
         command = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))[
             "hooks"]["Stop"][0]["hooks"][0]["command"]
@@ -1103,12 +1088,28 @@ def bytes_seen(data):
     return "%d bytes, sha256 %s" % (len(data), hashlib.sha256(data).hexdigest()[:16])
 
 
-def run_values(data, runs, p, started):
+def run_values(data, runs, p, seconds):
     """What a Windows hook run logs: the bytes sent, those Python got, stdout, the exit code and the time taken."""
     return [("sent", bytes_seen(data)),
             ("python got", ["%d bytes, sha256 %s" % (r["bytes"], r["sha256"][:16]) for r in runs]),
             ("stdout", bytes_seen(p.stdout)), ("stdout repr", repr(p.stdout[:300])), ("exit", p.returncode),
-            ("seconds", round(time.monotonic() - started, 2)), ("stderr", p.stderr[:300])]
+            ("seconds", round(seconds, 2)), ("stderr", p.stderr[:300])]
+
+
+HOOK_SECONDS = 5  # hooks.json's timeout: Claude Code stops a hook that takes longer
+
+
+def run_timed(test, label, args, masks, **kwargs):
+    """subprocess.run and the seconds it took. A run that hangs is logged with what it wrote so far, then fails,
+    so a hang still leaves its measurement."""
+    t = time.monotonic()
+    try:
+        return subprocess.run(args, capture_output=True, timeout=60, **kwargs), time.monotonic() - t
+    except subprocess.TimeoutExpired as e:
+        log_run(label + ", no exit within 60 s",
+                [("shell", args[0]), ("command", repr(args[-1])[:300]), ("seconds", round(time.monotonic() - t, 2)),
+                 ("stdout repr", repr((e.stdout or b"")[:300])), ("stderr", (e.stderr or b"")[:300])], masks)
+        test.fail("%s: no exit within 60 s" % label)
 
 
 # The py these tests put on PATH: this Python under a wrapper that notes what reached it (its stdin's length and
@@ -1171,11 +1172,14 @@ class HookFastPathWindows(unittest.TestCase):
         for sh in self.shells:
             if self.mark.exists():
                 self.mark.unlink()
-            p = subprocess.run([sh, self.hook] + list(args), input=b"{}", capture_output=True, env=env, timeout=60)
+            masks = [(str(self.tmp), "<tmp>")]
+            p, seconds = run_timed(self, "windows branch %s" % (args,), [sh, self.hook] + list(args), masks,
+                                   input=b"{}", env=env)
             got = self.mark.read_text().strip() if self.mark.exists() else None
             log_run("windows branch", [("sh", sh), ("args", args), ("exit", p.returncode), ("py", got),
-                                       ("stderr", p.stderr[:300])], [(str(self.tmp), "<tmp>")])
+                                       ("seconds", round(seconds, 2)), ("stderr", p.stderr[:300])], masks)
             self.assertEqual((p.returncode, p.stdout), (0, b""), (sh, p.stderr))
+            self.assertLess(seconds, HOOK_SECONDS, (sh, args))
             seen.add(got)
         self.assertEqual(len(seen), 1, "the shells disagree")
         return seen.pop()
@@ -1262,12 +1266,13 @@ class WindowsGitBashHook(unittest.TestCase):
         (self.project / ".git").mkdir(parents=True)
         self.marker = write_markers(self.project)
         self.log = self.tmp / "py-log.jsonl"
-        stand_in = self.tmp / "standin"
-        stand_in.mkdir()
+        self.stand_in, self.usr_bin = str(self.tmp / "standin"), str(usr_bin)
+        os.mkdir(self.stand_in)
         (self.tmp / "wrapper.py").write_bytes(PY_WRAPPER)
-        (stand_in / "py").write_bytes(('#!/bin/sh\n[ "$1" = -3 ] || exit 99\nshift\nexec "%s" -I -B "%s" "$@"\n' % (
-            Path(sys.executable).as_posix(), (self.tmp / "wrapper.py").as_posix())).encode("utf-8"))
-        self.path = str(stand_in) + os.pathsep + str(usr_bin)
+        Path(self.stand_in, "py").write_bytes(('#!/bin/sh\n[ "$1" = -3 ] || exit 99\nshift\nexec "%s" -I -B "%s" "$@"\n'
+                                               % (Path(sys.executable).as_posix(),
+                                                  (self.tmp / "wrapper.py").as_posix())).encode("utf-8"))
+        self.path = self.stand_in + os.pathsep + self.usr_bin
         self.commands = hook_commands()
 
     def env(self, **extra):
@@ -1280,16 +1285,33 @@ class WindowsGitBashHook(unittest.TestCase):
         env.update(extra)
         return env
 
-    def run_command(self, key, data, env):
+    def run_command(self, key, data, env, label="", w15=True):
+        """One hooks.json command; with w15 False only logged (which py ran), never asserted."""
         before = len(shim_runs(self.log))
-        t = time.monotonic()
-        p = subprocess.run([self.sh, "-c", self.commands[key]], input=data, capture_output=True, env=env,
-                           cwd=str(self.project), timeout=60)
+        masks = [(str(self.tmp), "<tmp>"), (str(ROOT), "<repo>"), (self.usr_bin, "<git usr/bin>")]
+        label = "git bash %s%s" % (key, label)
+        p, seconds = run_timed(self, label, [self.sh, "-c", self.commands[key]], masks, input=data, env=env,
+                               cwd=str(self.project))
         runs = shim_runs(self.log)[before:]
-        log_run("git bash " + key, run_values(data, runs, p, t), [(str(self.tmp), "<tmp>"), (str(ROOT), "<repo>")])
-        self.assertNotIn(self.marker.encode(), p.stdout + p.stderr)  # W15: the working folder's py never runs
-        self.assertEqual(p.returncode, 0, p.stderr)
+        log_run(label, run_values(data, runs, p, seconds) + [
+            ("marker shown", self.marker.encode() in p.stdout + p.stderr)], masks)
+        if w15:
+            self.assertNotIn(self.marker.encode(), p.stdout + p.stderr)  # W15: the working folder's py never runs
+            self.assertEqual(p.returncode, 0, p.stderr)
+            self.assertLess(seconds, HOOK_SECONDS, label)
         return p, runs
+
+    def test_an_empty_path_element_adds_no_working_folder(self):
+        # msys2 drops empty elements when it converts PATH (conv_path_list), so ;; and a leading ; give sh no working
+        # folder: the PATH's py runs. A . element is the working folder itself: logged only (docs/limits.md).
+        data = hook_input(self.project, "UserPromptSubmit")
+        variants = (("leading ';'", ";" + self.stand_in + ";" + self.usr_bin, True),
+                    ("middle ';;'", self.usr_bin + ";;" + self.stand_in, True),
+                    ("'.' first", ".;" + self.stand_in + ";" + self.usr_bin, False))
+        for label, path, asserted in variants:
+            p, runs = self.run_command("UserPromptSubmit", data, self.env(PATH=path), ", PATH " + label, w15=asserted)
+            if asserted:
+                self.assertEqual(len(runs), 1, label)
 
     def test_python_starts_with_claude_codes_pid(self):
         data = hook_input(self.project, "UserPromptSubmit")
@@ -1324,9 +1346,10 @@ class WindowsGitBashHook(unittest.TestCase):
 
 
 def write_markers(folder):
-    """W15: a py.bat, a py.cmd and (a renamed whoami.exe) a py.exe in the hook's working folder, which must never
-    run: each prints a marker or the user's name. The marker, to look for in the output."""
+    """W15: a py (for sh), a py.bat, a py.cmd and (a renamed whoami.exe) a py.exe in the hook's working folder, which
+    must never run: each prints a marker or the user's name. The marker, to look for in the output."""
     marker = "marker-%s" % os.urandom(8).hex()
+    (folder / "py").write_bytes(b"#!/bin/sh\necho %s\n" % marker.encode())
     for name in ("py.bat", "py.cmd"):
         (folder / name).write_bytes(b"@echo %s\r\n" % marker.encode())
     whoami = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "whoami.exe"
@@ -1345,10 +1368,11 @@ def hook_commands():
 
 
 def hook_input(project, name, **extra):
-    """A hook's stdin as UTF-8 with accents, and a CRLF inside a string."""
+    """A hook's stdin as UTF-8 with accents, and a raw CRLF after the JSON (white space it may end with), so a newline
+    translation on the way changes the bytes Python gets. The CRLF in the prompt goes as JSON's escapes, no CR byte."""
     data = {"session_id": "s-1", "cwd": str(project), "hook_event_name": name, "prompt": "árvíztűrő\r\ntükörfúrógép"}
     data.update(extra)
-    return json.dumps(data, ensure_ascii=False).encode("utf-8")
+    return (json.dumps(data, ensure_ascii=False) + "\r\n").encode("utf-8")
 
 
 def read_projects(home):
@@ -1406,17 +1430,37 @@ class WindowsPowerShellHook(unittest.TestCase):
         env.update(extra)
         return {k: v for k, v in env.items() if v is not None}
 
-    def run_ps(self, shell, w, project, marker, label, command, data, env):
+    def run_ps(self, shell, w, project, marker, label, command, data, env, w15=True):
+        """One command in one shell; with w15 False only logged (which py ran), never asserted."""
         log = w / "py-log.jsonl"
         before = len(shim_runs(log))
-        t = time.monotonic()
-        p = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", command], input=data,
-                           capture_output=True, env=env, cwd=str(project), timeout=60)
+        masks = [(str(self.tmp), "<tmp>"), (str(ROOT), "<repo>"), (self.system32, "<System32>")]
+        label = "%s %s" % (os.path.basename(shell), label)
+        p, seconds = run_timed(self, label, [shell, "-NoProfile", "-NonInteractive", "-Command", command], masks,
+                               input=data, env=env, cwd=str(project))
         runs = shim_runs(log)[before:]
-        log_run("%s %s" % (os.path.basename(shell), label), run_values(data, runs, p, t),
-                [(str(self.tmp), "<tmp>"), (str(ROOT), "<repo>")])
-        self.assertNotIn(marker.encode(), p.stdout + p.stderr)  # W15: the working folder's py never runs
+        log_run(label, run_values(data, runs, p, seconds) + [("marker shown", marker.encode() in p.stdout + p.stderr)],
+                masks)
+        if w15:
+            self.assertNotIn(marker.encode(), p.stdout + p.stderr)  # W15: the working folder's py never runs
+            self.assertEqual(p.returncode, 0, (label, p.stderr))
+            self.assertLess(seconds, HOOK_SECONDS, label)
         return p, runs
+
+    def test_a_dot_or_an_empty_path_element_logged(self):
+        # Whether PowerShell takes a . or an empty PATH element as the working folder is not measured: these runs
+        # only log which py ran (the stand-in's count, the marker, stdout: a py.exe there prints the user's name).
+        for shell in self.shells:
+            w, project, marker = self.world(os.path.basename(shell))
+            home = w / "local" / "signoff"
+            home.mkdir(parents=True)
+            (home / "inbox.lock").write_bytes(b"")
+            stand_in = str(self.stand_in)
+            for label, path in (("leading ';'", ";" + stand_in + ";" + self.system32),
+                                ("middle ';;'", self.system32 + ";;" + stand_in),
+                                ("'.' first", ".;" + stand_in + ";" + self.system32)):
+                self.run_ps(shell, w, project, marker, "PATH " + label, self.commands["UserPromptSubmit"],
+                            hook_input(project, "UserPromptSubmit"), self.env(w, PATH=path), w15=False)
 
     def candidate_b(self, shell, w, project, marker, label, data, env):
         """Candidate (b), logged only: the hook's stdin copied as bytes into a Process and its stdout back as bytes.

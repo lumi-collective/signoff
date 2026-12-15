@@ -130,6 +130,11 @@ On Windows:
   is the safe way.
 - `signoff.cmd` tells cmd to look for `py` on `PATH` only, not in the working folder first. A `PATH` that holds `.`
   still gives the working folder.
+- The hooks look for `py` on `PATH` only, not in the working folder. A `PATH` that holds `.` still gives them the
+  working folder in Git Bash; in PowerShell that is not measured. Git Bash drops an empty element (`;;`).
+- A hook in an elevated session (Run as administrator) may make a folder or file in the Signoff home that belongs to
+  Administrators. An inbox that is not elevated may then not read it, and that project's items do not show. Not
+  measured.
 - With a `PATH` that starts with an empty element (`;…`), cmd finds no `py` for `signoff.cmd` and says `'py' is
   not recognized`. Remove the leading `;` from `PATH`.
 - A round's lock file that is a link to a regular file is followed there, because Python has no `O_NOFOLLOW`

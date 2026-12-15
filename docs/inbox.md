@@ -25,7 +25,7 @@ runs the inbox in the terminal (Ctrl+C stops it); `open` starts that in the back
 port as it does a run's (see [Over SSH or in a devcontainer](running.md#over-ssh-or-in-a-devcontainer)); a port in
 use, or a bad value, stops `serve` with exit 1. On Windows the inbox's socket file is an AF_UNIX socket too; `open` starts it
 detached from the console, so it outlives the session. On Windows the hooks run in Git Bash (without it, in
-PowerShell; see [Limits](limits.md)), so the inbox knows the projects and sessions there: todo items, messages,
+PowerShell, which does the same checks but has not run under a real Claude Code yet; see [Limits](limits.md)), so the inbox knows the projects and sessions there: todo items, messages,
 Park, past decisions, live sessions and the hand-over at a session's start work. The mod does not run there yet: no
 band, no panel, no `/signoff:open`, and a message reaches a session only when it starts.
 

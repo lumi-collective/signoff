@@ -19,7 +19,7 @@ A round's page shows its own labels in English, or in Hungarian when the agent s
 | Mode | Use it when | How to turn it on | What changes |
 |---|---|---|---|
 | A round | An agent has a batch too big for Claude Code's own question prompt, or one with a picture. | Nothing. The skill tells the agent when to write one. | A page opens in your browser, and Signoff stops at Done. |
-| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. On Windows that line does not show yet; with Git Bash, the rest works there. |
+| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. On Windows that line does not show yet; the rest works there with Git Bash, or without it in PowerShell, which has not run under a real Claude Code yet. |
 | Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in /config to inbox. The plugin starts the inbox when it does not run. | When Claude leaves plan mode, its plan waits in the inbox as a round. Plan review does not run on Windows yet. |
 
 ## Where it works
@@ -72,7 +72,7 @@ starts that program for a moment when a session starts, and at the other times o
 lock file touched within the last minute); after a tool call, only while some session may also be waiting on
 you. It never changes or blocks the session, and without Python it does
 nothing. On Windows it runs in Git Bash and starts Python through the py launcher; without Git Bash, Claude Code
-runs it in PowerShell, which does the same checks (Claude Code then says once per session that a hook ran in
+runs it in PowerShell, which does the same checks but has not run under a real Claude Code yet (Claude Code then says once per session that a hook ran in
 PowerShell; you can ignore it). One
 exception: when a session starts and no other session of that project is open, the hook hands the new session what is not handled yet, from the last 14 days, the newest ten at most. That means the messages you sent the project from the inbox, and the inbox's notes on rounds you finished after their run had ended.
 
@@ -162,7 +162,8 @@ The Signoff inbox runs only when you start it: ask your agent to open the Signof
 app, built from the repository and not part of the plugin), and until you stop it: one
 Python program in the background, serving one page on 127.0.0.1 with the open questions of every project and
 their todo items. It hands out its single-use start links only on a socket file readable by you alone. On Windows the line above the prompt and its
-panel do not show yet, and the rest needs Git Bash. It never runs a command from a todo file; it only offers it to copy. On an open todo item
+panel do not show yet; the rest works with Git Bash, or without it in PowerShell, which does the same checks but
+has not run under a real Claude Code yet. It never runs a command from a todo file; it only offers it to copy. On an open todo item
 you can type a message to the project's agent; the agent gets it as your words. On one waiting on you, Later asks
 the agent, in a fixed line the inbox writes, to take its waiting mark off and keep it open. An item and the items
 indented under it show as one row with its steps counted, and an item that names a decisions round open in the
