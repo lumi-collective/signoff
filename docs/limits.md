@@ -136,7 +136,8 @@ On Windows:
 - `signoff.cmd` tells cmd to look for `py` on `PATH` only, not in the working folder first. A `PATH` that holds `.`
   still gives the working folder.
 - The hooks look for `py` on `PATH` only, not in the working folder. A `PATH` that holds `.` still gives them the
-  working folder in Git Bash; in PowerShell that is not measured. Git Bash drops an empty element (`;;`).
+  working folder in Git Bash, and in PowerShell 5.1 and 7, which run a `py.cmd` or `py.bat` there (measured on
+  CI). All three skip an empty element (`;;`).
 - A hook in an elevated session (Run as administrator) may make a folder or file in the Signoff home that belongs to
   Administrators. An inbox that is not elevated may then not read it, and that project's items do not show. When the
   home itself was first made from an elevated window, it belongs to Administrators and an inbox started from a plain

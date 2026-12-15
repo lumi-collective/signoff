@@ -63,7 +63,7 @@ a project root, and under `%LOCALAPPDATA%`, `%USERPROFILE%` or `%ProgramFiles%`,
 folders. A Python outside those three it runs only while the inbox runs, as that `.exe` is then in use, and with it
 the panel offers no Restart. It never takes a key from a home that `SIGNOFF_INBOX_HOME` named, as anyone may have
 made that folder first. A key it refused it checks again only once `inbox.json`'s time or size changes, not at
-every look. The session's environment (`LOCALAPPDATA` and the others) is trusted, as the hooks trust it.
+every look; one refused only because the inbox did not run, also once the inbox runs again. The session's environment (`LOCALAPPDATA` and the others) is trusted, as the hooks trust it.
 On Windows the mod finds the session's project only in the hooks' `projects/` notes, never by looking for `.git`.
 
 A plan review needs the `plan` setting at `inbox`. If no inbox lives, the tool hook first runs `signoff inbox open

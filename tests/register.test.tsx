@@ -1335,6 +1335,18 @@ test('Windows: a key refused only as the inbox was not running is checked again 
   expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
 })
 
+test('Windows: a key refused as the inbox was not running is not checked again at each look while it stays down', async ($, on) => {
+  const own = 'C:\\Python313\\python.exe' // outside the three folders: taken only while the inbox lives
+  const { w, after } = winWorld(on, { python: own })
+  w.files[`${WIN_HOME}/inbox.lock`] = { text: '', mtimeMs: NOW - 60_000 } // a stopped inbox: a stale lock
+  w.state([{ id: ID, waiting: 2 }])
+  await start($, { cwd: WIN_CWD })
+  await after(60_000, { isAlive: false }) // a dozen looks
+  const checks = w.reads.filter(p => p === `${WIN_HOME}/inbox.json`).length
+  const listings = w.looked.filter(p => p === `list:${WIN_HOME}/projects`).length
+  expect([w.ran, checks, listings]).toEqual([[], 1, 1]) // the first look's check only
+})
+
 test('Windows: a python outside the three folders starts while the inbox lives, with no Restart row for an older inbox', async ($, on) => {
   const own = 'C:\\Python313\\python.exe'
   const { w, after } = winWorld(on, { python: own })

@@ -300,8 +300,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   is a trusted input. A key outside those three it takes only while the inbox is live; else nothing starts and a fixed
   toast says to run `signoff inbox open` in a terminal, and with such a key the panel shows no Restart, only a fixed
   toast to stop and open the inbox by hand. With no key nothing starts, and `/signoff:open` says to run `signoff inbox
-  open` once. A refused key is checked again only once `inbox.json`'s time or size changes. The inbox writes `python`
-  only for its own `sys.executable` outside a venv, with no `pyvenv.cfg` in its folder or the one above, whose file
+  open` once. A refused key is checked again only once `inbox.json`'s time or size changes, or, refused as not
+  live, once the inbox is live again. The inbox writes `python` only for its own `sys.executable` outside a venv, with no `pyvenv.cfg` in its folder or the one above, whose file
   and folders no other principal can write or take back (inherit-only ACEs skipped; on the folder above its own
   adding a file counts too, higher up only the rights that rename), and not under a project root, else one stderr
   line says why. Paths on Windows: absolute only as `X:\` with no `:` after it and no `.` or `..` segment, `\\`

@@ -119,6 +119,7 @@ const look = {
   own: undefined as number[] | null | undefined,
   inboxKey: null as string | null,
   keyStamp: null as string | null, // Windows: inbox.json's stamp when its python key was last refused
+  isKeyNotLive: false, // and whether that refusal was only that the inbox did not live (NOT_RUNNING)
   shownOld: false,
   // The requests: their own flag, so a submit the engine holds does not hold up the count.
   isDelivering: false,
@@ -251,8 +252,11 @@ async function findHome($: Engine, signal?: AbortSignal): Promise<string | undef
     let isRun = false
     for (const dir of look.candidates) if (await $.fs.exists(`${dir}/inbox.lock`)) isRun = true
     if (!isRun) return undefined
-    // Windows: a key refused for this inbox.json is not checked again at each look, only once that file changes.
-    if (look.keyStamp !== null && (await stampOf($, look.candidates[0])) === look.keyStamp) return undefined
+    // Windows: a key refused for this inbox.json is not checked again at each look, only once that file changes, or,
+    // when it was refused only as the inbox did not live, once the lock is fresh again (after a sleep).
+    if (look.keyStamp !== null && (await stampOf($, look.candidates[0])) === look.keyStamp) {
+      if (!look.isKeyNotLive || !(await alive($, look.candidates[0] as string))) return undefined
+    }
     look.homeAsked ??= askHome($, signal) // one Python start per load of this module, again only after an interrupt
   }
   return look.homeAsked // a plan review's call during that run waits for it
@@ -262,8 +266,8 @@ async function askHome($: Engine, signal?: AbortSignal): Promise<string | undefi
   try {
     const stamp = look.isWindows ? await stampOf($, look.candidates[0]) : null // before the check reads the file
     const start = await command($, ['inbox', 'home'])
-    // Not for a refusal that hangs on the inbox being live: a lock fresh again (after a sleep) changes no inbox.json.
-    look.keyStamp = typeof start === 'string' && start !== NOT_RUNNING ? stamp : null
+    look.keyStamp = typeof start === 'string' ? stamp : null
+    look.isKeyNotLive = start === NOT_RUNNING
     if (typeof start === 'string') {
       look.homeAsked = undefined // no process ran: asked again once inbox.json changes
       return undefined
