@@ -99,6 +99,9 @@ Sessions and the hooks:
 - A live pid counts as the session's (on Windows only when that process started at most 2 s after the file's time).
   A session killed while it waited, with its pid reused, stays a counted wait until its file is `SESSIONS_MAX_AGE`
   old.
+- On Windows without Git Bash the hooks run their PowerShell part. That path has not run under a real Claude Code
+  yet: CI runs each command in `powershell.exe` and `pwsh` as a stand-in, with a command line Claude Code may not
+  use.
 - While the inbox is not live, the events write nothing. A session file can be stale when an inbox starts, until the
   session's next event. A session that ended meanwhile is never marked `ended`, so only its pid tells.
 

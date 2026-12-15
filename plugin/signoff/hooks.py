@@ -67,6 +67,13 @@ def _flag_off(home):
         write_atomic(flag, b"1")
 
 
+def _claude_pid():
+    """Claude Code's pid. hooks/hook.sh passes $PPID on macOS and Linux; on Windows Git Bash's $PPID is 1 and
+    PowerShell passes none, so Claude Code's own CLAUDE_PID. Missing or not a number: no pid, not a wrong one."""
+    claude = os.environ.get("CLAUDE_PID" if sys.platform == "win32" else "SIGNOFF_CLAUDE_PID", "")
+    return int(claude) if claude.isdecimal() else None
+
+
 def inbox_hook():
     """The plugin's hook, run by Claude Code at these events in every session: note in the Signoff home which project
     a session runs in and what it last did, so the inbox shows "working" or "idle" from the session itself, never a
@@ -107,9 +114,7 @@ def inbox_hook():
         write_atomic(path, json.dumps({"schema": 1, "id": pid, "root": str(root), "name": root.name}, indent=2) + "\n")
     if name == "SessionStart" and event.get("source") == "compact":
         return  # a compaction happens mid-turn: the session is still what it was
-    # hooks/hook.sh passes Claude Code's pid; called without it (directly, or on Windows): no pid, not a wrong one.
-    claude = os.environ.get("SIGNOFF_CLAUDE_PID", "")
-    s = {"schema": 1, "session": session, "project": pid, "pid": int(claude) if claude.isdecimal() else None,
+    s = {"schema": 1, "session": session, "project": pid, "pid": _claude_pid(),
          "state": HOOK_STATES.get(name, "working"), "at": utc_now()}
     if name not in HOOK_STATES and old and old.get("state") in HOOK_STATES.values() and isinstance(old.get("at"), str) \
             and SAVED_PATTERN.fullmatch(old["at"]):
@@ -130,7 +135,7 @@ def inbox_hook():
         write_atomic(home / WAITING_FLAG, b"1")  # again: a clearing hook may have emptied it in between
     else:
         _flag_off(home)
-    if name == "SessionStart" and not _session_elsewhere(home, pid, session, claude):
+    if name == "SessionStart" and not _session_elsewhere(home, pid, session, s["pid"]):
         _say(_handover(home, pid))
 
 
@@ -142,7 +147,7 @@ def _session_elsewhere(home, project, session, claude):
         s = _read_json(path, 4096) if path.stem != session and _recent(path, SESSIONS_MAX_AGE) else None
         pid = s.get("pid") if s else None
         if (s and s.get("project") == project and s.get("state") != "ended" and type(pid) is int and pid > 0
-                and str(pid) != claude and _alive(pid, s.get("at"))):
+                and pid != claude and _alive(pid, s.get("at"))):
             return True
     return False
 

@@ -5,7 +5,7 @@ description: Signoff inbox, only while it is on (a "Signoff inbox:" line came in
 
 # Signoff inbox
 
-The inbox is one browser tab for every project (on Windows, for now, the waiting rounds only): the open rounds that wait on the user, each
+The inbox is one browser tab for every project (on Windows, for now, messages reach a session only when it starts): the open rounds that wait on the user, each
 project's open todo items, and messages the user sends you. It is on once `inbox.lock` is in the Signoff home:
 `test -e "$(python3 -I "${CLAUDE_PLUGIN_ROOT}/signoff/signoff.py" inbox home)/inbox.lock"` exits 0 then. While
 it is off, leave the project's todo file as it is: no markers.

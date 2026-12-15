@@ -1,11 +1,33 @@
 #!/bin/sh
 # Runs Signoff's hook for the inbox (hooks.json). Claude Code runs it in every session, through sh on macOS and Linux
-# and Git Bash on Windows (without Git Bash, its commands do nothing in PowerShell). The hook always exits 0: exit 2
-# would block the prompt or the stop. hooks.json execs this script, so $PPID is Claude Code.
+# and Git Bash on Windows (without Git Bash, the PowerShell part of hooks.json does the same). The hook always exits 0:
+# exit 2 would block the prompt or the stop. hooks.json execs this script, so on macOS and Linux $PPID is Claude Code.
 
-# shortcut: the hooks do nothing on Windows yet, though the inbox runs there: no Python starts, so the inbox sees no
-# sessions there. Drop these lines once the hooks have their Windows path.
+# Whether the inbox lives: it touches inbox.lock at each look (STATE_EVERY, 2 s), and a stopped or killed one leaves
+# it old. -mmin -1 is within 60 s for BSD, GNU and busybox find. A find that fails (none on PATH, no -mmin) leaves the
+# lock alone to decide, as before.
+live() {
+  [ -e "$home/inbox.lock" ] || return 1
+  t=$(find "$home/inbox.lock" -prune -mmin -1 2>/dev/null) || return 0
+  [ -n "$t" ]
+}
+
+# Windows (Git Bash): the home as inbox_home() has it there, the gate below, and py, the launcher, from PATH (sh never
+# looks in the working folder). Git Bash's $PPID is 1, not Claude Code: Python takes CLAUDE_PID there, so none is
+# passed. SIGNOFF_INBOX_HOME skips the gate, as below.
 if [ "$OS" = Windows_NT ]; then
+  if [ -z "$SIGNOFF_INBOX_HOME" ]; then
+    if [ -n "$LOCALAPPDATA" ]; then home="$LOCALAPPDATA/signoff"
+    elif [ -n "$USERPROFILE" ]; then home="$USERPROFILE/AppData/Local/signoff"
+    else exit 0
+    fi
+    case "$1" in
+      start|session) [ -e "$home/inbox.lock" ] || exit 0 ;;
+      clear) [ -s "$home/waiting.flag" ] && live || exit 0 ;;
+      *) live || exit 0 ;;
+    esac
+  fi
+  command -v py >/dev/null 2>&1 && py -3 -I "${0%/*}/../signoff/signoff.py" inbox hook
   exit 0
 fi
 
@@ -45,19 +67,10 @@ if [ "$1" = start ] && { [ -d /Applications/Signoff.app ] || [ -d "$HOME/Applica
   link_launcher
 fi
 
-# Whether the inbox lives: it touches inbox.lock at each look (STATE_EVERY, 2 s), and a stopped or killed one leaves
-# it old. -mmin -1 is within 60 s for BSD, GNU and busybox find. A find that fails (none on PATH, no -mmin) leaves the
-# lock alone to decide, as before.
-live() {
-  [ -e "$home/inbox.lock" ] || return 1
-  t=$(find "$home/inbox.lock" -prune -mmin -1 2>/dev/null) || return 0
-  [ -n "$t" ]
-}
-
 # Most sessions have no live inbox: stop before starting Python (about 50 ms, and on a Mac without the Command Line
 # Tools /usr/bin/python3 would offer to install them). This mirrors only inbox_home()'s macOS and Linux defaults,
 # which stays the one resolver: SIGNOFF_INBOX_HOME and a relative HOME go on to Python, and so do no uname and Windows
-# once a default home has a lock.
+# with OS scrubbed once a default home has a lock.
 if [ -z "$SIGNOFF_INBOX_HOME" ]; then
   case "$HOME" in /*)
     mac="$HOME/Library/Application Support/signoff"
@@ -65,7 +78,7 @@ if [ -z "$SIGNOFF_INBOX_HOME" ]; then
       /*) xdg="$XDG_STATE_HOME/signoff" ;;
       *) xdg="$HOME/.local/state/signoff" ;;
     esac
-    # No lock in either default home: no inbox has run here (none runs on Windows). Tested before uname, a process.
+    # No lock in either default home: no inbox has run here. Tested before uname, a process.
     [ -e "$mac/inbox.lock" ] || [ -e "$xdg/inbox.lock" ] || exit 0
     home=
     case "$(uname -s 2>/dev/null)" in

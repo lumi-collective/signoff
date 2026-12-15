@@ -16,8 +16,10 @@ Instructions for coding agents working on Signoff. The README says what it does 
 - `plugin/hooks/hooks.json`, `plugin/hooks/hook.sh`: the plugin's hooks for the inbox, run by Claude Code in every
   session (SessionStart, UserPromptSubmit, Notification with the matcher `permission_prompt`, PostToolUse,
   PostToolUseFailure, Stop, StopFailure, SessionEnd). The command exits 0 when `hook.sh` is not there, else execs it;
-  `hook.sh` runs `signoff.py inbox hook` with `python3` and always exits 0. They need `sh` (Git Bash on Windows;
-  in PowerShell each command skips the sh part as a block comment and does nothing).
+  `hook.sh` runs `signoff.py inbox hook` with `python3` and always exits 0. On Windows `hook.sh` looks at
+  `%LOCALAPPDATA%\signoff` (else `%USERPROFILE%\AppData\Local\signoff`, else it exits 0) with the same gate and runs
+  `py -3 -I`; without Git Bash the part after `#>` does the same in PowerShell (`$env:` values only, an empty
+  `LOCALAPPDATA` and `USERPROFILE` exit, always `exit 0`).
   PostToolUse and PostToolUseFailure run `hook.sh clear`; SessionStart has two groups: `startup` runs
   `hook.sh start`, `resume|clear|compact|fork` runs `hook.sh session`. The plugin declares no monitor (Claude Code's
   `/restart` refuses while one runs). Tests: `test_hooks.py::HooksFile+HookLauncher+HookFastPath+NoMonitor`; the gate
@@ -614,7 +616,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   atomically, 0600 in 0700 folders, `projects/<id>.json` (`schema, id, root, name`; when absent, so an optional `todo` the user set,
   which the hooks never write, stays) and
   `sessions/<session>.json` (`schema, session, project, pid, state, at`; `state` is `idle`, `working` or
-  `ended`; `pid` is Claude Code's, from `hook.sh`, or null; and, only when they hold, `bg: true` when Claude
+  `ended`; `pid` is Claude Code's, from `hook.sh` (`CLAUDE_PID` on Windows, never `SIGNOFF_CLAUDE_PID`), or null; and, only when they hold, `bg: true` when Claude
   Code's environment has `CLAUDE_CODE_SESSION_ATTENDED=0`, or a `CLAUDE_JOB_DIR` when
   `CLAUDE_CODE_SESSION_ATTENDED` is unset or empty, and `waiting: "permission"` with
   `waiting_at` while the session waits on the user). Never the prompt, the transcript path, a message, a tool's

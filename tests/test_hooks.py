@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from support import ROOT, capitals, patch_all, signoff
+from support import hooks as hook_module
 
 SCRIPT = str(ROOT / "plugin" / "signoff" / "signoff.py")
 HOOK_SH = ROOT / "plugin" / "hooks" / "hook.sh"
@@ -815,13 +816,23 @@ class HookLauncher(unittest.TestCase):
         self.run_sh(str(self.home.parent / "nothing-here"))
         self.assertFalse((self.home / "sessions").exists())
 
-    def test_on_windows_it_starts_no_python(self):
-        # The hooks have no Windows path yet, so a hook there notes nothing, even with a lock.
-        env = dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home), PATH=str(self.bin), PYTHONDONTWRITEBYTECODE="1",
-                   OS="Windows_NT")
+    def test_on_windows_it_runs_py_without_the_parent_pid(self):
+        # Git Bash's $PPID is 1, not Claude Code: there hook.sh runs py, the launcher, and passes no pid (Python takes
+        # CLAUDE_PID). Here a py that notes its arguments stands in; WindowsGitBashHook runs the real one.
+        local = self.home.parent / "local"
+        (local / "signoff").mkdir(parents=True)
+        (local / "signoff" / "inbox.lock").write_bytes(b"")
+        seen = self.home.parent / "py-seen"
+        (self.bin / "py").write_text('#!/bin/sh\necho "$* ${SIGNOFF_CLAUDE_PID-unset}" > "%s"\n' % seen)
+        (self.bin / "py").chmod(0o755)
+        env = dict(os.environ, PATH=str(self.bin) + os.pathsep + "/usr/bin:/bin", OS="Windows_NT",
+                   LOCALAPPDATA=str(local))
+        for name in ("SIGNOFF_INBOX_HOME", "SIGNOFF_CLAUDE_PID"):
+            env.pop(name, None)
         p = subprocess.run(["/bin/sh", str(HOOK_SH)], input=self.data, capture_output=True, env=env, timeout=30)
         self.assertEqual((p.returncode, p.stdout, p.stderr), (0, b"", b""))
-        self.assertFalse((self.home / "sessions").exists())
+        self.assertEqual(seen.read_text().strip(),
+                         "-3 -I %s/../signoff/signoff.py inbox hook unset" % HOOK_SH.parent)
 
     def test_the_hooks_json_command_through_each_sh(self):
         command = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))[
@@ -860,7 +871,8 @@ class HookFastPath(unittest.TestCase):
     """hook.sh stops before Python when the default home has no inbox.lock, or (but at SessionStart) one that no live
     inbox touched within a minute. It knows only the macOS and Linux defaults, and with no lock in either it stops
     before uname. SIGNOFF_INBOX_HOME and a relative HOME go to Python, and so do no uname and Windows with OS scrubbed
-    once a default home has a lock; inbox_home() stays the one resolver. OS=Windows_NT stops first."""
+    once a default home has a lock; inbox_home() stays the one resolver. OS=Windows_NT takes the Windows branch
+    (HookFastPathWindows)."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
@@ -921,11 +933,13 @@ class HookFastPath(unittest.TestCase):
     def test_python_decides_for_the_test_variable_and_past_the_gate_without_uname(self):
         self.uname("Linux")
         self.assertTrue(self.started(self.env(SIGNOFF_INBOX_HOME=str(self.tmp / "elsewhere"))))
-        self.assertFalse(self.started(self.env(OS="Windows_NT")))  # no inbox runs on Windows: nothing to look at
+        # Windows with no LOCALAPPDATA and no USERPROFILE: no home to look at (HookFastPathWindows has the rest).
+        self.assertFalse(self.started(self.env(OS="Windows_NT")))
         self.assertTrue(self.started(self.env(HOME="relative")))
         # Past the gate (a lock in a default home), these leave the home to Python. With no lock in either default
-        # home the gate stops first: no inbox can run there (on Windows it never runs). The lock is in the macOS home,
-        # which these systems would not look in themselves: only their own arm sends them on to Python.
+        # home the gate stops first: no inbox can run there (with OS scrubbed, the gate never looks in LOCALAPPDATA).
+        # The lock is in the macOS home, which these systems would not look in themselves: only their own arm sends
+        # them on to Python.
         lock = self.user / "Library" / "Application Support" / "signoff" / "inbox.lock"
         for system in ("MINGW64_NT-10.0-22631", "MSYS_NT-10.0", "CYGWIN_NT-10.0", "UCRT64_NT-10.0-22631",
                        "CLANGARM64_NT-10.0-22631"):  # Windows with OS scrubbed
@@ -989,7 +1003,7 @@ class HookFastPath(unittest.TestCase):
             flag.unlink()
             (home / "inbox.lock").unlink()
             self.assertFalse(self.started(env, "clear"), system)  # inbox off, as before
-        # SIGNOFF_INBOX_HOME goes to Python as before; Windows, where the inbox does not run, skips it.
+        # SIGNOFF_INBOX_HOME goes to Python as before; Windows with no LOCALAPPDATA and no USERPROFILE exits.
         self.assertTrue(self.started(self.env(SIGNOFF_INBOX_HOME=str(self.tmp / "elsewhere")), "clear"))
         self.assertFalse(self.started(self.env(OS="Windows_NT"), "clear"))
         self.assertFalse(self.started(self.env(OS="Windows_NT")))
@@ -1012,7 +1026,8 @@ class HookFastPath(unittest.TestCase):
 
     def test_monitor_is_no_word_of_its_own(self):
         # The plugin declares no monitor. A monitor an older plugin started that runs this file gets what the bare
-        # hook gets: exit 0 at once, nothing printed, and Python only while the inbox lives (not on Windows).
+        # hook gets: exit 0 at once, nothing printed, and Python only while the inbox lives (on Windows py, not on
+        # this PATH).
         elsewhere = self.tmp / "elsewhere"
         elsewhere.mkdir()
         (elsewhere / "inbox.lock").write_bytes(b"")
@@ -1056,6 +1071,460 @@ class HookFastPath(unittest.TestCase):
         env = self.lock("Darwin", "darwin", 600)
         (self.bin / "find").unlink()
         self.assertTrue(self.started(dict(env, PATH=str(self.bin))))  # /bin has find where /bin is /usr/bin
+
+
+def git_sh():
+    """Git for Windows' own sh.exe and its usr/bin (GNU find), found explicitly: a bare bash on PATH may be WSL's."""
+    roots = []
+    try:
+        found = subprocess.run(["git", "--exec-path"], capture_output=True, universal_newlines=True, timeout=30)
+        if found.stdout.strip():
+            roots.append(Path(found.stdout.strip()).parents[2])  # <git>/mingw64/libexec/git-core
+    except OSError:
+        pass
+    roots.append(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git")
+    for root in roots:
+        if (root / "bin" / "sh.exe").is_file() and (root / "usr" / "bin").is_dir():
+            return root / "bin" / "sh.exe", root / "usr" / "bin"
+    return None, None
+
+
+def log_run(label, values, masks):
+    """One line on stderr before any assert, so a failing Windows run still leaves its measurement. No folder of
+    the machine goes into the log: each is replaced by its label, as repr and JSON write it too."""
+    line = "\n  %s: %s\n" % (label, ", ".join("%s=%s" % kv for kv in values))
+    for folder, name in masks:
+        for form in (folder, folder.replace("\\", "\\\\")):
+            line = line.replace(form, name)
+    sys.stderr.write(line)
+
+
+def bytes_seen(data):
+    return "%d bytes, sha256 %s" % (len(data), hashlib.sha256(data).hexdigest()[:16])
+
+
+def run_values(data, runs, p, started):
+    """What a Windows hook run logs: the bytes sent, those Python got, stdout, the exit code and the time taken."""
+    return [("sent", bytes_seen(data)),
+            ("python got", ["%d bytes, sha256 %s" % (r["bytes"], r["sha256"][:16]) for r in runs]),
+            ("stdout", bytes_seen(p.stdout)), ("stdout repr", repr(p.stdout[:300])), ("exit", p.returncode),
+            ("seconds", round(time.monotonic() - started, 2)), ("stderr", p.stderr[:300])]
+
+
+# The py these tests put on PATH: this Python under a wrapper that notes what reached it (its stdin's length and
+# SHA-256, its arguments) in SHIM_LOG, runs the hook with those bytes and copies its stdout as bytes.
+PY_WRAPPER = b"""import hashlib, json, os, subprocess, sys
+data = sys.stdin.buffer.read()
+p = subprocess.run([sys.executable] + sys.argv[1:], input=data, stdout=subprocess.PIPE)
+with open(os.environ["SHIM_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps({"argv": sys.argv[1:], "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                        "exit": p.returncode}) + "\\n")
+sys.stdout.buffer.write(p.stdout)
+sys.stdout.buffer.flush()
+"""
+
+
+def shim_runs(log):
+    return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+
+class HookFastPathWindows(unittest.TestCase):
+    """hook.sh's Windows branch (OS=Windows_NT): the home is LOCALAPPDATA's signoff, else USERPROFILE's
+    AppData/Local/signoff, else exit 0; the same gate as on macOS and Linux; then py -3 -I without
+    SIGNOFF_CLAUDE_PID. Run through each POSIX sh with OS set, and on Windows through Git Bash's sh.exe, with a py
+    that only notes its arguments."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name).resolve()
+        self.addCleanup(self._tmp.cleanup)
+        self.local = self.tmp / "local"
+        self.user = self.tmp / "user"
+        self.user.mkdir()
+        self.mark = self.tmp / "py-started"
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        (self.bin / "py").write_bytes(b'#!/bin/sh\necho "$* ${SIGNOFF_CLAUDE_PID-unset}" > "$SHIM_MARK"\n')
+        (self.bin / "py").chmod(0o755)
+        if sys.platform == "win32":
+            sh, usr_bin = git_sh()
+            log_run("git sh", [("sh", sh), ("bare bash", shutil.which("bash"))], [])
+            if sh is None:
+                self.skipTest("no Git for Windows sh.exe")
+            self.shells, self.path = [str(sh)], str(self.bin) + os.pathsep + str(usr_bin)
+            self.hook = HOOK_SH.as_posix()  # as hooks.json passes it: ${0%/*} needs a / before hook.sh
+        else:
+            self.shells = [sh for sh in ("/bin/sh", "/bin/dash", "/bin/bash") if os.path.exists(sh)]
+            self.path, self.hook = str(self.bin) + os.pathsep + "/usr/bin:/bin", str(HOOK_SH)
+
+    def env(self, **extra):
+        drop = ("PATH", "SIGNOFF_INBOX_HOME", "LOCALAPPDATA", "USERPROFILE", "SIGNOFF_CLAUDE_PID", "HOME")
+        base = {k: v for k, v in os.environ.items() if k.upper() not in drop} if sys.platform == "win32" else {}
+        base.update(PATH=self.path, SHIM_MARK=str(self.mark), OS="Windows_NT", HOME=str(self.user),
+                    LOCALAPPDATA=str(self.local), USERPROFILE=str(self.user))
+        base.update(extra)
+        return {k: v for k, v in base.items() if v is not None}
+
+    def started(self, env, *args):
+        """What py was started with (None: not started), the same in every shell."""
+        seen = set()
+        for sh in self.shells:
+            if self.mark.exists():
+                self.mark.unlink()
+            p = subprocess.run([sh, self.hook] + list(args), input=b"{}", capture_output=True, env=env, timeout=60)
+            got = self.mark.read_text().strip() if self.mark.exists() else None
+            log_run("windows branch", [("sh", sh), ("args", args), ("exit", p.returncode), ("py", got),
+                                       ("stderr", p.stderr[:300])], [(str(self.tmp), "<tmp>")])
+            self.assertEqual((p.returncode, p.stdout), (0, b""), (sh, p.stderr))
+            seen.add(got)
+        self.assertEqual(len(seen), 1, "the shells disagree")
+        return seen.pop()
+
+    def lock(self, home, age):
+        home.mkdir(parents=True, exist_ok=True)
+        (home / "inbox.lock").write_bytes(b"")
+        os.utime(str(home / "inbox.lock"), (time.time() - age,) * 2)
+
+    def test_no_lock_starts_no_python(self):
+        for args in ((), ("clear",), ("start",), ("session",)):
+            self.assertIsNone(self.started(self.env(), *args), args)
+        self.assertFalse(self.local.exists())
+
+    def test_the_gate_on_the_localappdata_home(self):
+        home = self.local / "signoff"
+        want = "-3 -I %s/../signoff/signoff.py inbox hook unset" % self.hook.rsplit("/", 1)[0]
+        self.lock(home, 600)  # a stopped or killed inbox: SessionStart only
+        (home / "waiting.flag").write_bytes(b"1")
+        for args in ((), ("clear",)):
+            self.assertIsNone(self.started(self.env(), *args), args)
+        for args in (("start",), ("session",)):
+            self.assertEqual(self.started(self.env(), *args), want, args)
+        self.lock(home, 0)  # a live one: every event, clear only while waiting.flag has a byte
+        for args in ((), ("clear",), ("start",), ("session",)):
+            self.assertEqual(self.started(self.env(), *args), want, args)
+        (home / "waiting.flag").write_bytes(b"")
+        self.assertIsNone(self.started(self.env(), "clear"))
+        # The pid Python takes there is Claude Code's CLAUDE_PID: the branch passes none of its own.
+        self.assertEqual(self.started(self.env(SIGNOFF_CLAUDE_PID="7")), want[:-len("unset")] + "7")
+
+    def test_the_userprofile_home_and_none(self):
+        home = self.user / "AppData" / "Local" / "signoff"
+        self.lock(home, 0)
+        self.assertIsNone(self.started(self.env()))  # with LOCALAPPDATA set, its home only
+        for empty in ("", None):
+            self.assertIsNotNone(self.started(self.env(LOCALAPPDATA=empty)), empty)
+            self.assertIsNone(self.started(self.env(LOCALAPPDATA=empty, USERPROFILE=empty)), empty)
+        if sys.platform == "win32":  # Python's own resolver agrees (Path.home() is USERPROFILE there)
+            with mock.patch.dict(os.environ, self.env(LOCALAPPDATA=""), clear=True):
+                self.assertEqual(signoff.inbox_home(), home)
+
+    def test_the_test_variable_skips_the_gate(self):
+        elsewhere = self.tmp / "elsewhere"  # no lock: Python decides, as on macOS and Linux
+        for args in ((), ("clear",), ("start",), ("session",)):
+            self.assertIsNotNone(self.started(self.env(SIGNOFF_INBOX_HOME=str(elsewhere)), *args), args)
+            self.assertIsNotNone(self.started(self.env(SIGNOFF_INBOX_HOME=str(elsewhere), LOCALAPPDATA="",
+                                                       USERPROFILE=""), *args), args)
+        self.assertFalse(self.local.exists())
+
+
+class ClaudePid(unittest.TestCase):
+    def test_windows_takes_claude_pid_and_posix_signoff_claude_pid(self):
+        # Git Bash's $PPID is 1 and PowerShell passes none: on Windows Claude Code's own CLAUDE_PID; elsewhere hook.sh
+        # passes $PPID as SIGNOFF_CLAUDE_PID, and CLAUDE_PID is never read there.
+        for platform, name, other in (("win32", "CLAUDE_PID", "SIGNOFF_CLAUDE_PID"),
+                                      ("darwin", "SIGNOFF_CLAUDE_PID", "CLAUDE_PID"),
+                                      ("linux", "SIGNOFF_CLAUDE_PID", "CLAUDE_PID")):
+            for env, want in (({name: "4242", other: "77"}, 4242), ({other: "77"}, None), ({name: ""}, None),
+                              ({name: "x1"}, None), ({name: "-1"}, None), ({name: "1.5"}, None)):
+                with mock.patch.object(sys, "platform", platform), mock.patch.dict(os.environ, env, clear=True):
+                    self.assertEqual(hook_module._claude_pid(), want, (platform, env))
+
+
+@unittest.skipUnless(sys.platform == "win32", "Git Bash runs hook.sh on Windows only")
+class WindowsGitBashHook(unittest.TestCase):
+    """hooks.json's commands through Git Bash, as Claude Code runs them when Git Bash is installed: sh -c <command>,
+    whose sh part execs hook.sh. The py on PATH is this Python under PY_WRAPPER."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name).resolve()
+        self.addCleanup(self._tmp.cleanup)
+        sh, usr_bin = git_sh()
+        log_run("git sh", [("sh", sh), ("bare bash", shutil.which("bash"))], [])
+        if sh is None:
+            self.skipTest("no Git for Windows sh.exe")
+        self.sh = str(sh)
+        self.local = self.tmp / "local"
+        self.home = self.local / "signoff"
+        self.home.mkdir(parents=True)
+        (self.home / "inbox.lock").write_bytes(b"")
+        self.project = self.tmp / "proj é x"
+        (self.project / ".git").mkdir(parents=True)
+        self.marker = write_markers(self.project)
+        self.log = self.tmp / "py-log.jsonl"
+        stand_in = self.tmp / "standin"
+        stand_in.mkdir()
+        (self.tmp / "wrapper.py").write_bytes(PY_WRAPPER)
+        (stand_in / "py").write_bytes(('#!/bin/sh\n[ "$1" = -3 ] || exit 99\nshift\nexec "%s" -I -B "%s" "$@"\n' % (
+            Path(sys.executable).as_posix(), (self.tmp / "wrapper.py").as_posix())).encode("utf-8"))
+        self.path = str(stand_in) + os.pathsep + str(usr_bin)
+        self.commands = hook_commands()
+
+    def env(self, **extra):
+        drop = ("PATH", "SIGNOFF_INBOX_HOME", "LOCALAPPDATA", "USERPROFILE", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PID",
+                "SIGNOFF_CLAUDE_PID")
+        env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
+        env.update(PATH=self.path, LOCALAPPDATA=str(self.local), USERPROFILE=str(self.tmp / "user"),
+                   CLAUDE_PLUGIN_ROOT=str(ROOT / "plugin"), CLAUDE_PID=str(os.getpid()), SIGNOFF_CLAUDE_PID="1",
+                   SHIM_LOG=str(self.log))
+        env.update(extra)
+        return env
+
+    def run_command(self, key, data, env):
+        before = len(shim_runs(self.log))
+        t = time.monotonic()
+        p = subprocess.run([self.sh, "-c", self.commands[key]], input=data, capture_output=True, env=env,
+                           cwd=str(self.project), timeout=60)
+        runs = shim_runs(self.log)[before:]
+        log_run("git bash " + key, run_values(data, runs, p, t), [(str(self.tmp), "<tmp>"), (str(ROOT), "<repo>")])
+        self.assertNotIn(self.marker.encode(), p.stdout + p.stderr)  # W15: the working folder's py never runs
+        self.assertEqual(p.returncode, 0, p.stderr)
+        return p, runs
+
+    def test_python_starts_with_claude_codes_pid(self):
+        data = hook_input(self.project, "UserPromptSubmit")
+        p, runs = self.run_command("UserPromptSubmit", data, self.env())
+        self.assertEqual(p.stdout, b"")
+        self.assertEqual([(r["bytes"], r["sha256"]) for r in runs], [(len(data), hashlib.sha256(data).hexdigest())])
+        project, = read_projects(self.home)
+        self.assertEqual(project["root"], str(self.project))
+        s = json.loads((self.home / "sessions" / "s-1.json").read_text(encoding="utf-8"))
+        self.assertEqual((s["state"], s["pid"]), ("working", os.getpid()))  # CLAUDE_PID, not SIGNOFF_CLAUDE_PID
+
+    def test_the_hand_over_reaches_stdout_byte_for_byte(self):
+        data = hook_input(self.project, "SessionStart", source="startup")
+        p, _ = self.run_command("start", data, self.env())
+        self.assertEqual(p.stdout, b"")  # nothing to hand over
+        request = write_request(self.home, hook_module.project_id(self.project), "%016x" % 1, ref="Ré ő 漢",
+                                text="kérlek ő 字")
+        p, _ = self.run_command("start", data, self.env())
+        self.assertEqual(p.stdout, handover_bytes(request))
+
+    def test_the_test_variable_skips_the_gate_and_names_the_home(self):
+        elsewhere = self.tmp / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "inbox.lock").write_bytes(b"")
+        os.utime(str(elsewhere / "inbox.lock"), (time.time() - 600,) * 2)  # an old lock: the gate would stop
+        local = self.tmp / "other-local"
+        p, runs = self.run_command("UserPromptSubmit", hook_input(self.project, "UserPromptSubmit"),
+                                   self.env(SIGNOFF_INBOX_HOME=str(elsewhere), LOCALAPPDATA=str(local)))
+        self.assertEqual(len(runs), 1)
+        self.assertTrue((elsewhere / "sessions" / "s-1.json").exists())
+        self.assertFalse(local.exists())
+
+
+def write_markers(folder):
+    """W15: a py.bat, a py.cmd and (a renamed whoami.exe) a py.exe in the hook's working folder, which must never
+    run: each prints a marker or the user's name. The marker, to look for in the output."""
+    marker = "marker-%s" % os.urandom(8).hex()
+    for name in ("py.bat", "py.cmd"):
+        (folder / name).write_bytes(b"@echo %s\r\n" % marker.encode())
+    whoami = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "whoami.exe"
+    if whoami.is_file():
+        shutil.copyfile(str(whoami), str(folder / "py.exe"))  # its output, the user's name, would change stdout
+    return marker
+
+
+def hook_commands():
+    """hooks.json's commands by the word the sh part passes hook.sh ("" for none), each with one event's name."""
+    hooks = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+    return {"start": hooks["SessionStart"][0]["hooks"][0]["command"],
+            "session": hooks["SessionStart"][1]["hooks"][0]["command"],
+            "UserPromptSubmit": hooks["UserPromptSubmit"][0]["hooks"][0]["command"],
+            "clear": hooks["PostToolUse"][0]["hooks"][0]["command"]}
+
+
+def hook_input(project, name, **extra):
+    """A hook's stdin as UTF-8 with accents, and a CRLF inside a string."""
+    data = {"session_id": "s-1", "cwd": str(project), "hook_event_name": name, "prompt": "árvíztűrő\r\ntükörfúrógép"}
+    data.update(extra)
+    return json.dumps(data, ensure_ascii=False).encode("utf-8")
+
+
+def read_projects(home):
+    return [json.loads(p.read_text(encoding="utf-8")) for p in sorted((home / "projects").glob("*.json"))]
+
+
+def handover_bytes(request):
+    return "".join(x + "\n" for x in (hook_module.HANDOVER_HEAD, hook_module.request_line(request))).encode("utf-8")
+
+
+@unittest.skipUnless(sys.platform == "win32", "PowerShell runs hooks.json's commands on Windows only")
+class WindowsPowerShellHook(unittest.TestCase):
+    """hooks.json's PowerShell part, run for real under powershell.exe and pwsh when present. A stand-in invocation:
+    Claude Code's own command line for a PowerShell hook is not recorded, so each command runs whole, the polyglot
+    opener included, as `<shell> -NoProfile -NonInteractive -Command <command>`. The py on PATH is a py.cmd that runs
+    this Python under PY_WRAPPER; the hook's working folder has a space and an é in its name, and W15's markers."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name).resolve()
+        self.addCleanup(self._tmp.cleanup)
+        self.system32 = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32")
+        self.shells = [os.path.join(self.system32, "WindowsPowerShell", "v1.0", "powershell.exe")]
+        if shutil.which("pwsh"):
+            self.shells.append(shutil.which("pwsh"))
+        self.commands = hook_commands()
+        self.wrapper = self.tmp / "wrapper.py"
+        self.wrapper.write_bytes(PY_WRAPPER)
+        self.stand_in = self.tmp / "standin"
+        self.stand_in.mkdir()
+        (self.stand_in / "py.cmd").write_bytes(('@if not "%%1"=="-3" exit /b 99\r\n@"%s" -I -B "%s" %%2 %%3 %%4 %%5 '
+                                                '%%6 %%7 %%8 %%9\r\n' % (sys.executable, self.wrapper)).encode())
+        for shell in self.shells:
+            version = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", "$PSVersionTable.PSVersion"
+                                      ".ToString()"], capture_output=True, universal_newlines=True, timeout=60,
+                                     env=self.env(self.tmp))
+            log_run("powershell", [("shell", shell), ("version", version.stdout.strip())], [])
+
+    def world(self, tag):
+        """A fresh LOCALAPPDATA, USERPROFILE and project for one shell, the inbox off."""
+        w = self.tmp / tag
+        w.mkdir()
+        project = w / "proj é x"
+        (project / ".git").mkdir(parents=True)
+        return w, project, write_markers(project)
+
+    def env(self, w, **extra):
+        # PSModulePath too: CI's steps run in pwsh, whose module folders would load into powershell.exe 5.1.
+        drop = ("PATH", "SIGNOFF_INBOX_HOME", "LOCALAPPDATA", "USERPROFILE", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PID",
+                "SIGNOFF_CLAUDE_PID", "PSMODULEPATH")
+        env = {k: v for k, v in os.environ.items() if k.upper() not in drop}
+        env.update(PATH=str(self.stand_in) + os.pathsep + self.system32, LOCALAPPDATA=str(w / "local"),
+                   USERPROFILE=str(w / "user"), CLAUDE_PLUGIN_ROOT=str(ROOT / "plugin"), CLAUDE_PID=str(os.getpid()),
+                   SIGNOFF_CLAUDE_PID="1", SHIM_LOG=str(w / "py-log.jsonl"))
+        env.update(extra)
+        return {k: v for k, v in env.items() if v is not None}
+
+    def run_ps(self, shell, w, project, marker, label, command, data, env):
+        log = w / "py-log.jsonl"
+        before = len(shim_runs(log))
+        t = time.monotonic()
+        p = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", command], input=data,
+                           capture_output=True, env=env, cwd=str(project), timeout=60)
+        runs = shim_runs(log)[before:]
+        log_run("%s %s" % (os.path.basename(shell), label), run_values(data, runs, p, t),
+                [(str(self.tmp), "<tmp>"), (str(ROOT), "<repo>")])
+        self.assertNotIn(marker.encode(), p.stdout + p.stderr)  # W15: the working folder's py never runs
+        return p, runs
+
+    def candidate_b(self, shell, w, project, marker, label, data, env):
+        """Candidate (b), logged only: the hook's stdin copied as bytes into a Process and its stdout back as bytes.
+        It is not in hooks.json: it would need [ and ' there."""
+        script = ("$i = [Console]::OpenStandardInput(); $m = New-Object System.IO.MemoryStream; $i.CopyTo($m); "
+                  "$b = $m.ToArray(); $p = New-Object System.Diagnostics.ProcessStartInfo; $p.FileName = '%s'; "
+                  "$p.Arguments = '-I -B %s -I %s inbox hook'; $p.UseShellExecute = $false; "
+                  "$p.RedirectStandardInput = $true; $p.RedirectStandardOutput = $true; "
+                  "$r = [System.Diagnostics.Process]::Start($p); $r.StandardInput.BaseStream.Write($b, 0, $b.Length); "
+                  "$r.StandardInput.Close(); $o = [Console]::OpenStandardOutput(); "
+                  "$r.StandardOutput.BaseStream.CopyTo($o); $o.Flush(); $r.WaitForExit(); exit 0"
+                  % (sys.executable, self.wrapper, ROOT / "plugin" / "signoff" / "signoff.py"))
+        try:
+            p, _ = self.run_ps(shell, w, project, marker, "candidate (b) " + label, script, data, env)
+            return p.stdout
+        except Exception as e:  # logged, never a failure: (b) is a measurement
+            sys.stderr.write("\n  candidate (b) %s: %s\n" % (label, type(e).__name__))
+
+    def test_stdin_reaches_python_byte_for_byte(self):
+        for shell in self.shells:
+            w, project, marker = self.world(os.path.basename(shell))
+            home = w / "local" / "signoff"
+            home.mkdir(parents=True)
+            (home / "inbox.lock").write_bytes(b"")
+            data = hook_input(project, "UserPromptSubmit")
+            p, runs = self.run_ps(shell, w, project, marker, "UserPromptSubmit", self.commands["UserPromptSubmit"],
+                                  data, self.env(w))
+            self.candidate_b(shell, w, project, marker, "UserPromptSubmit", data, self.env(w))
+            self.assertEqual((p.returncode, p.stdout), (0, b""), (shell, p.stderr))
+            self.assertEqual([(r["bytes"], r["sha256"]) for r in runs],
+                             [(len(data), hashlib.sha256(data).hexdigest())], shell)
+            project_file, = read_projects(home)
+            self.assertEqual(project_file["root"], str(project), shell)
+            s = json.loads((home / "sessions" / "s-1.json").read_text(encoding="utf-8"))
+            self.assertEqual((s["state"], s["pid"]), ("working", os.getpid()), shell)
+
+    def test_the_hand_over_reaches_stdout_byte_for_byte(self):
+        for shell in self.shells:
+            w, project, marker = self.world(os.path.basename(shell))
+            home = w / "local" / "signoff"
+            home.mkdir(parents=True)
+            (home / "inbox.lock").write_bytes(b"")
+            data = hook_input(project, "SessionStart", source="startup")
+            empty, _ = self.run_ps(shell, w, project, marker, "SessionStart, nothing to hand over",
+                                   self.commands["start"], data, self.env(w))
+            request = write_request(home, hook_module.project_id(project), "%016x" % 1, ref="Ré ő 漢",
+                                    text="kérlek ő 字")
+            p, _ = self.run_ps(shell, w, project, marker, "SessionStart, one request", self.commands["start"], data,
+                               self.env(w))
+            self.candidate_b(shell, w, project, marker, "SessionStart, one request", data, self.env(w))
+            self.assertEqual((empty.returncode, empty.stdout), (0, b""), (shell, empty.stderr))
+            self.assertEqual((p.returncode, p.stdout), (0, handover_bytes(request)), (shell, p.stderr))
+
+    def test_the_gate_starts_no_python(self):
+        for shell in self.shells:
+            w, project, marker = self.world(os.path.basename(shell))
+            home = w / "local" / "signoff"
+            data = hook_input(project, "UserPromptSubmit")
+            results = []
+
+            def run(label, key, env):
+                results.append((label,) + self.run_ps(shell, w, project, marker, label, self.commands[key], data,
+                                                      env))
+
+            for key in ("start", "session", "UserPromptSubmit", "clear"):
+                run("inbox off, " + key, key, self.env(w))
+            created = home.exists()
+            home.mkdir(parents=True)
+            (home / "inbox.lock").write_bytes(b"")
+            (home / "waiting.flag").write_bytes(b"1")
+            os.utime(str(home / "inbox.lock"), (time.time() - 600,) * 2)
+            for key in ("UserPromptSubmit", "clear"):
+                run("old lock, " + key, key, self.env(w))
+            os.utime(str(home / "inbox.lock"), None)
+            (home / "waiting.flag").write_bytes(b"")
+            run("live, empty waiting.flag, clear", "clear", self.env(w))
+            run("live, no py on PATH", "UserPromptSubmit", self.env(w, PATH=self.system32))
+            for empty in ("", None):
+                run("no LOCALAPPDATA or USERPROFILE (%r)" % empty, "start",
+                    self.env(w, LOCALAPPDATA=empty, USERPROFILE=empty))
+            self.assertFalse(created, shell)
+            for label, p, runs in results:
+                self.assertEqual((p.returncode, p.stdout, runs), (0, b"", []), (shell, label, p.stderr))
+            # And Python does start: the USERPROFILE home when LOCALAPPDATA is empty, an old lock at SessionStart.
+            fallback = w / "user" / "AppData" / "Local" / "signoff"
+            fallback.mkdir(parents=True)
+            (fallback / "inbox.lock").write_bytes(b"")
+            p, runs = self.run_ps(shell, w, project, marker, "USERPROFILE home", self.commands["UserPromptSubmit"],
+                                  data, self.env(w, LOCALAPPDATA=None))
+            os.utime(str(home / "inbox.lock"), (time.time() - 600,) * 2)
+            old, old_runs = self.run_ps(shell, w, project, marker, "old lock, SessionStart", self.commands["session"],
+                                        data, self.env(w))
+            self.assertEqual((p.returncode, p.stdout, len(runs)), (0, b"", 1), (shell, p.stderr))
+            self.assertTrue((fallback / "sessions" / "s-1.json").exists(), shell)
+            self.assertEqual((old.returncode, len(old_runs)), (0, 1), (shell, old.stderr))
+
+    def test_the_test_variable_skips_the_gate_and_names_the_home(self):
+        for shell in self.shells:
+            w, project, marker = self.world(os.path.basename(shell))
+            elsewhere = w / "elsewhere"
+            elsewhere.mkdir()
+            (elsewhere / "inbox.lock").write_bytes(b"")
+            os.utime(str(elsewhere / "inbox.lock"), (time.time() - 600,) * 2)  # an old lock: the gate would stop
+            p, runs = self.run_ps(shell, w, project, marker, "SIGNOFF_INBOX_HOME", self.commands["UserPromptSubmit"],
+                                  hook_input(project, "UserPromptSubmit"), self.env(w, SIGNOFF_INBOX_HOME=str(elsewhere)))
+            self.assertEqual((p.returncode, p.stdout, len(runs)), (0, b"", 1), (shell, p.stderr))
+            self.assertTrue((elsewhere / "sessions" / "s-1.json").exists(), shell)
+            self.assertFalse((w / "local").exists(), shell)
 
 
 def project_root_cases():
@@ -1298,9 +1767,9 @@ class LauncherLink(unittest.TestCase):
 # On Windows without Git Bash, Claude Code runs a hook's command in PowerShell (docs: hooks, "Shell form"), which
 # has no || or [ ] (5.1). So each command opens with a line both shells read: sh sees an empty `…` (a comment
 # inside) and runs the rest up to its #> comment; PowerShell sees `# as a literal #, echoes it into $null, and <#
-# opens a block comment that hides the sh part up to #>. What follows #> is PowerShell's alone.
-# shortcut: checked token by token here and in sh, dash and bash below; no PowerShell runs in CI. Run each command
-# in Windows PowerShell 5.1 once one is at hand.
+# opens a block comment that hides the sh part up to #>. What follows #> is PowerShell's alone (a comment to sh).
+# Checked token by token here and in sh, dash and bash; WindowsPowerShellHook runs each command in powershell.exe and
+# pwsh on Windows CI, as a stand-in for Claude Code's own invocation, which is not recorded.
 POWERSHELL_OPENER = re.compile(r"echo `# >\$null <#` >/dev/null; (?P<sh>.+?) #>(?P<ps>.*)", re.S)
 
 
@@ -1352,12 +1821,32 @@ class HooksFile(unittest.TestCase):
         shipped = [p for p in (ROOT / "plugin").rglob("*") if p.name.endswith((".test.ts", ".test.tsx"))]
         self.assertEqual(shipped, [])
 
-    def test_in_powershell_every_hook_does_nothing(self):
+    def test_the_powershell_part_gates_and_runs_py_as_hook_sh_does(self):
+        # Its shape; WindowsPowerShellHook runs it. $env: values only: a ${CLAUDE_PLUGIN_ROOT} would be put in as
+        # text, and a ' in a user's name would break it. The gate by the word the sh part passes hook.sh.
         hooks = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
+        parts = {}
         for event, groups in hooks.items():
             for group in groups:
                 for h in group["hooks"]:
-                    self.assertEqual(powershell_part(self, h["command"]), "", event)
+                    ps = powershell_part(self, h["command"])
+                    word = POWERSHELL_OPENER.fullmatch(h["command"]).group("sh").rsplit('"$f"', 1)[1].strip()
+                    parts.setdefault(word, set()).add(ps)
+                    self.assertTrue(ps.startswith("; if (-not $env:SIGNOFF_INBOX_HOME) { "), event)
+                    self.assertTrue(ps.endswith("{ py -3 -I $s inbox hook }; exit 0"), event)
+                    self.assertNotIn("${", ps, event)
+                    self.assertNotIn("CLAUDE_PID", ps, event)
+                    self.assertLessEqual(set(re.findall(r"\$env:(\w+)", ps)),
+                                         {"SIGNOFF_INBOX_HOME", "LOCALAPPDATA", "USERPROFILE", "CLAUDE_PLUGIN_ROOT"})
+        self.assertEqual(sorted(parts), ["", "clear", "session", "start"])
+        self.assertTrue(all(len(p) == 1 for p in parts.values()), parts)
+        start, session, other, clear = (parts[w].pop() for w in ("start", "session", "", "clear"))
+        self.assertEqual(start, session)  # SessionStart: while the lock is there
+        self.assertNotIn("LastWriteTime", start)
+        self.assertIn("LastWriteTime", other)  # the rest: while the inbox lives
+        self.assertNotIn("waiting.flag", other)
+        self.assertIn("waiting.flag", clear)  # a tool result: also while waiting.flag has a byte
+        self.assertIn("LastWriteTime", clear)
 
     def test_every_hook_runs_the_launcher_with_a_timeout(self):
         hooks = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))["hooks"]
@@ -1371,13 +1860,13 @@ class HooksFile(unittest.TestCase):
         for event, groups in hooks.items():
             self.assertEqual([g.get("matcher") for g in groups], matchers.get(event, [None]), event)
             for group in groups:
-                command = group["hooks"][0]["command"]
-                self.assertEqual(command.endswith(" clear #>"), event in ("PostToolUse", "PostToolUseFailure"), event)
-                self.assertEqual(command.endswith(" start #>"), group.get("matcher") == "startup", event)
-                self.assertEqual(command.endswith(" session #>"), group.get("matcher") == "resume|clear|compact|fork",
+                command = POWERSHELL_OPENER.fullmatch(group["hooks"][0]["command"]).group("sh")  # PowerShell's: above
+                self.assertEqual(command.endswith(" clear"), event in ("PostToolUse", "PostToolUseFailure"), event)
+                self.assertEqual(command.endswith(" start"), group.get("matcher") == "startup", event)
+                self.assertEqual(command.endswith(" session"), group.get("matcher") == "resume|clear|compact|fork",
                                  event)
-                self.assertEqual(command.replace(" start #>", " #>").replace(" session #>", " #>"),
-                                 hooks["Stop"][0]["hooks"][0]["command"]
+                self.assertEqual(re.sub(r" (start|session)$", "", command),
+                                 POWERSHELL_OPENER.fullmatch(hooks["Stop"][0]["hooks"][0]["command"]).group("sh")
                                  if event == "SessionStart" else command, event)
             for group in groups:
                 for h in group["hooks"]:
@@ -1391,11 +1880,12 @@ class HooksFile(unittest.TestCase):
         # only a new session keeps the launcher link, every other source runs hook.sh session.
         groups = json.loads((ROOT / "plugin" / "hooks" / "hooks.json").read_text(encoding="utf-8"))[
             "hooks"]["SessionStart"]
-        for source, arg in (("startup", " start #>"), ("resume", " session #>"), ("clear", " session #>"),
-                            ("compact", " session #>"), ("fork", " session #>")):
+        for source, arg in (("startup", " start"), ("resume", " session"), ("clear", " session"),
+                            ("compact", " session"), ("fork", " session")):
             matched = [g for g in groups if re.fullmatch(g["matcher"], source)]
             self.assertEqual(len(matched), 1, source)
-            self.assertTrue(matched[0]["hooks"][0]["command"].endswith(arg), source)
+            self.assertTrue(POWERSHELL_OPENER.fullmatch(matched[0]["hooks"][0]["command"]).group("sh").endswith(arg),
+                            source)
 
 
 class Home(unittest.TestCase):
@@ -1521,7 +2011,7 @@ class Alive(unittest.TestCase):
             (home / "runs" / "r.json").write_text(json.dumps(e), encoding="utf-8")
             for label, call, args in (
                     ("a waiting session", lambda: signoff._may_wait(s), (4321, at)),
-                    ("another session", lambda: signoff._session_elsewhere(home, project, "s2", "1"), (4321, at)),
+                    ("another session", lambda: signoff._session_elsewhere(home, project, "s2", 1), (4321, at)),
                     ("the inbox's live sessions", lambda: signoff.InboxServer._live([s], {project: {"name": "p"}}),
                      (4321, at)),
                     ("a plan's waited rounds", lambda: signoff._waited_on(home, home), (4322, started))):

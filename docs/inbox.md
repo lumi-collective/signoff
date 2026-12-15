@@ -24,10 +24,10 @@ runs the inbox in the terminal (Ctrl+C stops it); `open` starts that in the back
 `logs/inbox.log` in the Signoff home. One inbox runs per home: a second `serve` exits 1. `SIGNOFF_PORT` sets its
 port as it does a run's (see [Over SSH or in a devcontainer](running.md#over-ssh-or-in-a-devcontainer)); a port in
 use, or a bad value, stops `serve` with exit 1. On Windows the inbox's socket file is an AF_UNIX socket too; `open` starts it
-detached from the console, so it outlives the session. The hooks and the mod do not run on Windows yet, and only
-the hooks tell the inbox about a project. So on Windows the inbox shows the waiting runs' rounds only: no todo
-items or messages, no past decisions, no live sessions, nothing handed to a session, and Park is refused. No band
-or panel shows there.
+detached from the console, so it outlives the session. On Windows the hooks run in Git Bash (without it, in
+PowerShell; see [Limits](limits.md)), so the inbox knows the projects and sessions there: todo items, messages,
+Park, past decisions, live sessions and the hand-over at a session's start work. The mod does not run there yet: no
+band, no panel, no `/signoff:open`, and a message reaches a session only when it starts.
 
 **Waiting on you** lists, oldest first by default, the open rounds of every run waiting in the background, and the todo
 items an agent marked as waiting on you, under one heading per project; the line under the header says how many wait
