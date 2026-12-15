@@ -979,6 +979,7 @@ class CliPlan(unittest.TestCase):
         stop_all()
         while self.held:
             signoff.unlock(self.held.pop())
+        self.doCleanups()  # a looking() thread stops before its folder goes: Windows removes no open file
         self._tmp.cleanup()
 
     def live(self):
