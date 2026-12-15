@@ -39,7 +39,8 @@ Plan review (how it works, and every case that gets Claude Code's own dialog: [P
 - Under an organization's managed guard that runs no `classic` hooks of a mod, Claude Code's dialog asks once more
   after an approval. How plan review behaves there was not measured.
 - The plan review's measurements here were made on macOS and Linux. On Windows they are still to be made in a real
-  Claude Code: there the mod has run only in a simulated one, and `signoff plan` not yet on a Windows CI runner.
+  Claude Code: there the mod has run only in a simulated one, and `signoff plan` only on a Windows CI runner, as
+  an administrator.
 - On Windows, `signoff plan` checks its folder for links, pins it by a handle, checks the path again and that the
   pin is the same folder, and checks the pin after each file it creates. Two gaps are left, both open only to
   someone who can write the project's folders as you: a swap that is undone again between the second check and
