@@ -1322,6 +1322,19 @@ test('Windows: a refused key is checked again only when inbox.json changes, not 
   expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
 })
 
+test('Windows: a key refused only as the inbox was not running is checked again once it runs, inbox.json unchanged', async ($, on) => {
+  const own = 'C:\\Python313\\python.exe' // outside the three folders: taken only while the inbox lives
+  const { w, after } = winWorld(on, { python: own })
+  w.files[`${WIN_HOME}/inbox.lock`] = { text: '', mtimeMs: NOW - 60_000 } // the machine slept: a stale lock
+  w.state([{ id: ID, waiting: 2 }])
+  await start($, { cwd: WIN_CWD })
+  await after(30_000, { isAlive: false }) // still asleep; inbox.json stays as it was throughout
+  expect(w.ran).toEqual([])
+  await after(10_000) // awake: the lock is fresh again
+  expect(w.ran).toEqual([winArgv(own, 'inbox', 'home')])
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+})
+
 test('Windows: a python outside the three folders starts while the inbox lives, with no Restart row for an older inbox', async ($, on) => {
   const own = 'C:\\Python313\\python.exe'
   const { w, after } = winWorld(on, { python: own })

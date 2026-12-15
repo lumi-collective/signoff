@@ -550,6 +550,14 @@ class InboxTest(unittest.TestCase):
         self.write(self.home / "projects" / (self.pid + ".json"),
                    {"schema": 1, "id": self.pid, "root": str(self.root), "name": self.root.name})
         self.server = None
+        if not POSIX and self._testMethodName not in self.REAL_PYTHON_KEY:
+            # On Windows the inbox says on stderr why it left the python key out (a runner's Python may well be
+            # refused); tests that count stderr lines get a silent key, PythonKey and the inbox.json test the real one.
+            quiet = patch_all("python_key", lambda exe, roots: None)
+            quiet.__enter__()
+            self.addCleanup(quiet.__exit__, None, None, None)
+
+    REAL_PYTHON_KEY = ("test_inbox_json_and_the_control_socket",)
 
     def tearDown(self):
         if self.server:
@@ -2516,6 +2524,10 @@ class PythonKey(unittest.TestCase):
             self.assertNotRegex(said, r"[A-Za-z]:\\|Secret|S-1-", name)  # fixed words: no path, no SID
         self.key(self.GOOD)
         self.assertEqual(self.said, "")  # a key that passes says nothing
+        # Under -S, sys.prefix is the base one even in a venv: its pyvenv.cfg, which the check finds, names it.
+        self.assertEqual(self.key(self.GOOD, problem="C:\\Env\\Scripts holds a pyvenv.cfg")[0], None)
+        self.assertIn("virtual environment", self.said)
+        self.assertNotIn("Env", self.said)
 
     def test_a_checked_exe_is_the_key(self):
         self.assertEqual(self.key(self.GOOD), (self.GOOD, [self.GOOD]))

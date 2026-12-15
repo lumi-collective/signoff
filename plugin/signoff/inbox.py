@@ -443,6 +443,9 @@ class _Group(_Rounds):
         return data
 
 
+VENV = "it runs in a virtual environment; start the inbox with a Python installed outside one"
+
+
 def python_key(exe, roots):
     """inbox.json's python on Windows (AD-44): exe, the inbox's own interpreter, when the mod may start it in every
     session; else None, and the key is left out. A drive-absolute .exe with no ':' past its drive (no stream), not a
@@ -457,14 +460,17 @@ def python_key(exe, roots):
             and not re.search(r"\\\.\.?(\\|$)", exe)):  # a . or .. segment could step out of a checked folder
         return left_out("its path is not a plain drive path to an .exe")
     if sys.prefix != sys.base_prefix:
-        return left_out("it runs in a virtual environment; start the inbox with a Python installed outside one")
+        return left_out(VENV)
     key = exe.lower()
     for root in roots:
         root = root.replace("/", "\\").rstrip("\\").lower()
         if key.startswith(root + "\\"):
             return left_out("it lies inside a project; start the inbox with a Python installed outside projects")
-    if oslayer.python_problem(exe) is not None:
-        return left_out("its file or a folder above it can be changed by another user, or holds a pyvenv.cfg")
+    problem = oslayer.python_problem(exe)
+    if problem is not None and problem.endswith("holds a pyvenv.cfg"):  # a venv's python under -S (prefix check blind)
+        return left_out(VENV)
+    if problem is not None:
+        return left_out("its file or a folder above it can be changed by another user")
     return exe
 
 

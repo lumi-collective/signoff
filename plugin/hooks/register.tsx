@@ -262,7 +262,8 @@ async function askHome($: Engine, signal?: AbortSignal): Promise<string | undefi
   try {
     const stamp = look.isWindows ? await stampOf($, look.candidates[0]) : null // before the check reads the file
     const start = await command($, ['inbox', 'home'])
-    look.keyStamp = typeof start === 'string' ? stamp : null
+    // Not for a refusal that hangs on the inbox being live: a lock fresh again (after a sleep) changes no inbox.json.
+    look.keyStamp = typeof start === 'string' && start !== NOT_RUNNING ? stamp : null
     if (typeof start === 'string') {
       look.homeAsked = undefined // no process ran: asked again once inbox.json changes
       return undefined

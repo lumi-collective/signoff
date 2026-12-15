@@ -56,7 +56,7 @@ environment, not inside a project's root, and only when the file and every folde
 SYSTEM, Administrators or TrustedInstaller, and give no one else the right to write it or its folder, to add a file
 to the folder above (where Python looks for a `pyvenv.cfg` at every start), or to delete, rename, re-permission or
 take over any of them; and only when no `pyvenv.cfg` sits in either of those two folders. The folders below the
-`.exe`'s own (its `Lib`) are not checked: they keep what they inherit from it; with `-S` no `site-packages` is read. When the inbox
+`.exe`'s own (its `Lib`) are not checked: they usually inherit its permissions, but a folder with entries of its own keeps those; with `-S` no `site-packages` is read. When the inbox
 leaves the key out, it writes one line saying why to its log. The mod checks the key again before every start: the same form, no
 control or format character, no `.` or `..` segment, at most 4096 characters, a regular file and no link, not inside the session's root or
 a project root, and under `%LOCALAPPDATA%`, `%USERPROFILE%` or `%ProgramFiles%`, where other users cannot make

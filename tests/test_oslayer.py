@@ -292,7 +292,8 @@ class PythonKeyOnNtfs(unittest.TestCase):
         level, depth = sys.executable, 0
         while True:
             try:
-                got = oslayer._level(api, level, trusted, oslayer.NEAR if depth < 2 else oslayer.FAR)
+                rights = oslayer.NEAR if depth < 2 else oslayer.MID if depth == 2 else oslayer.FAR  # as the walk
+                got = oslayer._level(api, level, trusted, rights)
             except OSError as e:
                 got = "error %s" % e
             Home.log("python key, level %d %s: %r" % (depth, level, got))
