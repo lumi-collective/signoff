@@ -21,7 +21,8 @@ import time
 import unittest
 from pathlib import Path
 
-from support import ROOT, Folder, Rounds, capitals, free_port, png_bytes, sample_decisions, unix_connect
+from support import (ROOT, Folder, Rounds, capitals, cleanup_held, free_port, png_bytes, sample_decisions,
+                     unix_connect)
 from test_extras import BOARD, HistoryRoot, board_folder
 
 WINDOWS = sys.platform == "win32"
@@ -1998,7 +1999,7 @@ class Plan(unittest.TestCase):
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
+        self.addCleanup(cleanup_held, tmp)  # runs last: after `inbox stop`, an inbox started detached holds its log
         self.base = os.path.realpath(tmp.name)
         self.home = os.path.join(self.base, "home")
         os.makedirs(self.home, mode=0o700)
@@ -2047,7 +2048,7 @@ class Plan(unittest.TestCase):
 
     def plan(self, text):
         proc = self.child("plan", "--topic", self.TOPIC, "--folder", self.folder)
-        proc.stdin.write(text)
+        proc.stdin.buffer.write(text.encode("utf-8"))  # bytes, as the mod sends: text mode would send \r\n on Windows
         proc.stdin.close()
         proc.stdin = None  # Python 3.9's communicate() would flush the closed pipe
         return proc
@@ -2122,7 +2123,7 @@ class Plan(unittest.TestCase):
                        "answers": {"plan": {"choice": "approve", "comment": "", "source": "user"}}}, f)
         for resume in ((), ("--resume",)):
             proc = self.child("plan", "--topic", self.TOPIC, "--folder", self.folder, *resume)
-            proc.stdin.write("# Plan\n")
+            proc.stdin.buffer.write(b"# Plan\n")
             proc.stdin.close()
             proc.stdin = None
             lock, deadline = os.path.join(self.topic, "round-02.json.lock"), time.monotonic() + 30

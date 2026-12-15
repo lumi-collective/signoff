@@ -124,10 +124,13 @@ If Claude Code's own dialog rejects it, or it is interrupted, it is used up. A r
 the agent, and to you in a note (after a plugin update: `/signoff:open`, then Restart the inbox). Plans then get Claude Code's own dialog until the mod loads again or the inbox restarts. Claude
 Code's own dialog is also what you get in these cases:
 - no inbox runs and the mod could not start one,
-- the folder is no project (the hooks noted none for it, and it has no `.git` (a folder or a file) or `.signoff`
-  folder in it or above it, the home folder aside); the mod then starts no inbox either,
+- the folder is no project (on macOS and Linux: the hooks noted none for it, and it has no `.git` (a folder or a
+  file) or `.signoff` folder in it or above it, the home folder aside; on Windows: the hooks noted none for it, and
+  a note says so once per load: run `signoff inbox open`, then send a message); the mod then starts no inbox either,
+- on Windows: the session's folder is not on a local drive, the decisions folder has a link or junction on its
+  path, or the inbox has never run there,
 - the plan is a subagent's, or is over 256 KiB,
-- the session runs with `claude -p`, or on Windows,
+- the session runs with `claude -p`,
 - the session's folder or the decisions folder setting holds an invisible format or control character (a
   zero-width non-joiner, as in some Persian names); the mod then starts no inbox either,
 - the Plan review setting in `/config` is off (the default).

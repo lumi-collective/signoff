@@ -634,8 +634,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   restart it`) and exits 1. On Windows, before its first file operation (`--resume` too), it refuses with exit 1,
   nothing written, a `--folder` that is not drive-absolute, has a name-surrogate reparse point on its path, or whose
   nearest existing folder resolves to `\\`; after the pin it walks the path again and matches the folder's
-  `(st_dev, st_ino)`, and after each create it checks that the pin is no reparse point. A link made between the
-  check and the pin is a same-user limit (`docs/limits.md`). Tests: `test_cli.py::CliPlan+CliPlanWindows`,
+  `(st_dev, st_ino)`, and after each create it checks that the pin is no reparse point. Two swaps racing the checks,
+  and a junction set on the still empty pin (one file lands there before exit 1), are same-user limits (`docs/limits.md`). Tests: `test_cli.py::CliPlan+CliPlanWindows`,
   `test_contract_http.py::Plan`, `test_inbox.py::InboxPlan`, `e2e_browser.py::run_plan`.
 - **The hooks cost a session nothing.** They run in every Claude Code session of everyone who installs the
   plugin, so `inbox hook` always exits 0 (exit 2 would block a prompt or a stop), prints nothing (SessionStart and

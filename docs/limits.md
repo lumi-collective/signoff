@@ -39,11 +39,16 @@ Plan review (how it works, and every case that gets Claude Code's own dialog: [P
 - Under an organization's managed guard that runs no `classic` hooks of a mod, Claude Code's dialog asks once more
   after an approval. How plan review behaves there was not measured.
 - The plan review's measurements here were made on macOS and Linux. On Windows they are still to be made in a real
-  Claude Code: there the mod has run only in a simulated one, and `signoff plan` in CI.
-- On Windows, `signoff plan` checks its folder for links and then pins it by a handle. A link swapped in between
-  the check and the pin, or a junction made on the pinned folder between two of its checks, is not caught; only
-  someone who can write the project's folders as you can do that. A folder on a mapped network drive or a `subst`
-  of a share is refused (exit 1): the plan then gets Claude Code's own dialog, or the review's did-not-run message.
+  Claude Code: there the mod has run only in a simulated one, and `signoff plan` not yet on a Windows CI runner.
+- On Windows, `signoff plan` checks its folder for links, pins it by a handle, checks the path again and that the
+  pin is the same folder, and checks the pin after each file it creates. Two gaps are left, both open only to
+  someone who can write the project's folders as you: a swap that is undone again between the second check and
+  the identity check (two swaps that win a race), and a junction set on the pinned folder while it is still empty,
+  which lets the first file it creates land where the junction points (a local folder) before it exits 1. A folder
+  on a mapped network drive or a `subst` of a share is refused (exit 1): the plan then gets Claude Code's own
+  dialog, or the review's did-not-run message.
+- On Windows with long paths off, a topic folder whose path is over 260 characters may be refused as not on this
+  computer (Python then keeps the `\\?\` prefix on its real path); the review then does not run for that load.
 - When a review ends without an answer (the session ends, or the plan goes through another way), its round leaves
   the inbox at its next look. The round's files stay until the topic's next plan replaces it. A review that an
   older plugin (before 0.6.2) started still waits in the inbox for up to 14 days, as before.

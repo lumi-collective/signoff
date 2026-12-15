@@ -5394,6 +5394,19 @@ for (const [folder, absolute] of [
   })
 }
 
+// \x is under the current drive's root and C:x under that drive's current folder: neither is under the project.
+for (const folder of ['\\decisions', 'C:decisions']) {
+  test(`Plan review on Windows: the folder setting ${JSON.stringify(folder)} is refused: the dialog, no spawn, no listing`, { options: { plan: 'inbox', folder } }, async ($, on) => {
+    const { w, after } = winWorld(on)
+    await start($, { cwd: WIN_CWD })
+    await after(5000)
+    expect(await exitPlan($)).toEqual(w.nativeAnswer)
+    await after(1000)
+    const touched = [...w.existed, ...w.looked.filter(p => p.startsWith('list:')), ...w.reads].filter(p => p.includes('decisions'))
+    expect([w.spawns, w.toasts, w.plan, touched, gitLooks(w)]).toEqual([[], [], null, [], []])
+  })
+}
+
 test('Plan review on Windows: a load restarts a kept review with --resume through the checked python', { options: { plan: 'inbox' } }, async ($, on) => {
   const { w, after } = winWorld(on)
   w.plan = winHeld('review')

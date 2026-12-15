@@ -4783,7 +4783,7 @@ def run_plan(work):
     waiter = spawn(script + ["plan", "--topic", topic.name, "--folder", ".signoff"], cwd=str(root), env=env,
                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
                    encoding="utf-8", errors="replace")
-    waiter.stdin.write(plan + "\n\n")
+    waiter.stdin.buffer.write((plan + "\n\n").encode("utf-8"))  # bytes, as the mod sends: no \r\n on Windows
     waiter.stdin.close()
     for stream, sink in ((waiter.stdout, out), (waiter.stderr, err)):
         threading.Thread(target=pump, args=(stream, sink), daemon=True).start()
@@ -4815,7 +4815,7 @@ def run_plan(work):
               and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", answers["saved"])
               and got["choice"] == "approve" and got["source"] == "user",
               "the answers the mod takes as an approval: %r" % answers)
-        check((topic / "plan-01.md").read_text(encoding="utf-8") == plan, "plan-01.md should hold the plan as sent")
+        check((topic / "plan-01.md").read_bytes() == plan.encode("utf-8"), "plan-01.md should hold the plan as sent")
         check((topic / "round-01.answers.json").stat().st_size <= 4 * 1024 * 1024, "the mod reads up to 4 MiB")
     except E2EError:
         sys.stderr.write("--- inbox stderr ---\n" + "".join(inbox_err) + "--- plan stderr ---\n" + "".join(err))

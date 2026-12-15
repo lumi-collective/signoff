@@ -22,7 +22,7 @@ import webbrowser
 from pathlib import Path
 from unittest import mock
 
-from support import (ROOT, Folder, Rounds, Running, capitals, done_record, free_port, patch_all, png_bytes,
+from support import (ROOT, Folder, Rounds, Running, capitals, cleanup_held, done_record, free_port, patch_all, png_bytes,
                      sample_decisions, unix_connect, write_outside)
 from test_extras import BOARD, HistoryRoot, with_board
 
@@ -4240,25 +4240,7 @@ class InboxCli(unittest.TestCase):
             if p.poll() is None:
                 p.kill()
             p.communicate()
-        # A detached inbox lets go of inbox.lock before it exits, still holding its log: Windows deletes no open
-        # file, so the folder goes once that process has ended. The retry is rmtree on this test's own folder: on 3.9 a
-        # second TemporaryDirectory.cleanup() does nothing, and the first raises NotADirectoryError for a held file.
-        deadline = time.monotonic() + 10
-        try:
-            self._tmp.cleanup()
-        except (PermissionError, NotADirectoryError):
-            if POSIX:
-                raise
-            while True:
-                time.sleep(0.2)
-                try:
-                    shutil.rmtree(self._tmp.name)
-                    break
-                except FileNotFoundError:
-                    break
-                except PermissionError:
-                    if time.monotonic() > deadline:
-                        raise
+        cleanup_held(self._tmp)
 
     def popen(self, *args):
         p = subprocess.Popen([sys.executable, "-I", "-B", SCRIPT] + list(args), stdout=subprocess.PIPE,

@@ -1001,7 +1001,6 @@ async function resumeReview($: Engine) {
   const held = await read($, planA)
   if (held?.phase !== 'review' || !isOwn(held, session)) return
   const prep = look.isWindows ? await winPrep($, held.root ?? root) : posixPrep()
-  if (look.isWindows && look.child) return // one started while the key was checked
   startReview($, root, held, true, prep)
 }
 

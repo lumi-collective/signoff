@@ -3,6 +3,7 @@ import contextlib
 import http.client
 import json
 import os
+import shutil
 import socket
 import struct
 import sys
@@ -225,6 +226,29 @@ class Folder:
 def done_record(answers=None):
     """An answers file as Signoff writes it after Done."""
     return {"version": 1, "done": True, "saved": "2026-01-01T12:00:00Z", "answers": answers or {}, "free_text": ""}
+
+
+def cleanup_held(tmp):
+    """tmp.cleanup(), waiting up to 10 s on Windows for a detached inbox that still holds its log."""
+    # A detached inbox lets go of inbox.lock before it exits, still holding its log: Windows deletes no open
+    # file, so the folder goes once that process has ended. The retry is rmtree on this test's own folder: on 3.9 a
+    # second TemporaryDirectory.cleanup() does nothing, and the first raises NotADirectoryError for a held file.
+    deadline = time.monotonic() + 10
+    try:
+        tmp.cleanup()
+    except (PermissionError, NotADirectoryError):
+        if sys.platform != "win32":
+            raise
+        while True:
+            time.sleep(0.2)
+            try:
+                shutil.rmtree(tmp.name)
+                break
+            except FileNotFoundError:
+                break
+            except PermissionError:
+                if time.monotonic() > deadline:
+                    raise
 
 
 def write_outside(path, record):
