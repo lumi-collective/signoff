@@ -1470,15 +1470,24 @@ def _inbox_open(no_open, target=None):
                 return EXIT_ERROR
             log.parent.mkdir(mode=0o700, exist_ok=True)
             fd = os.open(str(log), os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
-            # Not stopped with this command or its terminal. start_new_session does nothing on Windows; there the
-            # child gets no console and a process group of its own, and no job breakaway (AD-40, W5).
-            detach = ({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
-                      if sys.platform == "win32" else {"start_new_session": True})
             # -S on Windows: no site-packages, so no .pth file runs at its start (the mod starts it the same way).
             flags = ["-I", "-S", "-B"] if sys.platform == "win32" else ["-I", "-B"]
+            argv = [sys.executable] + flags + [str(Path(__file__).resolve().with_name("signoff.py")), "inbox", "serve"]
             with os.fdopen(fd, "ab") as out:
-                return subprocess.Popen([sys.executable] + flags + [str(Path(__file__).resolve().with_name("signoff.py")), "inbox", "serve"],
-                                        stdin=subprocess.DEVNULL, stdout=out, stderr=out, close_fds=True, **detach)
+                given = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": out, "close_fds": True}
+                # Not stopped with this command or its terminal.
+                if sys.platform != "win32":
+                    return subprocess.Popen(argv, start_new_session=True, **given)
+                # start_new_session does nothing on Windows; there the child gets no console and a process group of
+                # its own, and leaves its jobs as far as they let it (AD-40): an inbox started from an Orca tab ended
+                # with the tab, whose job allows breakaway (PC-2).
+                plain = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+                try:
+                    return subprocess.Popen(argv, creationflags=plain | subprocess.CREATE_BREAKAWAY_FROM_JOB, **given)
+                except OSError as e:
+                    if getattr(e, "winerror", None) != 5:  # ERROR_ACCESS_DENIED: a job that allows no breakaway
+                        raise
+                    return subprocess.Popen(argv, creationflags=plain, **given)  # it then ends with that job
         except OSError as e:
             print("signoff: cannot start the inbox (%s)" % e, file=sys.stderr)
             return EXIT_ERROR
