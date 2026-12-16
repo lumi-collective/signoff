@@ -91,6 +91,9 @@ The README's table says where Signoff works. This page says what was tried, and 
 
 - **Windows.** Tried in a real Claude Code session. The page opened in Chrome and the answer reached the session.
   The test suite and the browser check also run in CI.
+- **Windows inbox, mod and plan review.** Tried on 2026-12-16 in one real Claude Code session (2.1.348), in an
+  Orca tab, with Git Bash. The line above the prompt, the toast, the panel, a message and one plan approval
+  worked. With this release's fix, an inbox started from an Orca tab kept running after the tab closed.
 - **Linux.** The test suite runs in CI, with Python 3.9 and 3.13. A browser check runs there too: the server and
   the page in headless Chrome, with real mouse clicks, from the start link to Done (see
   [Development and tests](#development-and-tests)). Not tried in a real Claude Code session yet.

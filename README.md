@@ -32,8 +32,8 @@ A round's page shows its own labels in English, or in Hungarian when the agent s
 | Mode | Use it when | How to turn it on | What changes |
 |---|---|---|---|
 | A round | An agent has a batch too big for Claude Code's own question prompt, or one with a picture. | Nothing. The skill tells the agent when to write one. | A page opens in your browser, and Signoff stops at Done. |
-| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. On Windows that line has run only in a simulated Claude Code so far; the rest works there with Git Bash, or without it in PowerShell, which has not run under a real Claude Code yet. |
-| Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in `/config` to inbox. The plugin starts the inbox when it does not run. | When Claude leaves plan mode, its plan waits in the inbox as a round. On Windows it also needs an inbox that has run once and a project the plugin has noted; there it has run only in a simulated Claude Code so far. |
+| The inbox | You work in several projects or sessions and want their questions in one tab. | Ask the agent to open the Signoff inbox. | Rounds wait in one tab with your todo items, instead of opening a page each. A line above each session's prompt counts what waits in its project. On Windows the line, its panel and a message were tried in one real Claude Code session, with Git Bash. Without Git Bash the hooks run in PowerShell, which has not run under a real Claude Code yet. |
+| Plan review | You want to read and comment on Claude's plan before it builds. | Set the Plan review setting in `/config` to inbox. The plugin starts the inbox when it does not run. | When Claude leaves plan mode, its plan waits in the inbox as a round. On Windows it also needs an inbox that has run once and a project the plugin has noted. There it was tried in one real Claude Code session. |
 
 ## Who it's for
 
@@ -103,7 +103,7 @@ Use Claude Code from the stable channel or newer.
 |---|---|
 | macOS | Tested by hand in the terminal. In the desktop app and the VS Code extension, the mod's line, panel and status line were tried, and one plan approval. The inbox and the plan review work in the terminal. |
 | Linux | The test suite and a headless browser check run in CI. It was not tried in a real Claude Code session yet. |
-| Windows | Rounds work, and one was tried in a real Claude Code session. The inbox and the hooks run there, checked in CI only; the mod runs there too, tried only in a simulated Claude Code, and so does the plan review. |
+| Windows | Rounds work, and one was tried in a real Claude Code session. The inbox, the hooks, the mod and the plan review run there. CI checks them, the mod in a simulated Claude Code. All four were tried in one real Claude Code session, in an Orca tab, with Git Bash. |
 | claude.ai on the web, mobile and Cowork | Not supported, because the plugin does not install there. |
 
 [Where it was tried](docs/development.md#where-it-was-tried) has the dates, the Claude Code versions and the
@@ -179,7 +179,7 @@ nowhere, until you press **Back** or the agent writes the round again; the round
 links to its past decisions, read only. The inbox listens on `127.0.0.1` with the same rules as a run, never runs a
 command from a todo file. On Windows the hooks tell it about projects and sessions there too (with Git Bash, or without
 it in PowerShell, which does the same checks but has not run under a real Claude Code yet), so todo items, messages, Park, past decisions and live sessions work. The mod runs there too (the line above the
-prompt, the panel, `/signoff:open` and messages), so far tried only in a simulated Claude Code. It starts only the
+prompt, the panel, `/signoff:open` and messages), tried in one real Claude Code session so far. It starts only the
 Python the inbox wrote down, so run `signoff inbox open` once in a terminal first. Everything about it is in
 [docs/inbox.md](docs/inbox.md).
 

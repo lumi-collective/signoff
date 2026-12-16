@@ -38,9 +38,9 @@ Plan review (how it works, and every case that gets Claude Code's own dialog: [P
   Claude Code by default leaves a Bash write to its auto mode classifier. See [the security model](security.md#what-runs-and-what-leaves-your-machine).
 - Under an organization's managed guard that runs no `classic` hooks of a mod, Claude Code's dialog asks once more
   after an approval. How plan review behaves there was not measured.
-- The plan review's measurements here were made on macOS and Linux. On Windows they are still to be made in a real
-  Claude Code: there the mod has run only in a simulated one, and `signoff plan` only on a Windows CI runner, as
-  an administrator.
+- The plan review's measurements here were made on macOS and Linux. On Windows a real Claude Code (2.1.348) ran one
+  review to its approval, in an Orca tab. A headless Claude Code there measured the same 40-second tool hook limit.
+  `signoff plan` has also run on a Windows CI runner, as an administrator.
 - On Windows, `signoff plan` checks its folder for links, pins it by a handle, checks the path again and that the
   pin is the same folder, and checks the pin after each file it creates. Two gaps are left, both open only to
   someone who can write the project's folders as you: a swap that is undone again between the second check and
@@ -137,12 +137,13 @@ Parking, past decisions and the app:
 
 On Windows:
 
-- The mod has run there only in the simulated Claude Code of its test kit, never in a real one. The kit's Windows
-  world gives it drive paths, a `python` key and the environment; how a real Claude Code on Windows hands it
-  `$.plugin.root`, the session's root and file times is not measured.
-- An inbox started from an Orca tab stopped when the tab was closed (measured once). The inbox the plugin's mod
-  starts now leaves the tab's job. A CI test shows this with stand-in jobs; an Orca tab itself is not measured yet.
-  A terminal whose job allows no breakaway keeps the inbox in that job, and closing that terminal may stop it.
+- The mod has run in one real Claude Code session there (2.1.348, in an Orca tab, with Git Bash): the band, the
+  toast, the panel, a message handed over and a plan review. All else it does there has run only in the simulated
+  Claude Code of its test kit.
+- An inbox started from an Orca tab used to stop when the tab closed. Now `signoff inbox open` starts it out of
+  the tab's job, and it keeps running. This was tried in a real Orca tab, from the shell and from the plugin's mod.
+  Started through `py` (the agent's `signoff` command), it was tried only in CI. A terminal whose job allows no breakaway keeps
+  the inbox in that job, and closing that terminal may stop it.
 - With `SIGNOFF_INBOX_HOME` set, the mod starts nothing on Windows (a folder anyone may have made first). So a test
   that points the inbox at a temporary home cannot show the band or the panel there.
 - Without Git Bash, an agent's `signoff` command runs in PowerShell, which starts `signoff.cmd` in cmd. There, a
