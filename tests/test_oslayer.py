@@ -475,14 +475,32 @@ class Wiring(unittest.TestCase):
 
     def test_inbox_open_starts_the_inbox_detached(self):
         # AD-40: start_new_session does nothing on Windows; there the child gets its own console-less process group,
-        # and no CREATE_BREAKAWAY_FROM_JOB (W5: the plain child outlives Claude Code and the terminal).
+        # and leaves every job that lets it (PC-2: an Orca tab's job ends with the tab; LeavesTheTabsJob).
         kwargs = self.open(None)[3][0][1]
         if WINDOWS:
-            self.assertEqual(kwargs.get("creationflags"), subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+            self.assertEqual(kwargs.get("creationflags"), subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+                             | subprocess.CREATE_BREAKAWAY_FROM_JOB)
             self.assertNotIn("start_new_session", kwargs)
         else:
             self.assertIs(kwargs.get("start_new_session"), True)
             self.assertNotIn("creationflags", kwargs)
+
+    @unittest.skipUnless(WINDOWS, "a job's refusal of breakaway is Windows'")
+    def test_a_job_that_refuses_breakaway_still_gets_the_inbox(self):
+        # CreateProcess refuses CREATE_BREAKAWAY_FROM_JOB with ERROR_ACCESS_DENIED in a job without BREAKAWAY_OK:
+        # then the child starts in it, as before AD-40 took breakaway. Any other error is not tried again.
+        for first, calls in ((OSError(None, "Access is denied", None, 5), 2), (OSError(None, "not found", None, 2), 1)):
+            started = []
+
+            def popen(*args, **kwargs):
+                started.append(kwargs.get("creationflags"))
+                raise first if len(started) == 1 else OSError("no child in this test")
+            with patch_all("oslayer", self.layer(None)), mock.patch.object(subprocess, "Popen", popen), \
+                    mock.patch.dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home)), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(signoff.main(["inbox", "open", "--no-open"]), 1)
+            plain = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+            self.assertEqual(started, [plain | subprocess.CREATE_BREAKAWAY_FROM_JOB, plain][:calls], first)
 
     def test_inbox_serve_on_a_refused_home_exits_1(self):
         err = io.StringIO()
@@ -505,6 +523,157 @@ class Wiring(unittest.TestCase):
             with patch_all("oslayer", layer):
                 self.assertIs(inbox.InboxServer._open_round(server, path), owned)
             layer.owned.assert_called_once_with(str(path))
+
+
+@unittest.skipUnless(WINDOWS, "job objects are Windows'")
+class LeavesTheTabsJob(unittest.TestCase):
+    """W5 under Orca (PC-2, 12-16): an inbox started from an Orca tab ended when the tab closed. The tab's job allows
+    breakaway (LimitFlags BREAKAWAY_OK), and the inbox started without it. Here a job of the test's own stands for
+    the tab, and a nested one for Claude Code's (BREAKAWAY_OK | SILENT_BREAKAWAY_OK | KILL_ON_JOB_CLOSE, PC-1).
+    `inbox open` runs in them as the mod runs it (python.exe -I -S -B), and the tab's close is TerminateJobObject.
+    Beside it a control child starts with the old flags, so a test shows that its jobs hold such a child. Real
+    processes, so every step goes to stderr first."""
+
+    TAB, CLAUDE_CODE, PY_LAUNCHER = 0x800, 0x800 | 0x1000 | 0x2000, 0x1000 | 0x2000  # BREAKAWAY_OK, SILENT, KILL_ON_CLOSE
+    # Waits for "go", so the test can put it in its jobs first; then starts the control child with the flags the
+    # inbox had before, prints its pid, and is `signoff inbox open --no-open`.
+    HELPER = "\n".join((
+        "import runpy, subprocess, sys",
+        "if sys.stdin.readline().strip() != 'go':",
+        "    sys.exit(3)",
+        "control = subprocess.Popen([sys.executable, '-I', '-S', '-c', 'import time; time.sleep(120)'],",
+        "    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,",
+        "    creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)",
+        "print(control.pid, flush=True)",
+        "sys.argv = [sys.argv[1], 'inbox', 'open', '--no-open']",
+        "runpy.run_path(sys.argv[0], run_name='__main__')"))
+
+    @classmethod
+    def setUpClass(cls):
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)  # its own object: nobody else's argtypes change
+        handle, dword, bool_ = ctypes.c_void_p, wintypes.DWORD, wintypes.BOOL
+        for name, restype, argtypes in (
+                ("CreateJobObjectW", handle, (ctypes.c_void_p, wintypes.LPCWSTR)),
+                ("SetInformationJobObject", bool_, (handle, ctypes.c_int, ctypes.c_void_p, dword)),
+                ("AssignProcessToJobObject", bool_, (handle, handle)),
+                ("TerminateJobObject", bool_, (handle, wintypes.UINT)),
+                ("IsProcessInJob", bool_, (handle, handle, ctypes.POINTER(bool_))),
+                ("OpenProcess", handle, (dword, bool_, dword)),
+                ("TerminateProcess", bool_, (handle, wintypes.UINT)),
+                ("WaitForSingleObject", dword, (handle, dword)),
+                ("CloseHandle", bool_, (handle,))):
+            f = getattr(k, name)
+            f.restype, f.argtypes = restype, argtypes
+        cls.k, cls.ctypes = k, ctypes
+
+        class Basic(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", dword), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", dword),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", dword), ("SchedulingClass", dword)]
+
+        class Extended(ctypes.Structure):  # BREAKAWAY_OK, SILENT and KILL_ON_JOB_CLOSE need the extended form
+            _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", ctypes.c_uint64 * 6),
+                        ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                        ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+        cls.Extended = Extended
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(support.cleanup_held, tmp)  # runs last: after `inbox stop`, the inbox still holds its log
+        self.home = Path(tmp.name).resolve() / "home"
+        self.env = dict(os.environ, SIGNOFF_INBOX_HOME=str(self.home))
+        self.env.pop("SIGNOFF_PORT", None)
+        self.script = str(Path(signoff.__file__).resolve())
+        self.addCleanup(lambda: subprocess.run([sys.executable, "-I", "-B", self.script, "inbox", "stop"], env=self.env,
+                                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60))
+
+    def fail_on(self, ok, call):
+        if not ok:
+            code = self.ctypes.get_last_error()
+            print("  W5 %s failed (Windows error %d)" % (call, code), file=sys.stderr, flush=True)
+            raise OSError(code, "%s failed (Windows error %d)" % (call, code))
+
+    def job(self, flags):
+        job = self.k.CreateJobObjectW(None, None)
+        self.fail_on(job, "CreateJobObjectW")
+        self.addCleanup(self.k.CloseHandle, job)
+        info = self.Extended()
+        info.BasicLimitInformation.LimitFlags = flags
+        self.fail_on(self.k.SetInformationJobObject(job, 9, self.ctypes.byref(info), self.ctypes.sizeof(info)),
+                     "SetInformationJobObject")  # 9: JobObjectExtendedLimitInformation
+        return job
+
+    def process(self, pid, terminate=False):
+        # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, and PROCESS_TERMINATE for the control
+        handle = self.k.OpenProcess(0x00100000 | 0x1000 | (0x0001 if terminate else 0), False, pid)
+        self.fail_on(handle, "OpenProcess")
+        self.addCleanup(self.k.CloseHandle, handle)
+        if terminate:
+            self.addCleanup(self.k.TerminateProcess, handle, 1)  # before the close (LIFO); fails once it has ended
+        return handle
+
+    def in_job(self, process, job):
+        result = self.ctypes.c_long()
+        self.fail_on(self.k.IsProcessInJob(process, job, self.ctypes.byref(result)), "IsProcessInJob")
+        return bool(result.value)
+
+    def open_in(self, *jobs):
+        """Runs `inbox open --no-open` in the jobs given, outermost first: the inbox's and the control's handles."""
+        helper = subprocess.Popen([sys.executable, "-I", "-S", "-B", "-c", self.HELPER, self.script], env=self.env,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(helper.kill)  # a helper left waiting when an assign failed; nothing once it has exited
+        for job in jobs:
+            self.fail_on(self.k.AssignProcessToJobObject(job, int(helper._handle)), "AssignProcessToJobObject")
+        out, err = helper.communicate(b"go\n", timeout=60)
+        err = re.sub(rb"http://127\.0\.0\.1:\S+", b"<link>", err)  # a start link holds a token: never in a CI log
+        print("  W5 inbox open: exit %s, stdout %r, stderr %r" % (helper.returncode, out, err[-300:]), file=sys.stderr,
+              flush=True)
+        self.assertEqual(helper.returncode, 0, err)
+        self.assertRegex(out, rb"^\d+\r?\n$")  # the control's pid, and nothing from `inbox open`
+        control = self.process(int(out), terminate=True)
+        log, found, deadline = self.home / "logs" / "inbox.log", [], time.monotonic() + 10
+        while not found and time.monotonic() < deadline:  # its pid line comes after the control socket answers
+            found = re.findall(r"\(pid (\d+)\)", log.read_text(encoding="utf-8", errors="replace"))
+            time.sleep(0 if found else 0.1)
+        self.assertTrue(found, "no pid line in the inbox's log")
+        return self.process(int(found[-1])), control
+
+    def alive_after(self, process, ms):
+        return self.k.WaitForSingleObject(process, ms) == 0x102  # WAIT_TIMEOUT: it has not ended
+
+    def test_the_inbox_outlives_the_tab(self):
+        tab = self.job(self.TAB)
+        inbox_process, control = self.open_in(tab, self.job(self.CLAUDE_CODE))
+        in_tab = (self.in_job(inbox_process, tab), self.in_job(control, tab))
+        self.fail_on(self.k.TerminateJobObject(tab, 1), "TerminateJobObject")
+        alive = (self.alive_after(inbox_process, 3000), self.alive_after(control, 3000))
+        print("  W5 tab + Claude Code: (inbox, control) in the tab's job %s, alive after its end %s" % (in_tab, alive),
+              file=sys.stderr, flush=True)
+        # The control stays in the tab's job and ends with it, as the inbox did on PC-2; the inbox leaves it.
+        self.assertEqual((in_tab, alive), ((False, True), (True, False)))
+
+    def test_the_py_launchers_job_is_measured(self):
+        # signoff.cmd starts Python through py, which keeps it in a job of its own (SILENT_BREAKAWAY_OK |
+        # KILL_ON_JOB_CLOSE, PC-1). Whether an explicit breakaway leaves a job that has SILENT but not BREAKAWAY_OK is
+        # not in Microsoft's text: recorded, not asserted; the inbox starts either way.
+        tab = self.job(self.TAB)
+        inbox_process, control = self.open_in(tab, self.job(self.PY_LAUNCHER))
+        print("  W5 tab + py launcher: (inbox, control) in the tab's job %s"
+              % ((self.in_job(inbox_process, tab), self.in_job(control, tab)),), file=sys.stderr, flush=True)
+
+    def test_a_job_without_breakaway_still_gets_the_inbox(self):
+        # The fallback: the inbox starts in the job, and ends with it (a known limit of such a host).
+        strict = self.job(0)
+        inbox_process, control = self.open_in(strict)
+        in_strict = (self.in_job(inbox_process, strict), self.in_job(control, strict))
+        self.fail_on(self.k.TerminateJobObject(strict, 1), "TerminateJobObject")
+        alive = (self.alive_after(inbox_process, 3000), self.alive_after(control, 3000))
+        print("  W5 a job without breakaway: (inbox, control) in it %s, alive after its end %s" % (in_strict, alive),
+              file=sys.stderr, flush=True)
+        self.assertEqual((in_strict, alive), ((True, True), (False, False)))
 
 
 @unittest.skipUnless(WINDOWS, "the control socket through ws2_32 runs on Windows")
