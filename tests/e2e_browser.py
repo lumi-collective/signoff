@@ -126,6 +126,17 @@ def wait_for(what, fn, timeout=30.0):
     raise E2EError("timed out waiting for " + what)
 
 
+def waiting_in(home):
+    """state.json's count. On Windows a read that meets the inbox's rename over it gets PermissionError for a moment."""
+    for wait in (0.05, 0.1, 0.2, 0.4, None):
+        try:
+            return json.loads((home / "state.json").read_text(encoding="utf-8"))["waiting"]
+        except PermissionError:
+            if wait is None or sys.platform != "win32":
+                raise
+            time.sleep(wait)
+
+
 STRAYS = []  # homes where an inbox outlived its test; main() fails on them once run() is through
 
 
@@ -3549,8 +3560,7 @@ def run_inbox(work):
         wait_for("the reload", lambda: browser.js("window.notReloaded !== true && !!document.querySelector('.ib-main')"))
         check(browser.js(answered)[1:] == ["true", 1, True], "the reload keeps Answered open: %r" % browser.js(answered))
         todo_file.write_text(todo_before, encoding="utf-8")  # back to two waiting, for the checks below
-        wait_for("the inbox to count two again", lambda: json.loads(
-            (home / "state.json").read_text(encoding="utf-8"))["waiting"] == 2)
+        wait_for("the inbox to count two again", lambda: waiting_in(home) == 2)
         browser.call("Page.navigate", url=browser.js("location.href"))
         wait_for("the list again", lambda: browser.js("document.title === '(2) Inbox' && "
                                                       "!!document.querySelector('h2.ib-head .ib-gtoggle')"))
@@ -4195,7 +4205,7 @@ def run_parked(work):
     browser = Browser(str(work / "profile-parked"))
 
     def state():
-        return json.loads((home / "state.json").read_text(encoding="utf-8"))["waiting"]
+        return waiting_in(home)
 
     def reloaded():
         return wait_for("the page to reload itself", lambda: browser.js(
@@ -4394,7 +4404,7 @@ def run_parked_typed(work):
     browser = Browser(str(work / "profile-parked-typed"))
 
     def state():
-        return json.loads((home / "state.json").read_text(encoding="utf-8"))["waiting"]
+        return waiting_in(home)
 
     # After two state polls: whether the page reloaded, its title, whether the "new" bar shows, and the status line.
     after = ("[window.notReloaded === true, document.title, document.querySelector('#panels .ib-fresh').hidden,"
@@ -4415,12 +4425,16 @@ def run_parked_typed(work):
         browser.click("#ib-detail input[type=text]")
         browser.call("Input.insertText", text="half a message")
         row_button(browser, "Park Name of the app")
+        # At once: in the same step as the page's status line, so not from a state poll. Wait for the server's answer
+        # (the line), never for the title, which a poll would also change.
+        wait_for("the page's answer to Park", lambda: browser.js(after)[3].startswith("Parked."))
         check(browser.js("document.title") == "(2) Inbox", "Park drops the tab title at once: %r" % browser.js(after))
         time.sleep(11)  # two state polls, 5 s apart
         got = browser.js(after)
         check(got == [True, "(2) Inbox", True, "Parked. It moves to Parked when this page reloads."] and state() == 2,
               "with typed text, Park keeps the page, its count and no new bar: %r" % got)
         row_button(browser, "Back A round no run lists")
+        wait_for("the page's answer to Back", lambda: browser.js(after)[3].startswith("Put back."))
         check(browser.js("document.title") == "(3) Inbox", "Back raises the tab title at once: %r" % browser.js(after))
         time.sleep(11)
         got = browser.js(after)
