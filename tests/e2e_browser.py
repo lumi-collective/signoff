@@ -126,15 +126,20 @@ def wait_for(what, fn, timeout=30.0):
     raise E2EError("timed out waiting for " + what)
 
 
-def waiting_in(home):
-    """state.json's count. On Windows a read that meets the inbox's rename over it gets PermissionError for a moment."""
+def written(path):
+    """The JSON of a file the server replaces while the test runs. On Windows a read that meets the rename over it gets
+    PermissionError for a moment."""
     for wait in (0.05, 0.1, 0.2, 0.4, None):
         try:
-            return json.loads((home / "state.json").read_text(encoding="utf-8"))["waiting"]
+            return json.loads(path.read_text(encoding="utf-8"))
         except PermissionError:
-            if wait is None or sys.platform != "win32":
+            if wait is None or not WINDOWS:
                 raise
             time.sleep(wait)
+
+
+def waiting_in(home):
+    return written(home / "state.json")["waiting"]
 
 
 STRAYS = []  # homes where an inbox outlived its test; main() fails on them once run() is through
@@ -792,7 +797,7 @@ def run_single(work):
 
         def saved_unmarked():
             try:
-                a = json.loads(answers_file.read_text(encoding="utf-8"))["answers"][items[0]["id"]]
+                a = written(answers_file)["answers"][items[0]["id"]]
             except (OSError, ValueError, KeyError):
                 return False
             return a.get("comment") == own and "private" not in a
@@ -887,7 +892,7 @@ def run_old_mark(work):
 
     def saved():
         try:
-            return json.loads(answers_file.read_text(encoding="utf-8"))["answers"]
+            return written(answers_file)["answers"]
         except (OSError, ValueError, KeyError):
             return {}
     server, out, err, browser = serve(target, str(work / "profile-old-mark"))
@@ -1103,7 +1108,7 @@ def run_table(work):
 
     def saved_choice(it=item):
         try:
-            return json.loads(answers_file.read_text(encoding="utf-8"))["answers"][it["id"]]["choice"]
+            return written(answers_file)["answers"][it["id"]]["choice"]
         except (OSError, ValueError, KeyError):
             return None
 
@@ -1502,7 +1507,7 @@ def run_markdown(work):
     n_lines = DOC_MD.count("\n")
 
     def saved():
-        return json.loads(answers_path.read_text(encoding="utf-8"))["answers"]["doc"].get("lines")
+        return written(answers_path)["answers"]["doc"].get("lines")
 
     server, out, err, browser = serve(target, str(work / "profile-markdown"))
     try:
@@ -1643,7 +1648,7 @@ def run_reader(work):
         time.sleep(1.5)
         answers = topic / "round-01.answers.json"
         check(browser.js(READER)["open"] and server.poll() is None
-              and not (answers.exists() and json.loads(answers.read_text(encoding="utf-8")).get("done")),
+              and not (answers.exists() and written(answers).get("done")),
               "Ctrl+Enter should do nothing while the reader is open")
         x, y = browser.center("#reader-body .reader-md p:not(.md-h)")
         mouse("mousePressed", x, y, 1)
@@ -1801,7 +1806,7 @@ def run_open_rounds(work):
         check(browser.js("+document.activeElement.dataset.line > 1"), "End while rows draw should land on a drawn number")
         want = [{"att": 0, "line": n, "quote": "", "comment": "n%d" % n} for n in range(2, 50)]
         want.append({"att": 0, "line": 50, "quote": "", "comment": "typed, not saved"})
-        wait_for("round 3's notes saved from round 2", lambda: json.loads(third.read_text(encoding="utf-8"))
+        wait_for("round 3's notes saved from round 2", lambda: written(third)
                  ["answers"]["pick"].get("lines") == want, timeout=15)
         wait_for("the second round drawn again", lambda: browser.js(rows) == 2 * feeds, timeout=180)
         browser.js(first2 + ".focus()")
@@ -1890,7 +1895,7 @@ def run_line_notes(work):
         browser.call("Input.insertText", text=text)
 
     def saved():
-        return json.loads(answers_path.read_text(encoding="utf-8"))["answers"]
+        return written(answers_path)["answers"]
 
     server, out, err, browser = serve(target, str(work / "profile-notes"))
     try:
@@ -2159,7 +2164,7 @@ def run_line_notes(work):
                    "? Promise.resolve(new Response('{}', {status: 409})) : f.apply(this, arguments); }; })(window.fetch)")
         browser.click("#tab-0")  # its rows drawn again: a round left holds none
         browser.click("#done")
-        wait_for("round 1 done", lambda: json.loads((two / "round-01.answers.json").read_text(encoding="utf-8"))["done"])
+        wait_for("round 1 done", lambda: written(two / "round-01.answers.json")["done"])
         off = wait_for("round 1's buttons off", lambda: (lambda s: s[0] and s)(browser.js(
             "[document.querySelector('#panel-0 [data-line]').disabled, "
             "document.querySelector('#panel-0 .lnote button').disabled, document.getElementById('done').disabled, "
@@ -2811,7 +2816,7 @@ def run_settled(work):
 
     def saved():
         try:
-            return json.loads(answers_file.read_text(encoding="utf-8"))["answers"]
+            return written(answers_file)["answers"]
         except (OSError, ValueError, KeyError):
             return {}
     server, out, err, browser = serve(target, str(work / "profile-settled"))
@@ -2969,7 +2974,7 @@ def run_number(work):
         def saved(want, key="budget"):
             def look():
                 try:
-                    a = json.loads(answers.read_text(encoding="utf-8"))["answers"].get(key, {})
+                    a = written(answers)["answers"].get(key, {})
                 except (OSError, ValueError):
                     return None
                 return a if (a.get("choice"), a.get("source")) == want else None
@@ -3436,7 +3441,7 @@ def run_inbox(work):
         press(browser, "ArrowDown", "ArrowDown", 40)
         press(browser, "Enter", "Enter", 13, text="\r")
         wait_for("the picker to close", lambda: not browser.js("document.getElementById('appearance').open"))
-        kept = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+        kept = written(home / "prefs.json")
         check((kept["theme"], kept["palette"]) == ("system", "rose-pine"), "prefs.json: %r" % kept)
         browser.call("Page.navigate", url=browser.js("location.href"))
         wait_for("the reloaded list in Rose Pine", lambda: browser.js(
@@ -3448,7 +3453,7 @@ def run_inbox(work):
         check(browser.js("document.documentElement.getAttribute('data-density')") == "compact", "Compact previews live")
         press(browser, "Enter", "Enter", 13, text="\r")
         wait_for("the picker to close after Compact", lambda: not browser.js("document.getElementById('appearance').open"))
-        kept = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+        kept = written(home / "prefs.json")
         check((kept["palette"], kept["density"]) == ("rose-pine", "compact"), "prefs.json: %r" % kept)
         browser.call("Page.navigate", url=browser.js("location.href"))
         wait_for("the list, compact", lambda: browser.js(
@@ -3494,7 +3499,7 @@ def run_inbox(work):
         check(order[-1].startswith("A:") and not order[0].startswith("A:") and browser.js(
             "document.querySelector('.ib-sort button[aria-pressed=true]').textContent") == "Newest first",
               "Newest first should put the round last: %r" % order)
-        wait_for("the sort kept", lambda: json.loads((home / "prefs.json").read_text(encoding="utf-8"))["sort"] == "newest")
+        wait_for("the sort kept", lambda: written(home / "prefs.json")["sort"] == "newest")
         press(browser, "k", "KeyK", 75, text="k")  # the round is last now: k lands on the row above it
         check(browser.js("document.querySelectorAll('section.ib')[0].querySelectorAll('.ib-main')[1]"
                          ".getAttribute('aria-current')") == "true", "k should follow the new order")
@@ -3504,7 +3509,7 @@ def run_inbox(work):
             ".textContent === 'Newest first' && document.querySelector('section.ib .ib-main').tagName === 'BUTTON'"))
         browser.click(".ib-sort button:nth-child(1)")
         browser.js("document.querySelector('a.ib-main').focus()")
-        wait_for("the sort kept again", lambda: json.loads((home / "prefs.json").read_text(encoding="utf-8"))["sort"] == "oldest")
+        wait_for("the sort kept again", lambda: written(home / "prefs.json")["sort"] == "oldest")
         press(browser, "Enter", "Enter", 13, text="\r")  # a round's row opens its page
         wait_for("the round's page", lambda: browser.js("!!document.getElementById('done') && "
                                                         "location.pathname.indexOf('/run/0/') > 0"))
@@ -3512,7 +3517,7 @@ def run_inbox(work):
               "the round's page should lead back to the inbox")
         check(browser.js(PALETTE) == "rose-pine", "the round's page should open in the kept palette")
         # Another tab keeps Comfortable meanwhile; the round's page, loaded when it was Compact, leaves it alone.
-        prefs = json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+        prefs = written(home / "prefs.json")
         (home / "prefs.json").write_text(json.dumps(dict(prefs, density="comfortable")), encoding="utf-8")
         press(browser, ",", "Comma", 188, modifiers=2)  # the round's page keeps a choice too, at the inbox's route
         wait_for("the picker on the round's page", lambda: browser.js("document.getElementById('appearance').open"))
@@ -3520,9 +3525,8 @@ def run_inbox(work):
               "the round's page offers Compact too")
         press(browser, "ArrowDown", "ArrowDown", 40)
         press(browser, "Enter", "Enter", 13, text="\r")
-        wait_for("Gruvbox kept from the round's page", lambda: json.loads(
-            (home / "prefs.json").read_text(encoding="utf-8"))["palette"] == "gruvbox")
-        check(json.loads((home / "prefs.json").read_text(encoding="utf-8"))["density"] == "comfortable",
+        wait_for("Gruvbox kept from the round's page", lambda: written(home / "prefs.json")["palette"] == "gruvbox")
+        check(written(home / "prefs.json")["density"] == "comfortable",
               "a choice kept on the round's page must not write the density it loaded with")
         browser.click("#done")
         finished(waiter, out, err, [topic / "round-01.answers.json"])
@@ -4558,7 +4562,7 @@ def run_save_states(work):
 
     def saved(topic, i=1):
         try:
-            return json.loads((topic / ("round-0%d.answers.json" % i)).read_text(encoding="utf-8"))
+            return written(topic / ("round-0%d.answers.json" % i))
         except (OSError, ValueError):
             return {}
 
