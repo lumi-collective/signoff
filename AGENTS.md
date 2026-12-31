@@ -93,7 +93,7 @@ Instructions for coding agents working on Signoff. The README says what it does 
 - `scripts/release.py`: the release step, run on the pushed release branch. It pushes main and the signed tag
   `v<version>` together only when the newest `test` run of that branch on that commit succeeded (read with `gh`),
   then makes the GitHub Release; `tests/test_release.py` covers it with a local origin and a stand-in `gh`.
-- `app/`: Signoff, an optional macOS app (Go, Wails v3.1.0 pinned in `go.mod`, cgo) around the inbox. Not part of the
+- `app/`: Signoff, an optional macOS app (Go, Wails v3.2.0 pinned in `go.mod`, cgo) around the inbox. Not part of the
   plugin; the plugin never needs it. `build.sh` builds `app/bin/Signoff.app` (git-ignored), ad-hoc signed, without
   npm. The Homebrew cask (`lumi-collective/homebrew-signoff`) runs it with `SIGNOFF_LAUNCHER=link` from a release's
   source tarball; no prebuilt app is shipped. The app runs the plugin's command: fixed at build time

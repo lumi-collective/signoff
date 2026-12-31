@@ -1,4 +1,4 @@
-// Wails v3.1.0's webview delegate (WebviewWindowDelegate) has no navigation policy and no new-window handler, so
+// Wails v3.2.0's webview delegate (WebviewWindowDelegate) has no navigation policy and no new-window handler, so
 // the app adds both to its class before the first window exists: WebKit asks the delegate which methods it has when
 // a webview gets it. It also shuts Wails' wails:// scheme, which the app never loads: behind it is Wails' runtime
 // (browser, clipboard, dialogs), with no origin check of its own.

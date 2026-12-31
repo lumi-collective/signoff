@@ -21,7 +21,7 @@ func TestRespondOnlyOpensTheWindow(t *testing.T) {
 		err              error
 		opened           int
 	}{
-		// Wails v3.1.0 gives a tap as DefaultActionIdentifier, and reports no dismissal.
+		// Wails v3.2.0 gives a tap as DefaultActionIdentifier, and reports no dismissal.
 		{"the number, tapped", "waiting", "DefaultActionIdentifier", nil, 1},
 		{"an old offer, tapped", "offer-1700000000001", "DefaultActionIdentifier", nil, 1},
 		{"an old Accept & send", "offer-7", "accept", nil, 1},

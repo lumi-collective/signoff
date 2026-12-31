@@ -49,7 +49,9 @@ func appSource(t *testing.T, tests bool) map[string]*ast.File {
 
 // Every window comes from newWindow: another call site would be another webview, with start links of its own.
 func TestOneWebviewWindow(t *testing.T) {
-	makers := map[string]bool{"New": true, "NewWithOptions": true, "NewNotchWindow": true, "Add": true} // Wails' WindowManager
+	makers := map[string]bool{"New": true, "NewWithOptions": true, "NewNotchWindow": true, "NewFluidUIWindow": true, "Add": true} // Wails' WindowManager
+	// The package-level constructors. An embedded webview has a delegate of its own, so no navigation policy.
+	pkgMakers := map[string]bool{"NewWindow": true, "NewEmbeddedWebView": true}
 	var sites []string
 	for _, f := range appSource(t, false) {
 		for _, d := range f.Decls {
@@ -65,8 +67,8 @@ func TestOneWebviewWindow(t *testing.T) {
 				if x, ok := sel.X.(*ast.SelectorExpr); ok && x.Sel.Name == "Window" && makers[sel.Sel.Name] {
 					sites = append(sites, fn.Name.Name+": Window."+sel.Sel.Name)
 				}
-				if x, ok := sel.X.(*ast.Ident); ok && x.Name == "application" && sel.Sel.Name == "NewWindow" {
-					sites = append(sites, fn.Name.Name+": application.NewWindow") // the package-level constructor
+				if x, ok := sel.X.(*ast.Ident); ok && x.Name == "application" && pkgMakers[sel.Sel.Name] {
+					sites = append(sites, fn.Name.Name+": application."+sel.Sel.Name)
 				}
 				return true
 			})
