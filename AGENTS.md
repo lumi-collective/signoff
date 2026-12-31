@@ -25,7 +25,7 @@ Instructions for coding agents working on Signoff. The README says what it does 
   `/restart` refuses while one runs). Tests: `test_hooks.py::HooksFile+HookLauncher+HookFastPath+NoMonitor`; the gate
   that keeps `hook.sh` out of Python is in the hooks rule.
 - `plugin/hooks/register.tsx`: the plugin's mod, the hooks module `hooks.json` names under `modules`: the band
-  (`Signoff: N waiting`, an older inbox's `inbox out of date`, Open, Hide), the toast, the status line entry, the hand-over of the inbox's requests, the plan
+  (`Signoff: N waiting · /signoff:open`, an older inbox's `inbox out of date`, Open, Hide), toast, status line, the hand-over of the inbox's requests, the plan
   review, the panel (the `signoff` pane) and the answer to `/signoff:open` (declared by `plugin/commands/open.md`). Its
   session values are declared in `plugin/types/index.d.ts`; the `hint` option (`band`, `status`, `off`) and `plan`
   (`inbox`, `off`; default `off`) list the values the mod accepts. Its test, `tests/register.test.tsx`, stays out of

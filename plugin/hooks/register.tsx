@@ -383,10 +383,12 @@ async function show($: Engine, live: number | undefined) {
   look.isShown = true
   look.shownOld = old
   await update($, countA, () => n)
-  if (hint() === 'status') $.ui.status(n || old ? `${bandLine(n, old)} · /${COMMAND}` : undefined)
+  if (hint() === 'status') $.ui.status(n || old ? bandLine(n, old) : undefined)
 }
 
-const bandLine = (n: number, old: boolean) => (!old ? line(n) : n ? `${line(n)} · ${OUT_OF_DATE}` : `Signoff: ${OUT_OF_DATE}`)
+// The band and the status line. It names the command: the terminal's default view takes no click on Open.
+const bandLine = (n: number, old: boolean) =>
+  `${!old ? line(n) : n ? `${line(n)} · ${OUT_OF_DATE}` : `Signoff: ${OUT_OF_DATE}`} · /${COMMAND}`
 
 const VERSION = /^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$/
 const numbers = (v: unknown) => (typeof v === 'string' && VERSION.test(v) ? v.split('.').map(Number) : undefined)
@@ -1299,14 +1301,17 @@ async function fetchRows($: Engine): Promise<PanelRows> {
 }
 
 // $.ui.open before anything else is awaited, so it is the person's own press or command and is placed at any width.
-// Focus only on a press: after /signoff:open the person may type on, and a typed digit would press a row.
-async function openPanel($: Engine, isPress: boolean) {
-  const opened = await $.ui.open({ id: PANE, title: TITLE, rows: 16, columns: 64, ...(isPress ? { focus: true as const } : {}) })
+// It takes the keys: a digit opens its row, a letter no Button has goes on to the prompt (tried 2026-12-31, 2.1.358).
+async function openPanel($: Engine) {
+  const opened = await $.ui.open({ id: PANE, title: TITLE, rows: 16, columns: 64, focus: true })
+  const isRefused = await isUnfocused($) // asked now: later, unfocused may also mean the person gave the keys back
   // Not placed (no surface that places panes): the panel's tree draws in the band until the pane is placed.
   await update($, whereA, () => (opened.isPlaced ? 'pane' : 'band'))
   await update($, rowsA, () => null)
   const rows = await fetchRows($)
   await update($, rowsA, () => rows)
+  // Open pressed by key: the band's Button still held the keys, so the first ask was refused; the band is gone now.
+  if (isRefused && (await isUnfocused($))) await $.ui.open({ id: PANE, title: TITLE, rows: 16, columns: 64, focus: true })
   // Windows, a key taken only as the live inbox's: no Restart, which would leave no inbox; the user restarts it.
   if (look.isLiveOnly && !rows.isFailed && (await read($, oldA))) $.ui.toast(OLDER)
 }
@@ -1357,6 +1362,7 @@ async function restartInbox($: Engine) {
   }
 }
 
+const isUnfocused = async ($: Engine) => (await $.ui.panes()).some(p => p.id === PANE && p.isPlaced && !p.isFocused)
 const isPlacedNow = async ($: Engine) => (await $.ui.panes()).some(p => p.id === PANE && p.isPlaced)
 
 // The panel, in its pane or, when the open was not placed, in the band. There no Button has a hotkey (a key typed
@@ -1371,7 +1377,7 @@ async function drawPanel($: Engine, e: DrawInput, isBand: boolean) {
   // Rows are drawn only from a reply that named the inbox.
   const goTo = (run: number, round: number, item: number) => () => goInbox($, { run, round, item, inbox: rows?.inbox ?? 0 })
   const row = (key: string, text: string, run: number, round: number, item: number) => (
-    <Button key={key} plain {...digit()} onPress={goTo(run, round, item)}>
+    <Button key={key} plain {...(isBand || n ? {} : { autoFocus: true as const })} {...digit()} onPress={goTo(run, round, item)}>
       {fit(text, w - 6)}
     </Button>
   )
@@ -1507,7 +1513,7 @@ async function leftAtTurn($: Engine, text: string) {
 async function onCommandRun($: Engine, e: Args<'command.run'>) {
   if (!look.isArmed) look.isWindows = (await $.env.get('OS')) === 'Windows_NT' // arm says it otherwise
   if (e.origin.kind === 'sdk') return { text: (await openInbox($)).replace(/^Signoff: /, '') } // Claude Code prefixes the plugin's name
-  await openPanel($, false)
+  await openPanel($)
   return {}
 }
 
@@ -1537,7 +1543,7 @@ async function bandRow($: Engine, e: RenderInput<'AbovePrompt'>) {
     <Box flexDirection="row" gap={2} width={e.props.bodyColumns}>
       <Text wrap="truncate-end">{bandLine(n, old)}</Text>
       <Box flexGrow={1} />
-      <Button key="open" plain label="Open" onPress={() => openPanel($, true)} />
+      <Button key="open" plain label="Open" onPress={() => openPanel($)} />
       <Button key="hide" plain dimColor label="Hide" onPress={async () => { const shown = await read($, countA); await update($, hiddenA, () => shown) }} />
     </Box>
   )

@@ -184,7 +184,7 @@ Python the inbox wrote down, so run `signoff inbox open` once in a terminal firs
 [docs/inbox.md](docs/inbox.md).
 
 While the inbox runs, each Claude Code session shows above its prompt how much waits on you in its own project:
-`Signoff: 2 waiting`, with **Open** and **Hide**. **Open**, or `/signoff:open`, lists the project's open rounds and
+`Signoff: 2 waiting · /signoff:open`, with **Open** and **Hide**. **Open**, or `/signoff:open`, lists the project's open rounds and
 their questions in a panel beside the chat. A row opens that question in the browser. The `hint` setting in `/config` moves the number to the status
 line or turns it off. This needs a Claude Code that runs plugin mods.
 

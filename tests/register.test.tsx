@@ -100,6 +100,10 @@ type World = {
   /** What the hooks beneath the mod answer a permission request: {} when none decides. */
   permissionBelow: Record<string, unknown>
   opened: { id: string; focus?: boolean }[]
+  /** Whether the pane holds the keys: a band Button that had them refuses the first ask. */
+  isPaneFocused: boolean
+  /** Run when `inbox rows` answers. */
+  onRows: (() => void) | undefined
   /** What happened, in order: `open` (ui.open), `set:<key>` (a state write), `run:<subcommand>`. */
   order: string[]
   isPaneOpen: boolean
@@ -220,6 +224,8 @@ function world(
     opened: [],
     order: [],
     isPaneOpen: false,
+    isPaneFocused: true,
+    onRows: undefined,
     isPlaced,
     openGate: undefined,
     manifest: undefined,
@@ -344,8 +350,10 @@ function world(
       stopped = false
       return { value: ok('', `signoff: no browser opened; open ${LINK} yourself (it works once)\n`, w.openExit) }
     }
-    if (argv.slice(1).join(' ') === `inbox rows ${cwd}`)
+    if (argv.slice(1).join(' ') === `inbox rows ${cwd}`) {
+      w.onRows?.()
       return { value: { ...ok(w.rowsOut.stdout, `signoff: ${LINK}\n`, w.rowsOut.exitCode), isStdoutTruncated: w.rowsOut.isStdoutTruncated ?? false } }
+    }
     return { value: ok('', 'unexpected', 2) }
   })
   // `requests` is kept here, as the engine would, so a test can seed it (a reload keeps $.state) or empty it (a /clear).
@@ -406,7 +414,7 @@ function world(
   })
   on('ui.close', () => ((w.isPaneOpen = false), { value: undefined }))
   on('ui.panes', () => ({
-    value: w.isPaneOpen ? [{ id: PLUGIN, title: 'Signoff', isShown: w.isPlaced, isFocused: w.isPlaced, isPlaced: w.isPlaced }] : [],
+    value: w.isPaneOpen ? [{ id: PLUGIN, title: 'Signoff', isShown: w.isPlaced, isFocused: w.isPlaced && w.isPaneFocused, isPlaced: w.isPlaced }] : [],
   }))
   on('ui.toast', (_, e) => (w.toasts.push(e.text), { value: undefined }))
   on('ui.status', (_, e) => (w.statuses.push(e.text), { value: undefined }))
@@ -530,7 +538,7 @@ test('the band shows the project count while the inbox lives, above the rows of 
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...band(), surface })
     const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
-    expect(texts[0]).toBe('Signoff: 2 waiting')
+    expect(texts[0]).toBe('Signoff: 2 waiting · /signoff:open')
     expect(texts.indexOf('engine')).toBeGreaterThan(0)
     expect((await ui.findAll({ type: 'Button' })).map(b => b.key)).toEqual(['open', 'hide'])
     for (const button of await ui.findAll({ type: 'Button' })) expect(button.props.hotkey).toBeUndefined()
@@ -569,6 +577,8 @@ test('Open opens the panel: the rounds and their questions, each opening its ite
     ])
   }
   const panel = await $.ui.mount({ ...pane(), surface: 'terminal' })
+  // The first row is marked, so the person sees where the keys are.
+  expect((await panel.findAll({ type: 'Button' })).filter(b => b.props.autoFocus).map(b => b.key)).toEqual(['round:3/0'])
   // A question opens itself, a round the item the inbox named for it, All projects the list.
   const pressed = [
     ['item:3/0/2', target(3, '0/2')],
@@ -598,7 +608,7 @@ test('Open opens the panel: the rounds and their questions, each opening its ite
   expect(rowsRuns(w)).toHaveLength(1)
   await panel.press({ key: 'close' })
   await panel.unmount()
-  expect((await bandTexts($))[0]).toBe('Signoff: 1 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 1 waiting · /signoff:open')
   const shown = [...(await bandTexts($)), ...w.toasts, ...w.statuses.map(String), ...w.logs].join('\n')
   expect(shown).not.toContain('127.0.0.1')
   expect(shown).not.toContain('/b/')
@@ -720,7 +730,7 @@ test('with the app installed the panel has no App button, and the mod looks at n
 
 // The inbox's version: an inbox.json with no version key (an inbox from before 0.6.2) or a lower one than the
 // plugin's own is out of date. null, another shape, the same or a newer version: not.
-const OUT_OF_DATE = 'Signoff: inbox out of date'
+const OUT_OF_DATE = 'Signoff: inbox out of date · /signoff:open'
 const RESTART = 'Restart the inbox (older than this plugin; open pages close)'
 const RESTARTED = 'Signoff: the inbox restarted; pages open before it are closed'
 const MINE = JSON.stringify({ name: 'signoff', version: '0.6.2' })
@@ -750,7 +760,7 @@ test('the band says an older inbox is out of date, also with nothing waiting, an
   w.state([{ id: ID, waiting: 2 }])
   serving(w, { version: '0.6.1' })
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · inbox out of date')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · inbox out of date · /signoff:open')
   await after(20_000, { isAlive: false }) // no live inbox: nothing to restart
   expect(await bandTexts($)).toEqual(['engine'])
 })
@@ -790,7 +800,7 @@ for (const hint of ['status', 'off']) {
     await start($)
     await after(5000)
     expect(await bandTexts($)).toEqual(['engine'])
-    expect(w.statuses.at(-1)).toBe(hint === 'status' ? `${OUT_OF_DATE} · /signoff:open` : undefined)
+    expect(w.statuses.at(-1)).toBe(hint === 'status' ? OUT_OF_DATE : undefined)
     await openCommand($)
     expect((await paneButtons($)).buttons.map(b => b.key)).toContain('restart')
   })
@@ -944,6 +954,7 @@ test('a panel that is not placed draws in the band, with no hotkeys and its own 
   await after(5000)
   let ui = await $.ui.mount({ ...band(), surface: 'terminal' })
   await ui.press({ key: 'open' })
+  expect(w.opened).toHaveLength(1) // nowhere to give the keys to: not asked twice
   await ui.unmount()
   ui = await $.ui.mount({ ...band(), surface: 'terminal' })
   const buttons = await ui.findAll({ type: 'Button' })
@@ -954,7 +965,7 @@ test('a panel that is not placed draws in the band, with no hotkeys and its own 
   expect(w.toasts).toEqual([OPENED])
   await ui.press({ key: 'band-close' })
   await ui.unmount()
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
 })
 
 test('a pane placed later (a wider terminal) takes the list off the band: one surface draws it', async ($, on) => {
@@ -978,15 +989,40 @@ test('a pane no longer shown brings the count row back', async ($, on) => {
   await openCommand($)
   expect(await bandTexts($)).toEqual(['engine'])
   w.isPaneOpen = false
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
 })
 
-test('/signoff:open opens the panel without taking the keys, with no text for the conversation', async ($, on) => {
+test('Open pressed by key: the band held the keys, so the pane is asked again once it is gone', async ($, on) => {
+  const { w, after } = world(on)
+  w.state([{ id: ID, waiting: 1 }])
+  await start($)
+  await after(5000)
+  w.isPaneFocused = false
+  const ui = await $.ui.mount({ ...band(), surface: 'terminal' })
+  w.order = []
+  await ui.press({ key: 'open' })
+  await ui.unmount()
+  expect(w.opened).toEqual([{ id: PLUGIN, focus: true }, { id: PLUGIN, focus: true }])
+  expect(w.order.lastIndexOf('open')).toBeGreaterThan(w.order.indexOf('run:rows'))
+  // Closed while the rows were on their way: it stays closed.
+  w.opened.length = 0
+  w.onRows = () => (w.isPaneOpen = false)
+  await openCommand($)
+  expect(w.opened).toHaveLength(1)
+  // The pane had the keys and the person gave them back (Escape) before the rows came: they are not taken again.
+  w.opened.length = 0
+  w.isPaneFocused = true
+  w.onRows = () => (w.isPaneFocused = false)
+  await openCommand($)
+  expect(w.opened).toHaveLength(1)
+})
+
+test('/signoff:open opens the panel with the keys, with no text for the conversation', async ($, on) => {
   const { w } = world(on)
   await start($)
   const reply = await openCommand($)
   expect(reply.text).toBeUndefined()
-  expect(w.opened).toEqual([{ id: PLUGIN, focus: undefined }]) // the person may type on: a digit must not press a row
+  expect(w.opened).toEqual([{ id: PLUGIN, focus: true }]) // the person asked for the panel: its digits work at once
   expect(w.order[0]).toBe('open')
   expect(w.ran.at(-1)?.slice(1)).toEqual(['inbox', 'rows', `${ROOT}/src`])
   expect(w.toasts).toEqual([])
@@ -1030,7 +1066,7 @@ test('Hide holds until the count changes', async ($, on) => {
   expect(await bandTexts($)).toEqual(['engine'])
   w.state([{ id: ID, waiting: 3 }])
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 3 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 3 waiting · /signoff:open')
 })
 
 test('a toast once per session, when the count rises from 0 for two looks; none for what waited at the start', async ($, on) => {
@@ -1101,11 +1137,11 @@ test('no count without a live inbox: a lock not touched for 15 s is a dead inbox
   w.state([{ id: ID, waiting: 2 }])
   await start($)
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
   await after(20_000, { isAlive: false }) // killed: state.json still says 2
   expect(await bandTexts($)).toEqual(['engine'])
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
 })
 
 test('an inbox that stops and comes back neither undoes Hide nor toasts', async ($, on) => {
@@ -1122,7 +1158,7 @@ test('an inbox that stops and comes back neither undoes Hide nor toasts', async 
   expect(w.toasts).toEqual([])
   w.state([{ id: ID, waiting: 3 }])
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 3 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 3 waiting · /signoff:open')
   expect(w.toasts).toEqual([])
 })
 
@@ -1136,7 +1172,7 @@ test('no inbox has run: no command runs, and the band stays empty', async ($, on
   // An inbox started later in the session is found at the next look.
   w.files[`${SO}/inbox.lock`] = { text: '', mtimeMs: NOW + 30_000 }
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
   expect(w.ran).toHaveLength(1)
 })
 
@@ -1145,7 +1181,7 @@ test('the macOS home is looked at too', async ($, on) => {
   w.state([{ id: ID, waiting: 4 }])
   await start($)
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 4 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 4 waiting · /signoff:open')
   expect(w.ran).toHaveLength(1)
 })
 
@@ -1154,7 +1190,7 @@ test('SIGNOFF_INBOX_HOME is looked at instead of the defaults', async ($, on) =>
   w.state([{ id: ID, waiting: 1 }])
   await start($)
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 1 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 1 waiting · /signoff:open')
 })
 
 test('the project is the longest root the hooks noted that holds the session folder, also one noted later', async ($, on) => {
@@ -1163,10 +1199,10 @@ test('the project is the longest root the hooks noted that holds the session fol
   w.files[`${SO}/projects/.tmp-1.json`] = { text: JSON.stringify({ schema: 1, id: 'aaaaaaaaaaaaaaaa', root: ROOT }), mtimeMs: NOW }
   await start($)
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 7 waiting') // /work holds /work/demo/src
+  expect((await bandTexts($))[0]).toBe('Signoff: 7 waiting · /signoff:open') // /work holds /work/demo/src
   w.files[`${SO}/projects/${ID}.json`] = { text: JSON.stringify({ schema: 1, id: ID, root: ROOT, name: 'demo' }), mtimeMs: NOW + 5000 }
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
 })
 
 test('a session started at the project root itself is that project', async ($, on) => {
@@ -1174,7 +1210,7 @@ test('a session started at the project root itself is that project', async ($, o
   w.state([{ id: ID, waiting: 2 }, { id: OTHER, waiting: 7 }])
   await start($, { cwd: ROOT })
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
 })
 
 test('a session folder reached through a link is matched by where it lands', async ($, on) => {
@@ -1182,7 +1218,7 @@ test('a session folder reached through a link is matched by where it lands', asy
   w.state([{ id: ID, waiting: 2 }])
   await start($, { cwd: '/links/demo' })
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
 })
 
 test('a failed listing of projects/ is tried again at the next look', async ($, on) => {
@@ -1193,7 +1229,7 @@ test('a failed listing of projects/ is tried again at the next look', async ($, 
   await after(5000)
   expect(await bandTexts($)).toEqual(['engine'])
   await after(5000) // the folder's time is unchanged
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
 })
 
 test('a session outside every project, or a project with nothing waiting, shows nothing', async ($, on) => {
@@ -1243,7 +1279,7 @@ test("Windows: the mod starts only the inbox's checked python, in the home: the 
   w.state([{ id: ID, waiting: 2 }])
   await start($, { cwd: WIN_CWD })
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
   request(w, 1, clock.now(), 'hi', `${WIN_HOME}/requests/${ID}`)
   await after(5000)
   expect(w.submits.map(s => s.text)).toEqual([lineOf(R(1), 'hi')])
@@ -1323,7 +1359,7 @@ test('Windows: a refused key is checked again only when inbox.json changes, not 
   serving(w, { version: '0.6.2', python: PY }, WIN_HOME) // an inbox restarted: inbox.json changes
   await after(5000)
   expect(w.ran).toEqual([winArgv(PY, 'inbox', 'home')])
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
 })
 
 test('Windows: a key refused only as the inbox was not running is checked again once it runs, inbox.json unchanged', async ($, on) => {
@@ -1336,7 +1372,7 @@ test('Windows: a key refused only as the inbox was not running is checked again 
   expect(w.ran).toEqual([])
   await after(10_000) // awake: the lock is fresh again
   expect(w.ran).toEqual([winArgv(own, 'inbox', 'home')])
-  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 2 waiting · /signoff:open')
 })
 
 test('Windows: a key refused as the inbox was not running is not checked again at each look while it stays down', async ($, on) => {
@@ -1359,7 +1395,7 @@ test('Windows: a python outside the three folders starts while the inbox lives, 
   w.state([{ id: ID, waiting: 1 }])
   await start($, { cwd: WIN_CWD })
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 1 waiting · inbox out of date')
+  expect((await bandTexts($))[0]).toBe('Signoff: 1 waiting · inbox out of date · /signoff:open')
   await openCommand($)
   const { buttons } = await paneButtons($)
   expect(buttons.map(b => b.key)).not.toContain('restart')
@@ -1387,7 +1423,7 @@ test('Windows: the home is %LOCALAPPDATA%\\signoff, else %USERPROFILE%\\AppData\
   w.state([{ id: ID, waiting: 3 }])
   await start($, { cwd: WIN_CWD })
   await after(5000)
-  expect((await bandTexts($))[0]).toBe('Signoff: 3 waiting') // USERPROFILE's AppData\Local is the same home here
+  expect((await bandTexts($))[0]).toBe('Signoff: 3 waiting · /signoff:open') // USERPROFILE's AppData\Local is the same home here
   expect(w.cwds).toEqual([WIN_HOME])
 })
 
@@ -1430,7 +1466,7 @@ for (const c of WINDOWS_PATH_CASES) {
     await start($, { cwd: c.session })
     await after(5000)
     const shown = (await bandTexts($))[0]
-    expect(shown).toBe(c.project ? `Signoff: ${ids.indexOf(c.project) + 1} waiting` : 'engine')
+    expect(shown).toBe(c.project ? `Signoff: ${ids.indexOf(c.project) + 1} waiting · /signoff:open` : 'engine')
     expect(gitLooks(w)).toEqual([])
   })
 }
@@ -2517,7 +2553,7 @@ test('while a submit waits on the engine, no second command runs, and the band k
   w.state([{ id: ID, waiting: 3 }])
   await after(10_000)
   expect([requestRuns(w), w.submits.length]).toEqual([[asked(1)], 1])
-  expect((await bandTexts($))[0]).toBe('Signoff: 3 waiting')
+  expect((await bandTexts($))[0]).toBe('Signoff: 3 waiting · /signoff:open')
   release()
   await after(5000)
   expect(requestRuns(w).at(-1)).toEqual(asked(2))

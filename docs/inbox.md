@@ -15,8 +15,10 @@ An inbox keeps running after you update the plugin. When it is older than the pl
 of date*. Open the Signoff panel (`/signoff:open`) and press Restart the inbox: it stops the old inbox and starts
 the new one. Pages of the old inbox stop saving and say so.
 
-In the terminal, `/signoff:open` leaves the focus in the prompt. In the default view, press ctrl+x tab, then `r`.
-The default view takes no clicks. In the fullscreen view (the `tui` setting `fullscreen`), click the row.
+In the terminal, `/signoff:open` gives the panel the keys: `1` to `9` open a row, `a` the whole inbox, `r` restarts an
+inbox out of date, `q` closes the panel, Tab and Enter walk the rows. Escape, or any other letter, goes back to the
+prompt. ctrl+x tab gives the keys to the panel again, or to the band. The default view takes no clicks; the
+fullscreen view (the `tui` setting `fullscreen`) does.
 
 `signoff inbox open --no-open` prints the start link on stderr instead, as a run does, and so does `open` when
 no browser opened or in an SSH session with no `BROWSER` set. `signoff inbox serve`

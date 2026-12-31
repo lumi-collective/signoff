@@ -91,8 +91,8 @@ your user folder or Program Files, not inside a project. A Python elsewhere it r
 Without one it runs nothing and says to run signoff inbox open once in a terminal. This was tried in one real
 Claude Code session so far.
 
-While the inbox runs and something waits on you in the session's project, a line above the prompt says how many,
-with Open and Hide (hidden until the number changes). A notice comes once a session when the number rises from
+While the inbox runs and something waits on you in the session's project, a line above the prompt says how many
+and names /signoff:open, with Open and Hide (hidden until the number changes). A notice comes once a session when the number rises from
 none, and stays up for a second look. When the inbox is older than the plugin, the line says inbox out of date,
 also when nothing waits.
 
