@@ -80,7 +80,9 @@
       parkReload: 'Parked. It moves to Parked when this page reloads.',
       backReload: 'Put back. It moves back when this page reloads.', pastOf: 'Past decisions of {p}',
       sortBy: 'Sort by', ago: '{t} ago', justNow: 'just now', freshMore: '{n} new waiting on you',
-      freshChanged: 'The list changed', copyText: 'Copy text', copyCode: 'Copy this code',
+      freshChanged: 'The list changed', notKept: 'Not reloaded: this browser cannot keep your typed message. Send or copy it first.',
+      draftGone: 'Not sent: its item is no longer open, or holds another message.', discard: 'Discard',
+      copyText: 'Copy text', copyCode: 'Copy this code',
       relDelete: 'Relative path: check the folder before running', question: 'Question', heldKind: 'Open elsewhere',
       waitingKind: 'Waiting on you', waitingOn: 'Waiting on you:', nothingWaiting: 'Nothing is waiting on you.',
       sentHead: 'Answered', answered: 'Answered', state_sent: 'sent', state_working: 'working',
@@ -562,16 +564,28 @@
     if ((command || /^(|text|bash|sh|zsh|shell|console|powershell|pwsh|cmd|bat)$/i.test(lang)) && relativeDelete(text)) box.append(el('p', 'md-warn', '⚠ ' + L.relDelete));
     return box;
   }
+  // What a Copy did, for a screen reader: the button's own name hides its text. The reader needs its own, as an
+  // open modal dialog silences the page under it.
+  [document.body, byId('reader')].forEach(function (host) {
+    var said = el('span', 'visually-hidden said');
+    said.setAttribute('role', 'status');
+    host.append(said);
+  });
   // A Copy button: the text exactly, nothing added (a function gives it at the click). Signoff never runs a
   // command, it only hands it over.
+  var hush = null;  // one for every button: an earlier Copy's must not silence a later one
   function copier(text, label, cls, caption) {
     var copy = el('button', cls || '', caption || L.copy);
     copy.type = 'button';
     copy.setAttribute('aria-label', label);
     copy.addEventListener('click', function () {
+      var aloud = (copy.closest('dialog') || document.body).querySelector(':scope > .said');
+      clearTimeout(hush);
+      aloud.textContent = '';  // so a second Copy is a change again
       function said(ok) {
-        copy.textContent = ok ? L.copied : L.copyFailed;
+        aloud.textContent = copy.textContent = ok ? L.copied : L.copyFailed;
         setTimeout(function () { copy.textContent = caption || L.copy; }, 1800);
+        hush = setTimeout(function () { aloud.textContent = ''; }, 1800);
       }
       if (!navigator.clipboard) return said(false);
       navigator.clipboard.writeText(typeof text === 'function' ? text() : text).then(function () { said(true); }, function () { said(false); });
@@ -653,6 +667,9 @@
         into.append(list);
       } else if (b.t === 'table') {
         var wrap = el('div', 'md-table'), t = el('table'), head = el('tr'), body = el('tbody'), thead = el('thead');
+        wrap.tabIndex = 0;  // it scrolls: the keyboard reaches it
+        wrap.setAttribute('role', 'region');
+        wrap.setAttribute('aria-label', L.table);
         (b.head || []).forEach(function (c) { head.append(inlines(c, el('th'), plain)); });
         (b.rows || []).forEach(function (r) {
           var tr = el('tr');

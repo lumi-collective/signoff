@@ -23,6 +23,8 @@
 - Marks are rectangles on pictures, not on boards.
 - The inbox lists a todo file's first 300 rows (an item and the items under it are one row) and says so when there
   are more. The rows past them, waiting ones too, are not shown or counted.
+- A closed app window counts as hidden. The app loads a fresh start link into it when it comes back, and the page's
+  own reload may race that load.
 - The inbox keeps one file open for each open round, so at start it raises its own open-file limit to 4096 where
   the system allows. Rounds past that limit are left off the list and the count.
 - An inbox that cannot start leaves no `inbox.lock` when its page is broken or its port is taken. One that fails

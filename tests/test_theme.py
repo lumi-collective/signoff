@@ -13,7 +13,7 @@ PALETTES = ("catppuccin", "signoff", "rose-pine", "gruvbox", "tokyo-night", "dra
 # (foreground token, background token, minimum): the pairs the page's rules put together, for example text on
 # the selected row (sel), on a chip (hover), on a code block or table head (field), on the orange notice (boxsoft).
 PAIRS = ([(t, s, 4.5) for t in ("text", "soft", "quiet") for s in ("bg", "chrome", "panel", "field", "sel", "hover")]
-         + [(t, "boxsoft", 4.5) for t in ("text", "soft", "quiet")] + [("quiet", "oksoft", 4.5)]
+         + [(t, "boxsoft", 4.5) for t in ("text", "soft", "quiet")] + [("quiet", "oksoft", 4.5), ("focus", "boxsoft", 3.0)]
          + [("accent", s, 4.5) for s in ("bg", "panel", "sel", "hover")]
          + [("btntext", "btn", 4.5), ("btntext", "accent", 4.5), ("btnofftext", "btnoff", 4.5)]
          + [("boxtext", s, 4.5) for s in ("bg", "panel", "field", "sel", "hover", "boxsoft")]

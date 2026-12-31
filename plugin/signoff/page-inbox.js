@@ -79,7 +79,7 @@
       stateText.textContent = L.changed + ' · ';
       var again = el('button', 'link', L.reload);
       again.type = 'button';
-      again.addEventListener('click', reloadNow);
+      again.addEventListener('click', askReload);
       stateText.append(again);
     }
 
@@ -87,22 +87,52 @@
     // the single-use start link). It happens by itself only when nothing is lost: no typed text in any row's view,
     // no sheet, drawer, picker, help or Focus, no selected text, and the focus not in a field. Not within 15 seconds
     // of this page's own load, so a count that never settles cannot loop; else the bar at the top of the list asks.
+    // Its Reload keeps the typed messages too, each for its own item.
     var KEPT = 'signoff-inbox', AGAIN = 15000;
     // A row's key must survive the change that made the reload: a todo item's `since` is its file's time, so not that.
     function rowKey(r) {
       return [r.sec.key, r.w.project || '', r.title.textContent, r.w.kind === 'todo' ? '' : r.w.since || r.w.saved || ''].join('|');
     }
-    function reloadNow(to) {  // to: a row whose link takes the focus after the reload (Park, Back), else none
+    var gone = [];  // typed messages that found no box after a reload, shown at the top of the list
+    var unkept = false;  // Reload said it cannot keep them: the polls leave that reason in the bar
+    function drafts() {
+      var list = gone.slice();
+      rows.forEach(function (r) {
+        var i = r.msg && r.view && r.view.querySelector('.ib-form input');
+        if (i && i.value.trim()) list.push({project: r.msg.project, ref: r.msg.ref, text: i.value});
+      });
+      return list;
+    }
+    function focusNow() {  // where the keyboard is: a row, the open item or a sidebar button; none after a mouse click
+      var a = document.activeElement;
+      if (!a || !a.matches(':focus-visible')) return null;
+      if (detail.contains(a)) return ['open'];
+      var r = rows.filter(function (x) { return x.li.contains(a); })[0];
+      return r ? ['row', rowKey(r)] : navs.indexOf(a) >= 0 ? ['nav', a.key] : null;
+    }
+    function reloadNow(to) {  // to: a row whose link takes the focus after the reload (Park, Back), else where the keyboard is
       try {  // the load after a reload takes this once
         sessionStorage.setItem(KEPT, JSON.stringify({row: current ? rowKey(current) : null,
-          focus: to && to.go ? rowKey(to) : null,
+          focus: to ? ['row', rowKey(to)] : focusNow(), drafts: drafts(),
           filter: filter ? filter.key : null, query: box.value, scroll: pane.scrollTop, detail: detail.scrollTop, at: Date.now(),
           open: closable().filter(function (g) { return g.open; }).map(function (g) { return g.key; })}));
-      } catch (e) { /* no storage: it reloads from the top */ }
+      } catch (e) {  // no storage: it reloads from the top, but never over typed text
+        if (typed()) {
+          unkept = true;
+          freshText.textContent = L.notKept;
+          fresh.hidden = false;
+          return;
+        }
+      }
       location.reload();
     }
+    function askReload() {  // a Reload button: a page whose token died would not come back, so one look first
+      fetch('state').then(function (r) {
+        if (r.ok || r.status === 503) reloadNow(); else lose(r.status === 404);
+      }, function () { lose(false); });
+    }
     function typed() {  // text in a row's view that a reload would lose
-      return rows.some(function (r) {
+      return gone.length > 0 || rows.some(function (r) {
         return r.view && Array.prototype.some.call(r.view.querySelectorAll('input[type=text],textarea'),
           function (i) { return i.value.trim() !== ''; });
       });
@@ -114,7 +144,7 @@
     }
     var fresh = el('p', 'ib-fresh'), freshText = el('span'), freshGo = el('button', 'primary', L.reload);
     freshGo.type = 'button';
-    freshGo.addEventListener('click', reloadNow);
+    freshGo.addEventListener('click', askReload);
     fresh.hidden = true;
     fresh.setAttribute('role', 'status');
     fresh.append(freshText, freshGo);
@@ -139,7 +169,7 @@
         return;
       }
       if (calm() && performance.now() > AGAIN) return reloadNow();
-      freshText.textContent = n > expect ? fmt(L.freshMore, {n: n - expect}) : L.freshChanged;
+      if (!unkept || !typed()) freshText.textContent = n > expect ? fmt(L.freshMore, {n: n - expect}) : L.freshChanged;
       fresh.hidden = false;
       stale();
     }
@@ -412,6 +442,7 @@
       r.heading = h;
       return v;
     }
+    function nothing() { return {}; }
     // An open todo item's messages to the project's agent, and a box for a new one. The server checks that the
     // item (its ref, the first line as written) is still open, and writes a request file the session gets.
     function messages(project, name, t, box) {
@@ -444,12 +475,13 @@
         fetch('request', {method: 'POST', headers: {'Content-Type': 'application/json'},
                           body: JSON.stringify({project: project, ref: t.ref, text: text})})
           .then(function (r) {
-            if (r.ok) return r.json().then(function (j) {
-              show({text: text, at: j.at, done: false});
+            if (r.ok) return r.json().catch(nothing).then(function (j) {  // taken, even when the answer cannot be read
+              show({text: text, at: j.at || new Date().toISOString(), done: false});
               input.value = '';
               status.textContent = L.msgNote;
             });
-            return r.text().then(function (m) { status.textContent = fmt(L.msgFailed, {m: m.trim()}); });
+            return r.text().catch(function () { return String(r.status); })
+              .then(function (m) { status.textContent = fmt(L.msgFailed, {m: m.trim()}); });
           }, function () { status.textContent = L.msgOffline; })
           .then(function () { send.disabled = false; });
       });
@@ -562,6 +594,7 @@
           copyItem(t, box);
           messages(project, who.name, t, box);
         }}));
+      if (t.ref) r.msg = {project: project, ref: t.ref};  // where a message goes, and a draft after a reload
       var parked = (t.requests || []).filter(function (q) { return q.later; }).pop();
       if (parked) laterPill(r, parked.done);
       return r;
@@ -745,8 +778,9 @@
     function post(path, body, status, failed, done) {
       return fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
         .then(function (r) {
-          if (r.ok) return r.json().then(done);
-          return r.text().then(function (m) { status.textContent = fmt(failed, {m: m.trim()}); });
+          if (r.ok) return r.json().catch(nothing).then(done);
+          return r.text().catch(function () { return String(r.status); })
+            .then(function (m) { status.textContent = fmt(failed, {m: m.trim()}); });
         }, function () { status.textContent = fmt(failed, {m: L.notAnswering}); });
     }
     ordered();
@@ -843,7 +877,7 @@
     zero.append(zbox);
     layout.append(zero);
     function layoutState() {
-      var z = !filter && !terms.length && !waiting.length && !has('focusing');
+      var z = !filter && !terms.length && !waiting.length && !gone.length && !has('focusing');
       zero.hidden = !z;
       pane.hidden = detail.hidden = z;
       return z;
@@ -899,6 +933,37 @@
       back = JSON.parse(sessionStorage.getItem(KEPT) || 'null');
       sessionStorage.removeItem(KEPT);
     } catch (e) { /* none kept */ }
+    // The typed messages, however late the visit: each into its item's box (two items with one ref share the first),
+    // the item's view built now, so the next reload sees the text. An item no longer open leaves its text on the page.
+    function giveBack(d) {
+      if (!d || typeof d.text !== 'string' || !d.text.trim()) return;
+      var text = d.text.slice(0, 1000), r = rows.filter(function (x) {
+        return x.msg && x.msg.project === d.project && x.msg.ref === d.ref;
+      })[0];
+      if (r) {
+        if (!r.view) r.view = detailOf(r);
+        var i = r.view.querySelector('.ib-form input');
+        if (!i.value) {
+          i.value = text;
+          return;
+        }
+      }
+      var kept = {project: d.project, ref: d.ref, text: text}, p = el('div', 'ib-lost'), drop = el('button', '', L.discard);
+      drop.type = 'button';
+      drop.addEventListener('click', function () {
+        gone.splice(gone.indexOf(kept), 1);
+        p.remove();
+        reflow();
+        if (!toList()) sideButton.focus();
+      });
+      p.append(el('p', '', L.draftGone), el('p', 'ib-lost-text', text), copier(text, L.copyText), drop);
+      gone.push(kept);
+      fresh.after(p);
+    }
+    if (back && Array.isArray(back.drafts)) {
+      back.drafts.forEach(giveBack);
+      if (gone.length) reflow();
+    }
     if (back && Date.now() - back.at < 60000) {
       closable().forEach(function (g) {  // the To do groups and Answered, as they were
         g.open = Array.isArray(back.open) && back.open.indexOf(g.key) >= 0;
@@ -916,8 +981,13 @@
         detail.scrollTop = Number(back.detail) || 0;
       }
       pane.scrollTop = Number(back.scroll) || 0;
-      var to = back.focus && shown().filter(function (r) { return rowKey(r) === back.focus; })[0];
-      if (to) to.go.focus();  // after a Park or a Back from the list: the row that took its place
+      // After a Park or a Back from the list, the row that took its place; else where the keyboard was.
+      var at0 = Array.isArray(back.focus) ? back.focus : [], to = null;
+      if (at0[0] === 'open') to = same && same.heading;
+      else if (at0[0] === 'nav') to = navs.filter(function (b) { return b.key === at0[1]; })[0];
+      else if (at0[0] === 'row') to = shown().filter(function (r) { return rowKey(r) === at0[1]; }).map(function (r) { return r.go; })[0];
+      if (to) to.focus({preventScroll: true});
+      if (to && at0[0] !== 'open') to.scrollIntoView({block: 'nearest'});
     }
 
     // Keys: j and k (or the arrows on a row) move between rows; Enter opens; f is Focus; Esc closes; ? lists them.
@@ -937,7 +1007,7 @@
     // first result, where j and k, Enter and the arrows walk the results.
     function toList() {
       var r = current && shown().indexOf(current) >= 0 ? current : shown()[0];
-      if (!r) return false;
+      if (!r || pane.hidden) return false;
       if (r !== current) select(r);
       r.go.focus();
       r.go.scrollIntoView({block: 'nearest'});
@@ -998,9 +1068,9 @@
         return;
       }
       var onRow = rows.some(function (r) { return r.go === document.activeElement; });
-      var arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp';
-      if ((e.key !== 'j' && e.key !== 'k' && !arrow) || (arrow && !onRow)) return;
-      if (move(e.key === 'j' || e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
+      var arrow = e.key === 'ArrowDown' || e.key === 'ArrowUp', k = String(e.key).toLowerCase();  // Caps Lock
+      if ((k !== 'j' && k !== 'k' && !arrow) || (arrow && !onRow)) return;
+      if (move(k === 'j' || e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
     });
   }
   if (data.mode === 'inbox') {

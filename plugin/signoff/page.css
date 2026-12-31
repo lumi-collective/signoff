@@ -146,6 +146,7 @@ button.icon svg{width:18px;height:18px}
 .att-lines [role=row]{display:grid;grid-template-columns:8ch 1fr}.att-lines [role=cell]{min-height:1.5em}.diff [role=row]{grid-template-columns:8ch 8ch 2ch 1fr}
 .att-lines .n{padding-right:8px;text-align:right;color:var(--quiet);background:var(--field);user-select:none;white-space:nowrap;overflow-wrap:normal}
 .n button{padding:0 2px;border:0;background:none;box-shadow:none;color:inherit}.n button:hover{background:var(--hover)}.n button:focus-visible{position:relative}
+@media (pointer:coarse){.att-lines.pin{line-height:24px}.pin .n button{min-width:24px;min-height:24px}}  /* a finger; and below, at 760 px */
 .pin.diff [role=row]{grid-template-columns:8ch 8ch 8ch 2ch 1fr}.lnote>*{grid-column:1/-1}
 .lnote{font:14px/1.45 system-ui,sans-serif;white-space:normal}.lnote .readonly-note{flex-basis:100%}.lnote code{background:var(--hover);padding:0 3px}
 .diff .add{background:var(--add)}.diff .del{background:var(--del)}.diff .file,.diff .hunk{color:var(--soft);background:var(--hover)}
@@ -394,6 +395,10 @@ button.icon svg,.side .ic{fill:none;stroke:currentColor;stroke-width:1.6;stroke-
 .ib-fresh{position:sticky;top:0;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 8px 6px;
   padding:8px 12px;border-radius:10px;border:1px solid var(--box);background:var(--boxsoft);color:var(--text);font-weight:600}
 .ib-fresh button{padding:3px 12px}
+.ib-lost{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 8px 6px;padding:8px 12px;border-radius:10px;
+  border:1px solid var(--box);background:var(--boxsoft);color:var(--text)}
+.ib-lost p{margin:0;flex:1 0 100%;font-weight:600}.ib-lost .ib-lost-text{font-weight:400;overflow-wrap:anywhere}
+.ib-lost button{padding:3px 12px}
 .ib-search{display:flex;align-items:center;gap:8px;flex:0 1 320px;min-width:150px}
 .ib-search input{flex:1;min-width:0;font:inherit;font-size:13px;padding:5px 10px;border:1px solid var(--line2);border-radius:8px;
   background:var(--field);color:var(--text);-webkit-appearance:none;appearance:none}
@@ -678,6 +683,7 @@ h3 .badge{margin:0;vertical-align:2px;white-space:nowrap}
   body.run>main{padding:0 12px 32px}
   /* a noted diff keeps only the file's line: room for the text */
   .pin.diff [role=row]{grid-template-columns:8ch 2ch 1fr}.pin.diff [role=row]>:nth-child(2),.pin.diff [role=row]>:nth-child(3){display:none}
+  .att-lines.pin{line-height:24px}.pin .n button{min-width:24px;min-height:24px}
   body.run>header{flex-wrap:wrap}
   body.run:not(.hist)>header .head-text{flex-basis:0}  /* beside the project's monogram, not on a row of its own */
   body.run>header .actions{flex:1 0 100%;flex-wrap:wrap}

@@ -524,17 +524,18 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   loses nothing: no typed text in any row's view, no sheet, drawer, picker, help or Focus, no selected text, the
   focus not in a field, the page not hidden (a covered app window, a background tab: the poll goes on and the bar
   shows; shown again, the page looks at once and that look decides, by the same rules, so a dead token says lost),
-  and not within 15 seconds of this page's own load. A closed app window is hidden too; the app loads a fresh start
-  link into it when it comes back, and the page's own reload may race that load. A failed poll hides the bar's state and
+  and not within 15 seconds of this page's own load. A failed poll hides the bar's state and
   says in the bar at the top that the inbox is lost (no Reload); a 404 ends the poll, a refused connection keeps it,
   and its first success puts the bar back. The open row, the filter, the search and
-  both scrolls come back from `sessionStorage`, once (no test pins these two). A round's `context` is one line, cut
+  both scrolls come back from `sessionStorage`, once (no test pins these two), as do a visible
+  focus and typed messages, by project and `ref` (one with no box: on top of the list). Reload looks at
+  `state` first and never drops typed text. A round's `context` is one line, cut
   to `MAX_CONTEXT`, the project's folder and the user's home replaced; Answered rows, `rows`, `state.json` and the
   app never get it. Answered, Parked and Idle rows count nowhere (not in `state.json`, the tab title, the sidebar
   or the Dock badge). A live session that waits on the user is a row in Waiting on you; for a `bg` session it shows
   `claude attach <short id>` (the session id's first 8 characters, sent only when they are lowercase hex). The page
   data gets the short id, never the session id, a message or the prompt. Tests:
-  `e2e_browser.py::run_inbox+run_first_screen+run_phone+run_round_age+run_header+run_readonly+run_parked+run_parked_typed+run_inbox_search+run_live+run_connection+run_hidden`,
+  `e2e_browser.py::run_inbox+run_first_screen+run_phone+run_round_age+run_header+run_readonly+run_parked+run_parked_typed+run_inbox_search+run_live+run_connection+run_hidden+run_drafts`,
   `test_inbox.py::InboxPage+InboxLive+InboxRows+InboxParked+InboxPrefs`.
 - **A round's page uses the same shell** (`shell()` in the page: sidebar, drawer, key bar, Focus's bar; one copy
   for both pages): the rounds as a vertical WAI-ARIA tablist, each item's margin, the number item, the `settled`
@@ -552,7 +553,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   the inbox was lost. The page data gets `mono` (`mono`, `color`: the inbox's monogram for the project's
   name) on a run and the past-decisions page, never more. Every label a round's page uses has English and Hungarian
   (a test reads the page for each `L.name`; a key built at run time, such as `L['st_' + s]`, it does not see). Tests:
-  `e2e_browser.py::run_first_screen+run_single+run_open_rounds+run_blocking+run_phone+run_number+run_settled+run_settled_views+run_commands+run_commands_elsewhere+run_markdown+run_reader+run_attachment+run_line_notes+run_line_stops+run_focus_link+run_round_age+run_header+run_connection`,
+  `e2e_browser.py::run_first_screen+run_single+run_open_rounds+run_blocking+run_phone+run_number+run_settled+run_settled_views+run_commands+run_commands_elsewhere+run_markdown+run_reader+run_attachment+run_line_notes+run_line_stops+run_focus_link+run_round_age+run_header+run_connection+run_save_states`,
   `test_schema.py::NumberItem+NumberAnswers`, `test_rounds.py::Page`.
 - **Nothing is deleted.** Signoff writes the answers file and its Markdown copy (both atomically) and, only
   when absent, a `.gitignore`. `signoff plan` writes `plan-NN.md`, `round-NN.json` and, for a

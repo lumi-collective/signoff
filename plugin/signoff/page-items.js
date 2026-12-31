@@ -561,7 +561,7 @@
         g.append(tr);
         if (pin) pin(tr, i, box);
       }
-      g.style.containIntrinsicSize = 'auto ' + 1.5 * g.children.length + 'em';  // undrawn, as tall as its rows
+      g.style.containIntrinsicSize = 'auto ' + g.children.length + 'lh';  // undrawn, as tall as its rows
       box.append(g);
       if (i < rows.length) setTimeout(function () { if (box.isConnected) chunk(); });
     })();

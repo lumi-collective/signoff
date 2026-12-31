@@ -195,6 +195,7 @@
       var diff = /\.(diff|patch)$/i.test(att.src), md = Array.isArray(att.blocks), ak = item.id + ' ' + ai;
       function view(e) {
         e.tabIndex = e.getAttribute('tabindex') || 0;  // it scrolls: the keyboard reaches it, or its numbers (pin)
+        if (!e.getAttribute('role')) e.setAttribute('role', 'region');  // a name needs one; rows are a table already
         e.setAttribute('aria-label', fmt(L.attachText, {r: att.caption || att.src}));
         box.append(e);
         return e;
@@ -400,7 +401,7 @@
     var r = rounds[ri], d = r.decisions;
     var panel = el('section', 'rp');
     panel.id = 'panel-' + ri;
-    panel.setAttribute('role', historyMode ? 'region' : 'tabpanel');
+    if (historyMode || rounds.length > 1) panel.setAttribute('role', historyMode ? 'region' : 'tabpanel');  // one round has no tabs
     panels.append(panel);
     if (historyMode) {
       panel.setAttribute('aria-label', r.title || r.file);
@@ -1370,8 +1371,9 @@
     var cards = Array.prototype.slice.call(panel.querySelectorAll('.item[data-item]'));
     var current = e.target.closest ? e.target.closest('.item[data-item]') : null;
     var at = sh.has('focusing') ? cur[active] : cards.indexOf(current);  // in Focus, the item shown
-    if (e.key === 'j' || e.key === 'k') {
-      var next = at < 0 ? 0 : at + (e.key === 'j' ? 1 : -1);
+    var k = String(e.key).toLowerCase();  // Caps Lock
+    if (k === 'j' || k === 'k') {
+      var next = at < 0 ? 0 : at + (k === 'j' ? 1 : -1);
       if (next >= 0 && next < cards.length) {
         e.preventDefault();
         goItem(next);

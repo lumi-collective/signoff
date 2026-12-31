@@ -1606,6 +1606,8 @@ def run_reader(work):
     server, out, err, browser = serve(target, str(work / "profile-reader"))
     try:
         wait_for("Zoom in the Rendered view", lambda: shown(zoom))
+        browser.call("Browser.grantPermissions", origin=browser.js("location.origin"),
+                     permissions=["clipboardReadWrite", "clipboardSanitizedWrite"])
         check(browser.js("document.querySelector(%s).getAttribute('aria-label')" % json.dumps(zoom)) == "Zoom: Field notes",
               "Zoom's name should say which file")
         browser.click("details.attach .seg button[data-view=lines]")
@@ -1620,6 +1622,7 @@ def run_reader(work):
         check(r["cellCode"] and r["boxCellCode"] and abs(r["cellCode"] - r["boxCellCode"]) < 0.6,
               "at 17 px, code in a table cell should be as large as in the box: %r, box %r" % (r["cellCode"], r["boxCellCode"]))
         wide, small = r["w"], r["sizes"]
+        check(copy_with(browser, "#reader-body .md-code .md-bar button") == "oil --light hinge", "Copy in the reader")
         browser.click("#reader-widths button[data-width=full]")
         r = browser.js(READER)
         check(r["width"] == "full" and r["w"] > wide, "Full should be wider than Wide: %r, Wide %r" % (r, wide))
@@ -1970,6 +1973,19 @@ def run_line_notes(work):
         browser.js("document.querySelector(%s).focus()" % json.dumps(box + " > summary"))
         press(browser, "Tab", "Tab", 9)
         check(browser.js(where)[0] == up, "Tab into a box should land on its number last focused")
+        # Room for a finger at 760 px or less and on a touch screen; a mouse on a wide page keeps the rows dense.
+        size = ("(function (b) { var r = b.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), "
+                "Math.round(b.closest('[role=row]').getBoundingClientRect().height)]; })(document.querySelector(%s))"
+                % json.dumps(button(many_sel, 3, "notes/many.txt")))
+        dense = browser.js(size)
+        check(dense[2] in (19, 20), "a mouse's rows should stay dense: %r" % dense)
+        for width, touch in ((390, False), (1280, True)):
+            browser.call("Emulation.setTouchEmulationEnabled", enabled=touch)
+            browser.call("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=touch)
+            got = wait_for("the larger numbers at %d px" % width, lambda: (lambda s: s[0] >= 24 and s[1] >= 24 and s)(browser.js(size)))
+            check(got[2] == 24, "a row should be as high as its number: %r" % got)
+        browser.call("Emulation.setTouchEmulationEnabled", enabled=False)
+        browser.call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
         # Private hides the notes in the Summary; another item's notes show.
         browser.click("#r0-i0-p")
         summary = browser.js("(function () { var s = document.getElementById('summary-rows'); return [s.textContent, "
@@ -2473,6 +2489,9 @@ def copy_with(browser, button):
     browser.click(button)
     said = browser.js("document.querySelector(%s).textContent" % json.dumps(button))
     check(said == "Copied", "the button should say it copied: %r" % said)
+    aloud = browser.js("(function (b) { return (b.closest('dialog') || document.body).querySelector(':scope > [role=status].said')"
+                       ".textContent; })(document.querySelector(%s))" % json.dumps(button))
+    check(aloud == "Copied", "a screen reader should hear it: %r" % aloud)
     return clipboard_text(browser)
 
 
@@ -4380,6 +4399,252 @@ def run_parked(work):
         end_inbox(inbox, script, env, home)
 
 
+def run_drafts(work):
+    """A message typed on a todo item survives the Reload button: back in its item's box though the item moved to
+    another section, held through the next change of the count, and shown at the top with Copy and Discard when its
+    item is gone. No reload to a dead token or without storage. The page's own reload keeps the keyboard's row. A sent
+    message whose answer cannot be read leaves Send usable, and j works with Caps Lock."""
+    work = work / "dr"  # short: the inbox's socket path under it must stay within 100 bytes
+    work.mkdir()
+    sg = _signoff()
+    home, root = work / "home", work / "project"
+    (root / ".git").mkdir(parents=True)
+    todo = root / "TODO.md"
+    a, b, more = "- [ ] (waiting on you: a) First thing\n", "- [ ] (waiting on you: b) Second thing\n", \
+        "- [ ] (waiting on you: n) Extra thing %d\n"
+    todo.write_text(a + b, encoding="utf-8")
+    pid = sg.project_id(root.resolve())
+    (home / "projects").mkdir(parents=True, mode=0o700)
+    (home / "projects" / (pid + ".json")).write_text(json.dumps(
+        {"schema": 1, "id": pid, "root": str(root.resolve()), "name": "drafts-project"}), encoding="utf-8")
+    env = dict(os.environ, SIGNOFF_INBOX_HOME=str(home))
+    script = [sys.executable, "-I", "-B", str(ROOT / "plugin" / "signoff" / "signoff.py")]
+    inbox_err = []
+    inbox = spawn(script + ["inbox", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                  universal_newlines=True, encoding="utf-8", errors="replace")
+    threading.Thread(target=pump, args=(inbox.stderr, inbox_err), daemon=True).start()
+    start = wait_for("a start link from the inbox", lambda: inbox_link(inbox, inbox_err, script, env, home))
+    browser = Browser(str(work / "profile"))
+    box, bar_go = "#ib-detail .ib-form input", "#panels .ib-fresh button"
+    row = "Array.prototype.filter.call(document.querySelectorAll('.ib-main'), function (m) { return " \
+          "m.querySelector('.ib-title').textContent === %s; })[0]"
+
+    def pick(title):
+        browser.js("(%s).click()" % (row % json.dumps(title)))
+
+    def write(title, text):
+        pick(title)
+        browser.click(box)
+        browser.call("Input.insertText", text=text)
+
+    def count_to(n, text):
+        browser.js("window.notReloaded = true")
+        todo.write_text(text, encoding="utf-8")
+        wait_for("the tab title to count %d" % n, lambda: browser.js("document.title") == "(%d) Inbox" % n)
+
+    def reloaded(what, timeout=20):
+        wait_for(what, lambda: browser.js("window.notReloaded !== true && !!document.querySelector('.ib-main')"), timeout=timeout)
+
+    def bar():
+        return browser.js("(function (f) { return !f.hidden && f.firstChild.textContent; })(document.querySelector('.ib-fresh'))")
+    try:
+        browser.call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
+        browser.call("Page.enable")
+        browser.call("Page.navigate", url=start)
+        wait_for("the list", lambda: browser.js("document.title") == "(2) Inbox")
+        browser.call("Browser.grantPermissions", origin=start.split("/b/")[0],
+                     permissions=["clipboardReadWrite", "clipboardSanitizedWrite"])
+        write("First thing", "keep me")
+        write("Second thing", "my item goes")
+        # The first item loses its marker (it moves to To do), the second goes, three come: the bar, then its Reload.
+        extra = "".join(more % n for n in (1, 2, 3))
+        count_to(3, "- [ ] First thing\n" + extra)
+        browser.click(bar_go)
+        reloaded("the page after Reload")
+        lost = browser.js("Array.prototype.map.call(document.querySelectorAll('.ib-lost'), function (p) { return "
+                          "p.querySelector('.ib-lost-text').textContent; })")
+        check(lost == ["my item goes"], "the message of an item that is gone should show at the top: %r" % lost)
+        # Not one visit to the item yet: its text still keeps the page from reloading itself.
+        browser.js("performance.now = function () { return 20000; }")
+        browser.js("document.querySelector('.ib-lost > button:last-child').click()")
+        check(not browser.js("document.querySelector('.ib-lost')"), "Discard should take the message away")
+        extra += more % 4
+        count_to(4, "- [ ] First thing\n" + extra)
+        time.sleep(6)
+        check(browser.js("window.notReloaded === true") and bar(), "a restored message must keep the page from reloading")
+        pick("First thing")
+        check(browser.js("document.querySelector('%s').value" % box) == "keep me", "the message should be back in its box")
+        # Copy on a gone item's message, and no reload over it with no storage or no inbox.
+        extra += more % 5
+        count_to(5, extra)
+        browser.js("window.setItem0 = Storage.prototype.setItem; Storage.prototype.setItem = function () { throw new Error('full'); }")
+        browser.click(bar_go)
+        wait_for("the reason", lambda: (bar() or "").startswith("Not reloaded"))
+        time.sleep(6)  # a poll later it still stands
+        check(bar().startswith("Not reloaded"), "the reason should stay: %r" % bar())
+        check(browser.js("window.notReloaded === true"), "with no storage a typed message must not be lost to Reload")
+        browser.js("Storage.prototype.setItem = window.setItem0; window.fetch0 = window.fetch; window.fetch = function (u) {"
+                   " return u === 'state' ? Promise.resolve(new Response('', {status: 404})) : fetch0.apply(window, arguments); }")
+        browser.click(bar_go)
+        wait_for("the lost bar", lambda: (bar() or "").startswith("Signoff lost the inbox"))
+        check(browser.js("window.notReloaded === true && document.querySelector('%s').value === 'keep me'" % box),
+              "Reload must not leave for a dead token")
+        browser.js("window.fetch = window.fetch0; sessionStorage.setItem('signoff-inbox', JSON.stringify({at: 0, drafts:"
+                   " [{project: %s, ref: 'First thing', text: 'keep me'}, 7, {text: 8}]})); location.reload()" % json.dumps(pid))
+        reloaded("the page after a reload")
+        check(copy_with(browser, ".ib-lost > button:first-of-type") == "keep me", "Copy should take the message")
+        check(browser.js("document.querySelectorAll('.ib-lost').length") == 1, "a broken entry should be skipped")
+        browser.click(".ib-lost > button:last-child")
+        # Sent, but the answer cannot be read: the text went, Send can be pressed again.
+        write("Extra thing 1", "hello")
+        browser.js("window.fetch0 = window.fetch; window.fetch = function (u) { return u === 'request' ? Promise.resolve({ok:"
+                   " true, status: 200, json: function () { return Promise.reject(new SyntaxError('cut')); }})"
+                   " : fetch0.apply(window, arguments); }")
+        browser.click("#ib-detail .ib-form button")
+        wait_for("Send usable again", lambda: browser.js("(function (f) { return !f.querySelector('button').disabled && "
+                                                         "f.querySelector('input').value === ''; })(document.querySelector('#ib-detail .ib-form'))"))
+        # Nothing waits, a To do group open, one message without its item: Discard brings the empty state, the focus
+        # on what shows.
+        todo.write_text("- [ ] First thing\n", encoding="utf-8")
+        wait_for("the count", lambda: browser.js("document.title") == "Inbox")
+        browser.js("sessionStorage.setItem('signoff-inbox', JSON.stringify({at: Date.now(), open: [%s], drafts:"
+                   " [{project: %s, ref: 'gone', text: 'x'}]})); window.notReloaded = true; location.reload()"
+                   % (json.dumps(pid), json.dumps(pid)))
+        wait_for("the message at the top", lambda: browser.js("window.notReloaded !== true && !!document.querySelector('.ib-lost')"))
+        check(browser.js("(%s).offsetParent !== null" % (row % json.dumps("First thing"))), "the To do group should be open")
+        browser.click(".ib-lost > button:last-child")
+        check(browser.js("document.activeElement !== document.body && document.activeElement.checkVisibility()"),
+              "Discard at the empty state should leave the focus on something shown")
+        todo.write_text(extra, encoding="utf-8")
+        wait_for("the count", lambda: browser.js("document.title") == "(5) Inbox")
+        # The keyboard's row comes back after the page's own reload; j with Caps Lock moves.
+        browser.js("location.reload(); window.notReloaded = true")
+        reloaded("a fresh page")
+        browser.js("document.activeElement.blur(); (%s).focus()" % (row % json.dumps("Extra thing 1")))
+        press(browser, "J", "KeyJ", 74, modifiers=0, text="J")
+        focused = "(function (t) { return t && t.textContent; })(document.activeElement.querySelector('.ib-title'))"
+        check(browser.js(focused) == "Extra thing 2", "j with Caps Lock should move a row: %r" % browser.js(focused))
+        browser.js("performance.now = function () { return 20000; }")
+        count_to(6, extra + more % 6)
+        reloaded("the page to reload itself")
+        check(browser.js(focused) == "Extra thing 2", "the page's own reload should keep the keyboard's row: %r" % browser.js(focused))
+    except E2EError:
+        sys.stderr.write("--- inbox stderr ---\n" + "".join(inbox_err))
+        raise
+    finally:
+        kill(browser.proc)
+        end_inbox(inbox, script, env, home)
+
+
+SAVE_MD = "# Terv\n\n| Rész | Ár |\n| --- | --- |\n| Tető | 40 |\n\nSzöveg.\n"
+
+
+def run_save_states(work):
+    """Saves off the plain path, on a Hungarian round: a hidden page saves at once, a save from elsewhere gives the
+    server's own 409 and the page asks for a reload, a stopped server shows in the banner; Ctrl+Enter accepts each
+    round and then is Done, and is Done at once on a page of one round. A page of one round has no tab panel."""
+    stop = "document.getElementById('banner')"
+
+    def topic_of(name, n):
+        topic = work / name
+        (topic / "notes").mkdir(parents=True)
+        (topic / "notes" / "terv.md").write_bytes(SAVE_MD.encode("utf-8"))
+        for i in range(1, n + 1):
+            (topic / ("round-0%d.json" % i)).write_text(json.dumps({"version": 1, "title": "Kör %d" % i, "lang": "hu", "items": [
+                {"id": "a", "title": "Jó így?", "select": "one", "recommended": "igen", "comment": True, "lines": True,
+                 "options": [{"id": "igen", "label": "Igen"}, {"id": "nem", "label": "Nem"}],
+                 "attachments": [{"src": "notes/terv.md", "open": True}]}]}), encoding="utf-8")
+        return topic
+
+    def saved(topic, i=1):
+        try:
+            return json.loads((topic / ("round-0%d.answers.json" % i)).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def ready(browser):
+        wait_for("the round", lambda: browser.js("!!document.querySelector('.rp:not([hidden]) .att-md')"))
+
+    def ctrl_enter(browser):
+        browser.js("document.activeElement.blur()")
+        press(browser, "Enter", "Enter", 13, modifiers=2)
+
+    topic = topic_of("2026-01-12-ket-kor", 2)
+    server, out, err, browser = serve(topic, str(work / "profile-saves"))
+    try:
+        ready(browser)
+        seen = browser.js("""[document.body.innerText.indexOf('undefined'), document.documentElement.lang,
+          document.getElementById('panel-0').getAttribute('role'), document.querySelector('.att-md').getAttribute('role'),
+          document.querySelector('.md-table').getAttribute('role'), document.querySelector('.md-table').tabIndex]""")
+        check(seen == [-1, "hu", "tabpanel", "region", "region", 0], "the Hungarian round: %r" % seen)
+        # The typing timer off: only the page going away can save now.
+        browser.js("""window.setTimeout0 = window.setTimeout;
+          window.setTimeout = function (f, ms) { return ms === 800 ? 0 : setTimeout0.apply(window, arguments); };
+          window.fetch0 = window.fetch; window.fetch = function (u, o) { return fetch0.apply(window, arguments).then(function (r) {
+            if (r.ok && /^save/.test(u)) r.clone().json().then(function (j) { window.last = [u, JSON.parse(o.body), j.rev]; });
+            return r; }); };""")
+        browser.js("document.getElementById('r0-free').focus()")
+        browser.call("Input.insertText", text="elrejtve")
+        time.sleep(1.2)
+        check(saved(topic).get("free_text") != "elrejtve", "the typing timer should be off here")
+        browser.js("Object.defineProperty(document, 'visibilityState', {configurable: true, get: function () { return 'hidden'; }});"
+                   " document.dispatchEvent(new Event('visibilitychange'))")
+        wait_for("the save of a hidden page", lambda: saved(topic).get("free_text") == "elrejtve")
+        wait_for("the page to know its save", lambda: browser.js("!!window.last"))
+        # Another tab's save, as the server sees one: the same body, the current rev. This page's next save is stale.
+        browser.js("last[1].rev = last[2]; last[1].free_text = 'másik lap'; window.setTimeout = setTimeout0;"
+                   " fetch0(last[0], {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(last[1])})")
+        wait_for("the other tab's save", lambda: saved(topic).get("free_text") == "másik lap")
+        browser.call("Input.insertText", text=" és tovább")
+        wait_for("the stale banner", lambda: browser.js(stop + ".classList.contains('on') && " + stop + ".textContent")
+                 or None)
+        check(browser.js(stop + ".textContent").startswith("Egy másik lapon") and saved(topic)["free_text"] == "másik lap",
+              "a 409 should ask for a reload and write nothing: %r" % browser.js(stop + ".textContent"))
+        browser.js("window.before = true")
+        browser.call("Page.reload")
+        wait_for("the reloaded page", lambda: browser.js("!window.before && !!document.querySelector('.rp:not([hidden]) .att-md')"))
+        check(browser.js("document.getElementById('r0-free').value") == "másik lap", "the reload should show the other tab's text")
+        ctrl_enter(browser)
+        wait_for("round 1 accepted", lambda: saved(topic).get("accepted") is True)
+        wait_for("round 2 on the page", lambda: browser.js("!document.getElementById('panel-1').hidden"))
+        ctrl_enter(browser)
+        wait_for("the Summary", lambda: browser.js("!!document.querySelector('#panel-2:not([hidden])')"))
+        check(server.poll() is None, "accepting is not Done")
+        ctrl_enter(browser)
+        finished(server, out, err, [topic / "round-01.answers.json", topic / "round-02.answers.json"])
+    except E2EError:
+        sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(server)
+        kill(browser.proc)
+
+    topic = topic_of("2026-01-13-egy-kor", 1)
+    server, out, err, browser = serve(topic, str(work / "profile-saves-off"))
+    try:
+        ready(browser)
+        check(browser.js("document.getElementById('panel-0').getAttribute('role')") is None, "one round has no tab panel")
+        kill(server)
+        browser.js("document.getElementById('r0-free').focus()")
+        browser.call("Input.insertText", text="elveszett")
+        wait_for("the banner of a stopped server", lambda: browser.js(
+            stop + ".classList.contains('on') && " + stop + ".textContent.indexOf('Nem sikerült menteni') === 0"))
+    finally:
+        kill(server)
+        kill(browser.proc)
+    server, out, err, browser = serve(topic, str(work / "profile-saves-one"))
+    try:
+        ready(browser)
+        ctrl_enter(browser)
+        finished(server, out, err, [topic / "round-01.answers.json"])
+    except E2EError:
+        sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(server)
+        kill(browser.proc)
+
+
 def run_parked_typed(work):
     """Park and Back while a row's view holds typed text: the page does not reload (it would lose the text), so its
     own count does the work. The tab title follows at once, and the state polls after it show no "new" bar. Then the
@@ -4963,6 +5228,7 @@ def run():
     run_attachment(work)
     run_markdown(work)
     run_reader(work)
+    run_save_states(work)
     run_open_rounds(work)
     run_line_notes(work)
     run_line_stops(work)
@@ -4981,6 +5247,7 @@ def run():
     else:
         run_live(work)
     run_hidden(work)
+    run_drafts(work)
     run_parked(work)
     run_parked_typed(work)
     run_focus_link(work)

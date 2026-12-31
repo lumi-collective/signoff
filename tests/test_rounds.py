@@ -5,6 +5,8 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -838,6 +840,18 @@ class PageAssembly(unittest.TestCase):
         for word in words:
             self.assertIn(word, err)
         self.assertFalse(self.folder.answers.exists())
+
+    def test_the_parts_make_one_script(self):
+        """One strict script cut in four: a name declared twice at its top level silently wins over the first."""
+        script = "".join((signoff.HERE / name).read_text(encoding="utf-8") for name in signoff.PAGE_PARTS if name.endswith(".js"))
+        names = re.findall(r"^  (?:function|var) (\w+)", script, re.M)
+        self.assertGreater(len(names), 100)
+        self.assertEqual(sorted({n for n in names if names.count(n) > 1}), [])
+        node = shutil.which("node")
+        if not node and not os.environ.get("CI"):  # every GitHub runner image has it
+            self.skipTest("no node")
+        done = subprocess.run([node, "--check", "-"], input=script.encode("utf-8"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(done.returncode, 0, done.stdout.decode("utf-8", "replace"))
 
     def test_the_copy_starts(self):
         self.assertEqual(self.start()[0], 2)  # the idle timeout: it served
