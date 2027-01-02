@@ -137,6 +137,8 @@
 - **Done waits.** Until every open round is accepted, Done says which one is missing and takes you there; the
   server refuses an early Done too (409). Then Done closes every round at once and tells the agent. With a single
   round there is nothing to accept: Done does both.
+- **Done warns once** when an item the agent waits on has no answer: it goes to that item and says so. Press it
+  again to close the round without an answer.
 - **A notice** from the agent, such as "Synthetic data only", shows as a banner under the header.
 
 ![The Summary: every round accepted in the sidebar; each round with its state and every answer, flags where an answer departs from the recommendation or has a mark, a filter for All, With comment and Not the recommendation, and Done at the end](../media/summary.png)

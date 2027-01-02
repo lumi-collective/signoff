@@ -1201,6 +1201,8 @@
         });
       }
       if (mirrors[t.name]) mirrors[t.name]();
+      var note = t.checked && t.closest('.item') && t.closest('.item').querySelector('.unanswered');
+      if (note) note.remove();
       sources[ri][t.dataset.item] = 'user';
       if (undo[ri]) {
         undo[ri] = null;
@@ -1232,6 +1234,22 @@
       return p.then(function (ok) { return !ok ? false : (closed[ri] ? true : send(ri, done)); });
     }, Promise.resolve(true));
   }
+  // Done with no answer on an item the agent waits on: the first press goes there and says so, the next closes.
+  // An unticked recommendation is an answer ("none of these").
+  var warned = '', warnedAt = 0;
+  function unwarn() {
+    var note = document.querySelector('.unanswered');
+    if (note) note.remove();
+  }
+  function unanswered() {
+    var list = [];
+    editable.forEach(function (ri) {
+      rounds[ri].decisions.items.forEach(function (item, n) {
+        if (item.blocking && !closed[ri] && !hasRec(item) && !picks(ri, item).length) list.push([ri, n]);
+      });
+    });
+    return list;
+  }
   function finish() {
     if (finished || !editable.length) return;  // a page with nothing to answer (a held round) has no Done to claim
     if (wizard && missingRounds().length) {  // Done is not ready: say why and go there
@@ -1239,6 +1257,22 @@
       byId('done-reason').focus();
       return;
     }
+    var empty = unanswered(), at = empty[0];
+    if (at && warned !== empty.join()) {
+      warned = empty.join();
+      warnedAt = Date.now();
+      if (active !== at[0]) showRound(at[0]);
+      // On the item itself, right above its options or their table: no save that goes through clears it there.
+      unwarn();
+      var note = el('p', 'unanswered');
+      note.setAttribute('role', 'alert');
+      itemCards()[at[1]].querySelector('.view-bar, .choices').before(note);
+      note.textContent = L.empty;
+      goItem(at[1]);
+      note.scrollIntoView({block: 'center'});  // whatever stands above it in the item
+      return;
+    }
+    if (at && Date.now() - warnedAt < 700) return;  // the rest of a double click is no second look
     doneButtons.forEach(function (b) { b.disabled = true; });
     clearTimeout(timer);
     dirty = {};
@@ -1247,6 +1281,7 @@
     chain.then(function (ok) {
       if (!ok) { doneButtons.forEach(function (b) { b.disabled = false; }); return; }
       finished = true;
+      unwarn();
       acceptButton.disabled = true;
       Array.prototype.forEach.call(document.querySelectorAll('main input, main textarea, .mark-tools button, .mark-row button, .n button'), function (i) { i.disabled = true; });
       status.textContent = L.done;
@@ -1342,6 +1377,7 @@
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.altKey && !historyMode && !typing(e.target) && !help.open
         && !picker.open && !reader.open && !sh.has('side-open')) {
       e.preventDefault();
+      if (e.repeat) return;  // held down: one press
       if (!wizard) finish();
       else if (active !== SUMMARY) acceptRound(active);
       else finish();

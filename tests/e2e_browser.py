@@ -5134,6 +5134,127 @@ def run_plan(work):
         end_inbox(inbox, script, env, home)
 
 
+def run_done_warns_tall(work):
+    """The warning is on the screen whatever stands above the options: on a phone under a long description and commands,
+    and in the Table view on a low window. Ctrl+Enter held down is one press."""
+    topic = work / "2026-01-13-warn-tall"
+    topic.mkdir()
+    marks = [{"id": "c%d" % n, "label": "Criterion %d" % n} for n in range(8)]
+    facts = {c["id"]: {"text": "about the same as the other one"} for c in marks}
+    target = topic / "round-01.json"
+    target.write_text(json.dumps({"version": 1, "title": "Tall", "items": [
+        {"id": "must", "title": "Ship it?", "blocking": True, "description": "A long reason, told in full. " * 14,
+         "commands": [{"text": "ls -l step-%d" % n, "caption": "Step %d" % n} for n in range(4)], "criteria": marks,
+         "options": [{"id": "yes", "label": "Yes", "facts": facts}, {"id": "no", "label": "No", "facts": facts}]}]}),
+        encoding="utf-8")
+    seen = ("(function () { var w = document.querySelector('.unanswered'), r = w && w.getBoundingClientRect(),"
+            " m = document.querySelector('main').getBoundingClientRect();"
+            " return !!w && r.height > 0 && r.top >= m.top && r.bottom <= m.bottom; })()")
+    server, out, err, browser = serve(target, str(work / "profile-warn-tall"))
+    try:
+        wait_for("the page", lambda: browser.js("!!document.getElementById('r0-i0-o0')"))
+        for w, h, view in ((390, 700, "cards"), (390, 700, "table"), (1280, 500, "table"), (1280, 500, "cards")):
+            browser.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=w < 500)
+            browser.call("Page.reload")
+            time.sleep(0.5)
+            wait_for("the page", lambda: browser.js("!!document.getElementById('r0-i0-o0')"))
+            browser.click(".view-bar button[data-view=%s]" % view)
+            browser.js("document.activeElement.blur()")
+            press(browser, "Enter", "Enter", 13, modifiers=2)
+            check(browser.js(seen), "the warning is on the screen at %dx%d in %s" % (w, h, view))
+        time.sleep(0.8)
+        browser.js("document.activeElement.blur()")
+        browser.call("Input.dispatchKeyEvent", type="keyDown", key="Enter", code="Enter", windowsVirtualKeyCode=13,
+                     modifiers=2, autoRepeat=True)
+        time.sleep(0.5)
+        check(server.poll() is None and browser.js(seen), "a held key's repeat closes nothing")
+        press(browser, "Enter", "Enter", 13, modifiers=2)
+        finished(server, out, err, [topic / "round-01.answers.json"])
+    except E2EError:
+        sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(server)
+        kill(browser.proc)
+
+
+def run_done_warns(work):
+    """Done with no answer on an item the agent waits on: the first press goes to that item and says so there, in
+    view and kept through the save of a comment typed just before, a double click is one press, a pick clears the
+    warning, and a second press closes the round without an answer. An item the
+    agent does not wait on, and a recommendation the user unticked, warn of nothing. With two rounds, in Hungarian, the
+    warning opens the round that holds the item."""
+    yes_no = [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]
+    items = [{"id": "free", "title": "Any colour?", "options": yes_no},
+             {"id": "parts", "title": "Which parts?", "select": "many", "recommended": ["yes"], "blocking": True,
+              "options": yes_no},
+             {"id": "must", "title": "Ship it?", "blocking": True, "options": yes_no}]
+    items[2:2] = [{"id": "more%d" % n, "title": "More?", "options": yes_no} for n in range(6)]  # a long round
+    # The warning, the item that holds it, whether the whole of it is on the screen, and the item with the focus.
+    seen = ("(function () { var w = document.querySelector('.unanswered'), r = w && w.getBoundingClientRect(),"
+            " m = document.querySelector('main').getBoundingClientRect(), c = document.activeElement.closest('.item');"
+            " return w ? [w.textContent, w.closest('.item').dataset.item, r.top >= m.top && r.bottom <= m.bottom,"
+            " c && c.dataset.item] : null; })()")
+    warning = "No answer yet, and the agent waits on this. Pick one, or press Done again to close without it."
+    for name, pick in (("picked", True), ("empty", False)):
+        target = work / ("2026-01-13-warn-%s.json" % name)
+        target.write_text(json.dumps({"version": 1, "title": "Warn", "items": items}), encoding="utf-8")
+        server, out, err, browser = serve(target, str(work / ("profile-warn-" + name)))
+        try:
+            wait_for("the page", lambda: browser.js("!!document.getElementById('r0-i8-o0')"))
+            browser.click("#r0-i1-o0")  # untick the recommendation: none of these
+            browser.js("document.querySelector('.item[data-item=parts] textarea, .item[data-item=must] textarea').focus()")
+            browser.call("Input.insertText", text="Drop step 3.")
+            browser.click("#done")
+            got = browser.js(seen)
+            browser.click("#done")  # as a double click
+            check(got == [warning, "must", True, "must"], "the warning: %r" % got)
+            wait_for("the comment's save", lambda: browser.js("document.getElementById('status').textContent").startswith("Saved "))
+            time.sleep(0.8)
+            check(server.poll() is None and browser.js(seen)[:3] == [warning, "must", True],
+                  "a double click closes nothing, and the comment's save leaves the warning: %r" % browser.js(seen))
+            if pick:
+                browser.click("#r0-i8-o1")
+                wait_for("the pick to clear the warning", lambda: browser.js(seen) is None)
+            browser.click("#done")
+            answers = finished(server, out, err, [target.with_name(target.stem + ".answers.json")])[0]["answers"]
+            check(browser.js(seen) is None, "no warning stays on a closed round")
+            check([answers[i]["choice"] for i in ("free", "parts", "must")] == [None, [], "no" if pick else None],
+                  "the answers: %r" % answers)
+        except E2EError:
+            sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+            raise
+        finally:
+            kill(server)
+            kill(browser.proc)
+    topic = work / "2026-01-13-warn-rounds"
+    topic.mkdir()
+    for n, its in ((1, items), (2, items[:1])):
+        (topic / ("round-0%d.json" % n)).write_text(json.dumps(
+            {"version": 1, "title": "Kör %d" % n, "lang": "hu", "items": its}), encoding="utf-8")
+    server, out, err, browser = serve(topic, str(work / "profile-warn-rounds"))
+    try:
+        wait_for("the page", lambda: browser.js("!!document.getElementById('r1-i0-o0')"))
+        for _ in range(2):  # accepts round 1, then round 2; the Summary opens
+            browser.js("document.activeElement.blur()")
+            press(browser, "Enter", "Enter", 13, modifiers=2)
+        wait_for("the Summary", lambda: browser.js("!document.getElementById('panel-2').hidden"))
+        browser.call("Emulation.setDeviceMetricsOverride", width=390, height=700, deviceScaleFactor=1, mobile=True)
+        browser.click("#done")
+        got = browser.js(seen)
+        check(got and got[0].startswith("Erre még nincs válasz") and got[1:] == ["must", True, "must"] and not browser.js("document.getElementById('panel-0').hidden"),
+              "the warning opens the item's round: %r" % got)
+        time.sleep(0.8)
+        browser.click("#done")
+        finished(server, out, err, [topic / "round-01.answers.json", topic / "round-02.answers.json"])
+    except E2EError:
+        sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(server)
+        kill(browser.proc)
+
+
 def run_round_age(work):
     """A round asked three days ago and a fresh one, each waited on by a run started now: the old row carries the
     2-day pill (from the round file's time, not the run's start, so both rows read "just now") and its open row the
@@ -5264,6 +5385,8 @@ def run():
     run_commands(work)
     run_commands_elsewhere(work)
     run_blocking(work)
+    run_done_warns(work)
+    run_done_warns_tall(work)
     run_settled(work)
     run_number(work)
     run_old_mark(work)
@@ -5441,7 +5564,8 @@ def main():
           "relative rm warns whatever the lang, Hungarian labels, exit 0, escaped in the Markdown copy, and on a done "
           "round and --history Copy is exact too; "
           "items the agent waits on: a badge in the title and the sidebar, a fourth Summary filter showing only them, "
-          "Hungarian too, exit 0, three filters without the key; "
+          "Hungarian too, exit 0, three filters without the key; Done with no answer on one goes there and warns, a "
+          "double click is one press, a pick clears it, a second press closes without an answer; "
           "stakes and Cannot be undone in the margin and the sidebar, a settled item folded with its choice, no digit "
           "key on it, Change opens it, a pick saves, a reload folds it again with the pick, exit 0; folded on a "
           "phone in Focus it shows only its line and its margin, and a done round shows the line with no Change; "

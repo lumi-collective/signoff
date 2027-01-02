@@ -172,6 +172,7 @@ button.icon svg{width:18px;height:18px}
 .mark-handle{padding:6px 10px;font-size:13.5px;border-color:var(--mark)}
 .mark-text{margin:6px 0 0;color:var(--soft);flex:1 1 200px;white-space:pre-line}
 .hint{color:var(--quiet);font-size:13.5px;margin:4px 0}
+.unanswered{margin:4px 0 10px;padding:8px 12px;border:1px solid var(--box);border-radius:8px;background:var(--boxsoft);color:var(--boxtext);font-weight:550}
 .filters{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 8px}
 .filters label{display:flex;flex-direction:column;gap:2px;font-size:13px;color:var(--soft);flex:1 1 130px;min-width:0}
 .filters input{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--field);color:var(--text);min-width:0}
