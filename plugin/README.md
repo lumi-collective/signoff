@@ -179,7 +179,7 @@ were. Each project links to its past decisions, read only, as the history comman
 ## What it reads and writes
 
 It reads the decisions files and the pictures, live mockups and text attachments they list, inside the topic
-folder, and the palette and light or dark the inbox kept, when there is one.
+folder, and the settings of the Appearance window and the reader's size the inbox kept, when there is one.
 It writes your answers next to them, as JSON and as Markdown, and a .gitignore in that folder if there is
 none. For a plan review, the signoff command writes the plan (plan-NN.md) and its round in a topic folder of the
 decisions folder, and an outcome file for each round of that topic it closes.
@@ -197,7 +197,7 @@ the transcript. The inbox reads each project's todo file (the first of
 _bmad-output/todo.md, TODO.md and todo.md, or a file inside the project that you name in that project's file) and
 never writes it. It writes the answers you give there the way a
 run does, and in its folder a lock file, a note of its port and socket (no token), a count of what waits on you (numbers and two-letter project marks,
-no text), the palette, light or dark, density and list order you kept, the rounds you parked (each round file's path and time, when you parked it and when you put it back; a Park or Back drops the rounds done or gone), the socket itself and a log. Each message you send on a todo item is a small file there (the item's
+no text), the palette, light or dark, density, list order, what a page does after Done and the reader's width and size you kept, the rounds you parked (each round file's path and time, when you parked it and when you put it back; a Park or Back drops the rounds done or gone), the socket itself and a log. Each message you send on a todo item is a small file there (the item's
 first line, your text, the time); the agent marks it handled with an empty file beside it. Later is the same
 kind of file as a message (the item's first line and the inbox's fixed line), and so is the note the inbox writes once every round of a
 run that had ended, or that stopped before it handed the answers over, is finished (the topic folder, the round names and the inbox's fixed text, none of your answers). The mod writes

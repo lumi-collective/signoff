@@ -87,7 +87,7 @@ LINE_NOTE_KEYS = {"att", "line", "quote", "comment"}
 BOARD_CSP = ("sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
              "img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'")
 THEME_QUERIES = ("theme=light", "theme=dark")
-MAX_PREFS_BODY = 256  # {"theme", "palette", "density", "sort"} as the page sends it
+MAX_PREFS_BODY = 256  # the keys of PREFS a page sends at once
 ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 IMG_ROUTE = re.compile(r"^img/(0|[1-9][0-9]{0,3})$")
 SAVE_ROUTE = re.compile(r"^save/(0|[1-9][0-9]{0,2})$")

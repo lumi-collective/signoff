@@ -1327,6 +1327,7 @@ class InboxPrefs(InboxTest):
     """The theme: POST <page>/prefs writes prefs.json in the home, and every page gets it in its data."""
     GOOD = {"theme": "dark", "palette": "gruvbox"}
     DEFAULT = {"theme": "system", "palette": "catppuccin"}
+    KEYS = ["after_done", "at", "density", "palette", "reader_size", "reader_width", "schema", "sort", "theme"]
 
     def send(self, page, body, headers=None, path="prefs"):
         hdrs = {"Content-Type": "application/json", "Origin": self.origin, "Sec-Fetch-Site": "same-origin"}
@@ -1350,7 +1351,7 @@ class InboxPrefs(InboxTest):
         resp, body = self.send(page, dict(self.GOOD, density="compact"))
         self.assertEqual(resp.status, 200, body)
         saved = json.loads((self.home / "prefs.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(saved), ["at", "density", "palette", "schema", "sort", "theme"])
+        self.assertEqual(sorted(saved), self.KEYS)
         self.assertEqual(saved["density"], "compact")
         self.assertEqual(self.view(page)[0]["prefs"]["density"], "compact")
         self.assertEqual(self.send(page, {"theme": "light", "palette": "dracula"})[0].status, 200)
@@ -1377,7 +1378,7 @@ class InboxPrefs(InboxTest):
         resp, body = self.send(page, dict(self.GOOD, sort="newest"))
         self.assertEqual(resp.status, 200, body)
         saved = json.loads((self.home / "prefs.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(saved), ["at", "density", "palette", "schema", "sort", "theme"])
+        self.assertEqual(sorted(saved), self.KEYS)
         self.assertEqual((saved["sort"], saved["density"]), ("newest", "comfortable"))
         self.assertEqual(self.view(page)[0]["prefs"]["sort"], "newest")
         self.assertEqual(self.send(page, dict(self.GOOD, density="compact"))[0].status, 200)
@@ -1408,12 +1409,40 @@ class InboxPrefs(InboxTest):
             (self.home / "prefs.json").write_bytes(raw)
             self.assertEqual(self.view(page)[0]["prefs"]["sort"], "oldest", raw)
 
+    def test_after_done_and_the_readers_size_are_kept_one_by_one(self):
+        # Each alone keeps the rest, the others keep it, and a value outside its list is a 400 (17 is no "17").
+        self.start()
+        page = self.open()[1]
+        mine = ("after_done", "reader_width", "reader_size")
+
+        def shown():
+            return tuple(self.view(page)[0]["prefs"][k] for k in mine)
+        self.assertEqual(shown(), ("close", "wide", "17"))
+        for key, value in zip(mine, ("stay", "full", "22")):
+            resp, body = self.send(page, {key: value})
+            self.assertEqual(resp.status, 200, body)
+        self.assertEqual(self.send(page, dict(self.GOOD, density="compact", sort="newest"))[0].status, 200)
+        self.assertEqual(shown(), ("stay", "full", "22"))
+        saved = json.loads((self.home / "prefs.json").read_text(encoding="utf-8"))
+        self.assertEqual((sorted(saved), saved["palette"], saved["sort"]), (self.KEYS, "gruvbox", "newest"))
+        before = self.stored()
+        for body in ({"after_done": "Close"}, {"after_done": True}, {"reader_width": "1200px"}, {"reader_width": ["full"]},
+                     {"reader_size": 17}, {"reader_size": 17.0}, {"reader_size": "18"}, {"reader_size": None}):
+            self.assertEqual(self.send(page, body)[0].status, 400, body)
+        self.assertEqual(self.stored(), before)
+        (self.home / "prefs.json").write_bytes(b'{"after_done": ["stay"], "reader_width": "huge", "reader_size": 22}')
+        self.assertEqual(shown(), ("close", "wide", "17"))
+
     def test_the_lists_are_the_pages_and_the_generators(self):
         page = signoff.page_source()
         self.assertEqual(tuple(re.findall(r"\{id: '([a-z-]+)'", page)), signoff.PALETTES)  # the picker's, in order
         self.assertIn("var THEMES = %s;" % json.dumps(list(signoff.THEMES)).replace('"', "'"), page)
         self.assertIn("var DENSITIES = %s;" % json.dumps(list(signoff.DENSITIES)).replace('"', "'"), page)
         self.assertIn("var SORTS = %s;" % json.dumps(list(signoff.SORTS)).replace('"', "'"), page)
+        self.assertIn("var AFTER_DONE = %s;" % json.dumps(list(signoff.AFTER_DONE)).replace('"', "'"), page)
+        self.assertEqual(set(re.findall(r'data-width="([a-z]+)"', page)), set(signoff.READER_WIDTHS))
+        self.assertIn("var RD_SIZES = %s;" % json.dumps(sorted(signoff.READER_SIZES)).replace('"', ""), page)
+
     def test_a_choice_is_kept_and_every_page_opens_in_it(self):
         self.register()
         self.start()
@@ -1426,7 +1455,7 @@ class InboxPrefs(InboxTest):
         self.assertEqual((resp.status, json.loads(body)), (200, {"ok": True}), body)
         path = self.home / "prefs.json"
         saved = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual(sorted(saved), ["at", "density", "palette", "schema", "sort", "theme"])
+        self.assertEqual(sorted(saved), self.KEYS)
         self.assertEqual((saved["schema"], saved["theme"], saved["palette"], saved["density"]),
                          (1, "dark", "gruvbox", "comfortable"))
         self.assertRegex(saved["at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")

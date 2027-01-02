@@ -502,19 +502,19 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   that puts a token on a new background adds that pair. Every token is used, and only these are used. Rule text
   outside the theme part sets no token and no hex colour (the product icon in the header and the sidebar aside).
   Boards get only `?theme=light|dark`, never a palette. Tests: `test_theme.py::Theme`, `test_extras.py::BoardRoute`.
-- **The theme is the inbox's to keep.** `POST /<page>/prefs` on the inbox takes only the keys `theme`,
-  `palette`, `density` and `sort`, at least one, `theme` and `palette` together or neither (a picker sends `density`
-  only when it was changed there; the list's sort buttons send `{sort}` alone, so the stored theme, palette and
-  density stay): `theme` one of `system`, `light`, `dark` (`THEMES`), `palette` one of the palette ids
+- **The theme is the inbox's to keep.** `POST /<page>/prefs` on the inbox takes only the keys of `PREFS` (`theme`,
+  `palette`, `density`, `sort`, `after_done`, `reader_width`, `reader_size`), at least one, `theme` and `palette`
+  together or neither (a picker sends `density` and `after_done` only when changed there; the sort buttons send
+  `{sort}` alone, the reader what changed in it, at its close; a key left out keeps its stored value): `theme` one of `system`, `light`, `dark` (`THEMES`), `palette` one of the palette ids
   (`PALETTES`, kept in step with the page and `theme_tokens.py` by a test), `density` one of `comfortable`,
-  `compact` (`DENSITIES`), `sort` one of `oldest`, `newest`, `project` (`SORTS`: the order of Waiting on you),
-  else 400. It writes `prefs.json` in the home (`schema, theme, palette, density, sort, at`;
-  a key left out keeps the stored value), atomically, 0600; no text of the request goes into it. Only the
+  `compact` (`DENSITIES`), `sort` one of `oldest`, `newest`, `project` (`SORTS`: the order of Waiting on you), `after_done` one of `close`,
+  `stay` (`AFTER_DONE`), `reader_width` one of `wide`, `narrow`, `full` and `reader_size` one of `"14"`, `"15"`, `"17"`,
+  `"19"`, `"22"`, `"26"` (strings), else 400. It writes `prefs.json` in the home (`schema`, those keys, `at`), atomically, 0600; no text of the request goes into it. Only the
   list page's route takes it (404 under `run/<n>/`, on a run, on a board token; 405 on the past-decisions page).
-  Every page gets `prefs` (`theme, palette, density, sort, keep`) in its data, read from the home on each load: `keep`
+  Every page gets `prefs` (those keys and `keep`) in its data, read from the home on each load: `keep`
   is true on the inbox's pages only. A run and the past-decisions page read `prefs.json` when it is there and
-  write nothing; a missing or broken file, a value outside its list, or a relative home gives `system`,
-  `catppuccin`, `comfortable` and `oldest`, value by value. The page sets `data-palette`, `data-mode` and (for compact)
+  write nothing; a missing or broken file, a value outside its list, or a relative home gives
+  each list's first value, the default, value by value (`close`, `wide` and `"17"` for the last three). The page sets `data-palette`, `data-mode` and (for compact)
   `data-density` from it before the rest of its script (the `#light`/`#dark` hash still wins, and with no
   `data-palette` the page is Catppuccin, with no `data-mode` it follows `prefers-color-scheme`).
   Tests: `test_inbox.py::InboxPrefs`, `test_contract_http.py::Inbox`, `e2e_browser.py::main`.
@@ -544,7 +544,10 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   whatever their `lang`, and `_command()` refuses the known invisible and blank characters, white space at a text's
   ends and a text over `MAX_COMMAND_TEXT` or `MAX_COMMAND_LINES`. This catches the known tricks, not every one: the
   user reads a command before running it. A `.md` attachment shows rendered or as lines; line notes are made in
-  Lines only, and the choice is kept in page memory (`attState`), never in `prefs.json`; Zoom opens it in a reader dialog that saves nothing.
+  Lines only, and the choice is kept in page memory (`attState`), never in `prefs.json`; Zoom opens it in a reader
+  dialog, as it was last left, which saves no answer. After Done the page counts down 3 seconds with a Cancel, then
+  closes itself (`window.close()`; a browser that refuses: a sentence) or, under the inbox, goes back to the list,
+  never `window.close()` there (the app's webview); not with `after_done` `stay`, an open dialog, selected text or an orphan round.
   A box's numbers are one Tab stop (roving `tabIndex`, kept as a line, never an element): the first enabled number from
   that line on, else the table itself (every number off: the 50-note cap, a Done), which is out of the Tab order
   only while a number holds the stop. Up, Down, Page Up, Page Down, Home and End (not with Ctrl, Alt or Cmd) move
@@ -553,7 +556,7 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   the inbox was lost. The page data gets `mono` (`mono`, `color`: the inbox's monogram for the project's
   name) on a run and the past-decisions page, never more. Every label a round's page uses has English and Hungarian
   (a test reads the page for each `L.name`; a key built at run time, such as `L['st_' + s]`, it does not see). Tests:
-  `e2e_browser.py::run_first_screen+run_single+run_open_rounds+run_blocking+run_phone+run_number+run_settled+run_settled_views+run_commands+run_commands_elsewhere+run_markdown+run_reader+run_attachment+run_line_notes+run_line_stops+run_focus_link+run_round_age+run_header+run_connection+run_save_states`,
+  `e2e_browser.py::run_first_screen+run_single+run_open_rounds+run_blocking+run_phone+run_number+run_settled+run_settled_views+run_commands+run_commands_elsewhere+run_markdown+run_reader+run_attachment+run_line_notes+run_line_stops+run_focus_link+run_round_age+run_header+run_connection+run_save_states+run_done_warns+run_links+run_touch_marks+run_leave`,
   `test_schema.py::NumberItem+NumberAnswers`, `test_rounds.py::Page`.
 - **Nothing is deleted.** Signoff writes the answers file and its Markdown copy (both atomically) and, only
   when absent, a `.gitignore`. `signoff plan` writes `plan-NN.md`, `round-NN.json` and, for a

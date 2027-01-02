@@ -1290,7 +1290,35 @@
       banner.textContent = data.orphan ? L.doneOrphan : L.doneBanner;
       banner.classList.add('on');
       mainEl.scrollTop = 0;
+      // An orphan round's text says what the user must do next: that page stays.
+      if (afterDone === 'close' && !data.orphan) leave(banner);
     });
+  }
+  // The page counts down, then closes itself; in the inbox the list comes back. Cancel keeps it, and so does an open
+  // dialog, Keep it open picked in one, or selected text.
+  function leave(banner) {
+    var line = el('span', '', ' ' + (data.inbox ? L.leavingList : L.leaving)), count = el('span', 'leave-count', '3');
+    var cancel = el('button', '', L.cancel), left = 3;
+    cancel.type = 'button';
+    count.setAttribute('aria-hidden', 'true');  // the banner is an alert: no screen reader says each number
+    line.append(count, cancel);
+    banner.append(line);
+    cancel.focus();
+    var tick = setInterval(function () {
+      left -= 1;
+      count.textContent = String(left);
+      if (left > 0) return;
+      stop();
+      if (afterDone !== 'close' || document.querySelector('dialog[open]') || String(getSelection())) return;
+      if (data.inbox) { location.href = '../../'; return; }
+      window.close();
+      setTimeout(function () { if (!window.closed) banner.append(' ' + L.leaveFailed); }, 300);
+    }, 1000);
+    function stop() {
+      clearInterval(tick);
+      line.remove();
+    }
+    cancel.addEventListener('click', stop);
   }
   doneButton.addEventListener('click', finish);
 
@@ -1312,16 +1340,19 @@
   sh.keysButton.addEventListener('click', openHelp);
   byId('help-close').addEventListener('click', function () { help.close(); });
 
-  // The reader: a rendered attachment at its full length, wider and in larger type. A view, never saved: each
-  // opening starts Wide at 17 px. Its own copy of the tree, emptied on close so a large file is not held twice.
+  // The reader: a rendered attachment at its full length, wider and in larger type. It opens as it was last left: the
+  // inbox keeps its width and size, a run's page only until a reload. Its own copy of the tree, emptied on close so a large file is not held twice.
   var reader = byId('reader'), rdBody = byId('reader-body'), rdOpener = null;
-  var RD_SIZES = [14, 15, 17, 19, 22, 26], rdSize = 2;
+  var RD_SIZES = [14, 15, 17, 19, 22, 26];
+  var rdSize = Math.max(0, RD_SIZES.indexOf(Number(prefs.reader_size || 17)));
   var rdWidths = byId('reader-widths'), rdSmaller = byId('reader-smaller'), rdLarger = byId('reader-larger');
   rdWidths.setAttribute('aria-label', L.rdWidth);
   [L.rdNarrow, L.rdWide, L.rdFull].forEach(function (t, i) { rdWidths.children[i].textContent = t; });
   rdSmaller.setAttribute('aria-label', L.rdSmaller);
   rdLarger.setAttribute('aria-label', L.rdLarger);
   byId('reader-close').textContent = L.close;
+  var rdToc = byId('reader-toc'), rdKept = {};
+  rdToc.firstElementChild.textContent = L.contents;
   function rdWidth(w) {
     reader.dataset.width = w;
     Array.prototype.forEach.call(rdWidths.children, function (b) { b.setAttribute('aria-pressed', String(b.dataset.width === w)); });
@@ -1332,12 +1363,38 @@
     rdSmaller.disabled = i === 0;
     rdLarger.disabled = i === RD_SIZES.length - 1;
   }
+  function rdLook() { return {reader_width: reader.dataset.width, reader_size: String(RD_SIZES[rdSize])}; }
+  // The headings as a list, from three up: a pick scrolls there and takes the focus along.
+  function rdContents() {
+    var heads = Array.prototype.filter.call(rdBody.querySelectorAll('[role=heading]'),
+      function (h) { return h.textContent.trim(); }), list = rdToc.lastElementChild;
+    var level = function (h) { return Number(h.getAttribute('aria-level')); }, top = Math.min.apply(null, heads.map(level));
+    list.replaceChildren();
+    rdToc.open = false;
+    rdToc.hidden = heads.length < 3;
+    if (rdToc.hidden) return;
+    heads.forEach(function (h) {
+      var li = el('li'), b = el('button', 'in' + Math.min(2, level(h) - top), h.textContent);
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        rdToc.open = false;
+        h.tabIndex = -1;
+        h.focus({preventScroll: true});
+        // Under the sticky head, whatever its height is now.
+        reader.scrollTop += h.getBoundingClientRect().top - rdToc.parentElement.getBoundingClientRect().bottom - 8;
+      });
+      li.append(b);
+      list.append(li);
+    });
+  }
   function openReader(att, from) {
     rdOpener = from;
     byId('reader-title').textContent = att.caption || att.src;
     rdBody.append(blocks(att.blocks, el('div', 'md reader-md'), 2));  // the reader's title is an h2
-    rdWidth('wide');
-    rdFont(2);
+    rdWidth(reader.dataset.width || prefs.reader_width || 'wide');
+    rdFont(rdSize);
+    rdKept = rdLook();
+    rdContents();
     reader.showModal();
     reader.scrollTop = 0;
   }
@@ -1358,6 +1415,9 @@
   reader.addEventListener('pointerdown', function (e) { rdDownOut = rdOutside(e); });
   reader.addEventListener('click', function (e) { if (rdDownOut && rdOutside(e)) reader.close(); });
   reader.addEventListener('close', function () {
+    var now = rdLook(), body = {};  // only what changed here: another tab may have kept the other
+    Object.keys(now).forEach(function (k) { if (now[k] !== rdKept[k]) body[k] = now[k]; });
+    if (prefs.keep && Object.keys(body).length) keepPrefs(body).catch(function () {});  // lost: only a size
     rdBody.replaceChildren();
     if (rdOpener && rdOpener.isConnected) rdOpener.focus();
     rdOpener = null;

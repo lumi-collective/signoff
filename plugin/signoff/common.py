@@ -20,6 +20,11 @@ PALETTES = ("catppuccin", "signoff", "rose-pine", "gruvbox", "tokyo-night", "dra
 THEMES = ("system", "light", "dark")
 DENSITIES = ("comfortable", "compact")  # the inbox list's rows
 SORTS = ("oldest", "newest", "project")  # the order of the rows in Waiting on you
+AFTER_DONE = ("close", "stay")  # a round's page after Done
+READER_WIDTHS = ("wide", "narrow", "full")  # the reader as it was last left
+READER_SIZES = ("17", "14", "15", "19", "22", "26")  # its text, in px
+PREFS = {"theme": THEMES, "palette": PALETTES, "density": DENSITIES, "sort": SORTS, "after_done": AFTER_DONE,
+         "reader_width": READER_WIDTHS, "reader_size": READER_SIZES}  # the first value is the default
 MAX_PREFS_FILE = 4096
 SAVED_PATTERN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
@@ -270,12 +275,10 @@ def plugin_version():
 
 
 def read_prefs(home):
-    """The theme, palette, density and sort every page opens in, from prefs.json in the Signoff home. Each value
-    outside its closed list, a missing or broken file, and a relative home give the default."""
+    """The look and habits every page opens in (PREFS), from prefs.json in the Signoff home. Each value outside its
+    closed list, a missing or broken file, and a relative home give the default."""
     stored = (_read_json(home / "prefs.json", MAX_PREFS_FILE) if home.is_absolute() else None) or {}
-    theme, palette, density, sort = (stored.get(k) for k in ("theme", "palette", "density", "sort"))
-    return {"theme": theme if theme in THEMES else THEMES[0], "palette": palette if palette in PALETTES else PALETTES[0],
-            "density": density if density in DENSITIES else DENSITIES[0], "sort": sort if sort in SORTS else SORTS[0]}
+    return {k: stored[k] if stored.get(k) in known else known[0] for k, known in PREFS.items()}
 
 
 def _same(paths, root):

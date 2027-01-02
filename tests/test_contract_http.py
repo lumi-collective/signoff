@@ -1282,7 +1282,8 @@ class Inbox(unittest.TestCase):
         resp, data = self.save(page, PREFS, path="prefs")
         self.assertEqual(resp.status, 200, data)
         saved = json.loads(self.prefs())
-        self.assertEqual(sorted(saved), ["at", "density", "palette", "schema", "sort", "theme"])
+        self.assertEqual(sorted(saved), ["after_done", "at", "density", "palette", "reader_size", "reader_width",
+                                         "schema", "sort", "theme"])
         self.assertEqual((saved["density"], saved["sort"]), ("comfortable", "oldest"))
         self.assertEqual((saved["schema"], saved["theme"], saved["palette"]), (1, "dark", "gruvbox"))
         if not WINDOWS:  # MODES
@@ -1308,6 +1309,10 @@ class Inbox(unittest.TestCase):
         self.assertEqual(resp.status, 200, data)
         saved = json.loads(self.prefs())
         self.assertEqual((saved["sort"], saved["density"]), ("newest", "comfortable"))
+        resp, data = self.save(page, {"after_done": "stay", "reader_width": "full", "reader_size": "22"}, path="prefs")
+        self.assertEqual(resp.status, 200, data)
+        refused(400, {"after_done": "never"})
+        refused(400, {"reader_size": 22})
         resp, data = self.save(page, {"sort": "project"}, path="prefs")  # the sort alone keeps the rest
         self.assertEqual(resp.status, 200, data)
         saved = json.loads(self.prefs())

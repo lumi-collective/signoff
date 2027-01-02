@@ -42,6 +42,9 @@
       appearance: 'Appearance', mode: 'Mode', palette: 'Palette', system: 'System', keep: 'Keep', cancel: 'Cancel',
       apPreview: 'preview', apKeep: 'keep', apCancel: 'cancel', kTheme: 'colours: palette, light or dark',
       density: 'Density', comfortable: 'Comfortable', compact: 'Compact',
+      afterDone: 'After Done', after_close: 'Close the page', after_stay: 'Keep it open', contents: 'Contents',
+      leaving: 'This page closes by itself. ', leavingList: 'The list comes back by itself. ',
+      leaveFailed: 'The browser does not let this page close itself: close the tab by hand.',
       apOnly: 'This tab only: choose it in the inbox to open every Signoff page in it.',
       apFailed: 'Not kept: {m}', apOffline: 'Not kept: the inbox is not answering.', ownTheme: 'Signoff\'s own colours',
       attachMissing: 'Attachment not shown: {r}', lines: '{n} lines', line: '1 line', attachText: 'Attachment: {r}',
@@ -172,6 +175,9 @@
       appearance: 'Megjelenés', mode: 'Mód', palette: 'Paletta', system: 'Rendszer', keep: 'Megtartás', cancel: 'Mégse',
       apPreview: 'előnézet', apKeep: 'megtartás', apCancel: 'mégse', kTheme: 'színek: paletta, világos vagy sötét',
       density: 'Sűrűség', comfortable: 'Tágas', compact: 'Tömör',
+      afterDone: 'Kész után', after_close: 'Bezárul a lap', after_stay: 'Nyitva marad', contents: 'Tartalom',
+      leaving: 'Ez a lap magától bezárul. ', leavingList: 'Mindjárt visszajön a lista. ',
+      leaveFailed: 'A böngésző nem engedi, hogy a lap bezárja magát: zárd be a fület kézzel.',
       apOnly: 'Csak ezen a lapon. Válaszd ki az inboxban, és minden Signoff-oldal így nyílik.',
       apFailed: 'Nincs megtartva: {m}', apOffline: 'Nincs megtartva: az inbox nem válaszol.', ownTheme: 'a Signoff saját színei',
       attachMissing: 'A melléklet nem látható: {r}', lines: '{n} sor', line: '1 sor', attachText: 'Melléklet: {r}',
@@ -269,6 +275,13 @@
   // How the Waiting on you rows are ordered, kept like the density (the inbox list only).
   var SORTS = ['oldest', 'newest', 'project'];
   var sortKey = SORTS.indexOf(prefs.sort) >= 0 ? prefs.sort : SORTS[0];
+  // What a round's page does once Done closed it: closes itself (in the inbox, goes back to the list) or stays.
+  var AFTER_DONE = ['close', 'stay'];
+  var afterDone = AFTER_DONE.indexOf(prefs.after_done) >= 0 ? prefs.after_done : AFTER_DONE[0];
+  function keepPrefs(body) {  // the run pages the inbox shows sit under run/<n>/; the choice is the inbox's, at its page root
+    return fetch(data.inbox ? '../../prefs' : 'prefs',
+      {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  }
   var first = rounds.filter(function (r) { return r.decisions; })[0];
   var lang = String((first && first.decisions.lang) || 'en').replace(/_/g, '-');
   root.lang = lang;
@@ -308,7 +321,7 @@
   // ---- Appearance: a popover from the brush button or Cmd+, (Ctrl+,). Arrow keys show each palette or mode live on
   // the page behind it; Enter keeps, Esc goes back. Only the inbox can keep a choice for every page (POST prefs);
   // elsewhere it holds for this tab until a reload, and the picker says so. ----
-  var picker = byId('appearance'), kept = look, keptDensity = density, opener = null;
+  var picker = byId('appearance'), kept = look, keptDensity = density, keptAfter = afterDone, opener = null;
   var keepable = !!prefs.keep, shortcut = /Mac|iPhone|iPad/.test(navigator.platform || '') ? ['⌘', ','] : ['Ctrl', ','];
   var openButton = byId('appearance-open');
   openButton.setAttribute('aria-label', L.appearance);
@@ -342,6 +355,15 @@
     return b;
   });
   byId('ap-density-label').textContent = L.density;
+  var afterButtons = AFTER_DONE.map(function (a) {
+    var b = el('button', '', L['after_' + a]);
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.addEventListener('click', function () { afterDone = a; mark(look); b.focus(); });
+    byId('ap-after').append(b);
+    return b;
+  });
+  byId('ap-after-label').textContent = L.afterDone;
   var options = PALETTES.map(function (p) {
     var li = el('li', 'pi'), swatch = el('span', 'sws'), name = el('span', '', p.name);
     li.setAttribute('role', 'option');
@@ -371,6 +393,11 @@
       b.setAttribute('aria-checked', String(on));
       b.tabIndex = on ? 0 : -1;
     });
+    afterButtons.forEach(function (b, i) {
+      var on = AFTER_DONE[i] === afterDone;
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
+    });
     options.forEach(function (li, i) {
       var on = PALETTES[i].id === l.palette;
       li.setAttribute('aria-selected', String(on));
@@ -384,6 +411,7 @@
     opener = document.activeElement;
     kept = look;
     keptDensity = density;
+    keptAfter = afterDone;
     byId('ap-note').textContent = keepable ? '' : L.apOnly;
     picker.showModal();
     syncSwatches();
@@ -398,18 +426,19 @@
   }
   function cancelPicker() {
     setDensity(keptDensity);
+    afterDone = keptAfter;
     closePicker(kept);
   }
   function keepPicker() {
     var l = look, note = byId('ap-note');
     if (!keepable) return closePicker(l);
     note.textContent = '';
-    // The run pages the inbox shows sit under run/<n>/; the choice is the inbox's, at its page root.
-    fetch(data.inbox ? '../../prefs' : 'prefs', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      // The density goes only when changed here: left out, the server keeps the stored one, which another tab may
-      // have changed since this page loaded.
-      body: JSON.stringify(density !== keptDensity ? {theme: l.theme, palette: l.palette, density: density}
-        : {theme: l.theme, palette: l.palette})}).then(function (r) {
+    // The density and the page after Done go only when changed here: left out, the server keeps the stored one, which
+    // another tab may have changed since this page loaded.
+    var body = {theme: l.theme, palette: l.palette};
+    if (density !== keptDensity) body.density = density;
+    if (afterDone !== keptAfter) body.after_done = afterDone;
+    keepPrefs(body).then(function (r) {
       if (r.ok) return closePicker(l);
       return r.text().then(function (t) { note.textContent = fmt(L.apFailed, {m: t.split('\n')[0] || r.status}); });
     }).catch(function () { note.textContent = L.apOffline; });
@@ -432,12 +461,13 @@
       return cancelPicker();
     }
     var o = options.indexOf(e.target), m = modeButtons.indexOf(e.target), d = densityButtons.indexOf(e.target);
-    if (e.key === 'Enter' && (o >= 0 || m >= 0 || d >= 0)) {
+    var a = afterButtons.indexOf(e.target);
+    if (e.key === 'Enter' && (o >= 0 || m >= 0 || d >= 0 || a >= 0)) {
       e.preventDefault();
       return keepPicker();
     }
     var step = {ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1}[e.key];
-    if (!step || (o < 0 && m < 0 && d < 0)) return;
+    if (!step || (o < 0 && m < 0 && d < 0 && a < 0)) return;
     e.preventDefault();
     if (o >= 0) {
       o = Math.max(0, Math.min(options.length - 1, o + step));
@@ -447,6 +477,11 @@
       setDensity(DENSITIES[d]);
       mark(look);
       densityButtons[d].focus();
+    } else if (a >= 0) {
+      a = Math.max(0, Math.min(afterButtons.length - 1, a + step));
+      afterDone = AFTER_DONE[a];
+      mark(look);
+      afterButtons[a].focus();
     } else {
       m = Math.max(0, Math.min(modeButtons.length - 1, m + step));
       preview({theme: THEMES[m], palette: look.palette}, modeButtons[m]);

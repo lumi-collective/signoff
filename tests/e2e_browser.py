@@ -1558,7 +1558,7 @@ def run_markdown(work):
 
 
 READER_MD = ("# Field notes on a garden shed\n\nOil the hinge with `oil --light` first.\n\n```sh\noil --light hinge\n```\n\n"
-             "| Part | Cost |\n| --- | --- |\n| Roof | `40` |\n\n") + "".join(
+             "##\n\n| Part | Cost |\n| --- | --- |\n| Roof | `40` |\n\n") + "".join(
     "## Part %d\n\nParagraph %d: the roof, the door and the path to the shed.\n\n" % (i, i) for i in range(1, 21))
 
 READER = """(function () {
@@ -1580,12 +1580,13 @@ READER = """(function () {
 
 
 def run_reader(work):
-    """Zoom on a rendered .md attachment opens its full length in a reader dialog: Wide at 17 px each time, Full is
+    """Zoom on a rendered .md attachment opens its full length in a reader dialog: Wide at 17 px, then as it was last
+    left; its Contents list the headings, and a pick goes there with the focus, below the sticky head; Full is
     wider, A+ grows the text, inline code, code blocks and tables up to its last step (the focus then on A-), f, Ctrl+,
     and Ctrl+Enter do nothing while it is open, a selection dragged onto the backdrop keeps it open, Esc and a click on
     the backdrop close it with the focus back on Zoom and the body emptied; Zoom, named with its file, hides in Lines;
-    at 390 px the reader fills the screen with no width switch, Full too. The reader saves nothing: Done gives the same
-    answers as without it."""
+    at 390 px the reader fills the screen with no width switch, Full too. The reader is no answer: Done gives the same
+    ones as without it."""
     topic = work / "2026-01-11-reader"
     (topic / "notes").mkdir(parents=True)
     (topic / "notes" / "long.md").write_bytes(READER_MD.encode("utf-8"))
@@ -1621,12 +1622,20 @@ def run_reader(work):
         check(shown(zoom), "Zoom should show again in Rendered")
         browser.click(zoom)
         r = browser.js(READER)
-        check(r["open"] and r["width"] == "wide" and r["title"] == "Field notes" and r["heads"] == 21 and r["level"] == "3"
+        check(r["open"] and r["width"] == "wide" and r["title"] == "Field notes" and r["heads"] == 22 and r["level"] == "3"
               and "Paragraph 20:" in r["text"] and r["size"] == "17px" and r["widths"] and not r["larger"]
               and not r["smaller"] and all(r["sizes"]), "Zoom should open the whole file, Wide at 17 px: %r" % r)
         check(r["cellCode"] and r["boxCellCode"] and abs(r["cellCode"] - r["boxCellCode"]) < 0.6,
               "at 17 px, code in a table cell should be as large as in the box: %r, box %r" % (r["cellCode"], r["boxCellCode"]))
         wide, small = r["w"], r["sizes"]
+        check(browser.js("[document.querySelectorAll('#reader-toc button').length, document.querySelector('#reader-toc').open]")
+              == [21, False], "Contents, closed, with every heading but the empty one")
+        browser.click("#reader-toc summary")
+        browser.click("#reader-toc li:nth-child(6) button")
+        got = browser.js("(function () { var h = document.activeElement, r = h.getBoundingClientRect(); return [h.textContent,"
+                         " r.top - document.querySelector('.rd-head').getBoundingClientRect().bottom,"
+                         " document.querySelector('#reader-toc').open]; })()")
+        check(got[0] == "Part 5" and 0 <= got[1] < 30 and not got[2], "a pick in Contents goes to its heading: %r" % got)
         check(copy_with(browser, "#reader-body .md-code .md-bar button") == "oil --light hinge", "Copy in the reader")
         browser.click("#reader-widths button[data-width=full]")
         r = browser.js(READER)
@@ -1661,7 +1670,7 @@ def run_reader(work):
         check(r["zoomFocused"], "Esc should close the reader, focus on Zoom, body empty: %r" % r)
         browser.click(zoom)
         r = browser.js(READER)
-        check(r["open"] and r["width"] == "wide" and r["size"] == "17px", "each opening starts Wide at 17 px: %r" % r)
+        check(r["open"] and r["width"] == "full" and r["size"] == "26px", "the next opening is as it was left: %r" % r)
         mouse("mousePressed", 3, 3, 1)
         mouse("mouseReleased", 3, 3, 0)
         r = closed()
@@ -1698,6 +1707,148 @@ def run_reader(work):
         raise
     finally:
         kill(server)
+        kill(browser.proc)
+
+
+def run_leave(work):
+    """After Done the page counts down with the focus on Cancel, then closes itself, and says so when the browser does
+    not let it; Cancel keeps it, and so do an open dialog, selected text and Keep it open picked meanwhile. In the inbox the list comes back; Keep it open in Appearance holds from then on; a
+    round whose run is gone stays open, as its text says what comes next. The reader's width and size are kept too."""
+    line = ("(function () { var b = document.getElementById('banner'), c = b.querySelector('.leave-count'); return ["
+            "b.textContent, !!c, document.activeElement === b.querySelector('button')]; })()")
+    # The calls are counted where they outlive the page: under the inbox there must be none (the app's webview).
+    stub = ("window.__closed = 0; window.close = function () { window.__closed++; sessionStorage.setItem('closed', 'yes'); };"
+            " window.__sent = []; (function () { var real = window.fetch; window.fetch = function (u, o) { if (/prefs$/.test(u))"
+            " window.__sent.push(Object.keys(JSON.parse(o.body)).sort().join()); return real.apply(this, arguments); }; })()")
+    item = {"id": "doc", "title": "Keep it?", "recommended": "ok",
+            "options": [{"id": "ok", "label": "Keep"}, {"id": "no", "label": "Not yet"}]}
+    for name in ("leaves", "cancelled", "dialog", "selected", "picked"):
+        target = work / ("2026-01-16-%s.json" % name)
+        target.write_text(json.dumps({"version": 1, "title": "Leave", "items": [item]}), encoding="utf-8")
+        server, out, err, browser = serve(target, str(work / ("profile-" + name)))
+        try:
+            wait_for("the page", lambda: browser.js("!!document.getElementById('r0-i0-o0')"))
+            browser.js(stub)
+            browser.click("#done")
+            got = wait_for("the countdown", lambda: (lambda s: s[1] and s)(browser.js(line)))
+            check("This page closes by itself. " in got[0] and got[2], "the countdown, the focus on Cancel: %r" % got)
+            if name == "cancelled":
+                browser.click("#banner button")
+            elif name == "dialog":
+                browser.js("document.getElementById('help').showModal()")
+            elif name == "selected":
+                browser.js("getSelection().selectAllChildren(document.querySelector('.item h3, .item legend'))")
+            elif name == "picked":
+                browser.js("document.getElementById('appearance-open').click();"
+                           " document.querySelector('#ap-after button:nth-child(2)').click();"
+                           " document.getElementById('ap-keep').click()")
+            finished(server, out, err, [target.with_name(target.stem + ".answers.json")])
+            time.sleep(3.5)
+            got = browser.js(line) + [browser.js("window.__closed")]
+            check(not got[1] and got[3] == (name == "leaves") and ("close the tab by hand" in got[0]) == (name == "leaves")
+                  and got[0].startswith("Done."), "%s: %r" % (name, got))
+        except E2EError:
+            sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+            raise
+        finally:
+            kill(server)
+            kill(browser.proc)
+    sg = _signoff()
+    home, root = work / "leave-home", work / "leave-project"
+    (root / ".git").mkdir(parents=True)
+    pid = sg.project_id(root.resolve())
+    for sub in ("projects", "runs"):
+        (home / sub).mkdir(parents=True, mode=0o700)
+    (home / "projects" / (pid + ".json")).write_text(json.dumps(
+        {"schema": 1, "id": pid, "root": str(root.resolve()), "name": "leave-project"}), encoding="utf-8")
+    for n, name in enumerate(("first", "second", "orphan")):
+        topic = root / ".signoff" / ("2026-01-16-" + name)
+        topic.mkdir(parents=True)
+        (topic / "long.md").write_text(READER_MD, encoding="utf-8")
+        (topic / "round-01.json").write_text(json.dumps({"version": 1, "title": name, "items": [
+            dict(item, attachments=[{"src": "long.md", "open": True}])]}), encoding="utf-8")
+        run = {"schema": 1, "run": "%016x" % n, "project": pid, "folder": str(topic.resolve()), "rounds": ["round-01.json"],
+               "mode": "waiter", "pid": os.getpid(), "started": sg.utc_now()}
+        if name == "orphan":
+            run.update(ended=sg.utc_now(), exit=130)
+        (home / "runs" / ("%016x.json" % n)).write_text(json.dumps(run), encoding="utf-8")
+    env = dict(os.environ, SIGNOFF_INBOX_HOME=str(home))
+    script = [sys.executable, "-I", "-B", str(ROOT / "plugin" / "signoff" / "signoff.py")]
+    err = []
+    inbox = spawn(script + ["inbox", "serve"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                  universal_newlines=True, encoding="utf-8", errors="replace")
+    threading.Thread(target=pump, args=(inbox.stderr, err), daemon=True).start()
+    browser = Browser(str(work / "profile-leave"))
+
+    def prefs():
+        try:
+            return json.loads((home / "prefs.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+
+    def open_round(title):
+        href = wait_for("the row of " + title, lambda: browser.js(
+            "(function () { var a = Array.prototype.filter.call(document.querySelectorAll('a.ib-main[href*=\"run/\"]'),"
+            " function (a) { return a.textContent.indexOf(%s) >= 0; })[0]; return a && a.href; })()" % json.dumps(title)))
+        browser.call("Page.navigate", url=href)
+        wait_for("the round " + title, lambda: browser.js("!!document.getElementById('r0-i0-o0')"))
+        browser.js(stub)
+    at_list = "!document.querySelector('.item') && !!document.querySelector('a.ib-main')"
+    try:
+        browser.call("Page.navigate", url=wait_for("a start link", lambda: inbox_link(inbox, err, script, env, home)))
+        open_round("first")
+        browser.click("button.zoom")
+        browser.click("#reader-widths button[data-width=full]")
+        browser.click("#reader-larger")
+        browser.click("#reader-close")
+        wait_for("the reader's size kept", lambda: (prefs().get("reader_width"), prefs().get("reader_size")) == ("full", "19"))
+        browser.click("#done")
+        got = wait_for("the countdown", lambda: (lambda s: s[1] and s)(browser.js(line)))
+        check("The list comes back by itself. " in got[0], "the inbox's words: %r" % got)
+        wait_for("the list again", lambda: browser.js(at_list))
+        check(browser.js("sessionStorage.getItem('closed')") is None, "a page under the inbox never calls window.close()")
+        open_round("second")
+        browser.click("button.zoom")
+        r = browser.js(READER)
+        check(r["width"] == "full" and r["size"] == "19px", "another page's reader opens as it was left: %r" % r)
+        browser.click("#reader-close")
+        browser.click("button.zoom")
+        browser.click("#reader-smaller")
+        browser.click("#reader-close")
+        wait_for("the smaller size kept", lambda: prefs().get("reader_size") == "17")
+        stays = "document.querySelector('#ap-after button:nth-child(2)').getAttribute('aria-checked')"
+        browser.click("#appearance-open")
+        browser.click("#ap-after button:nth-child(2)")
+        check(browser.js(stays) == "true", "Keep it open is picked")
+        press(browser, "Escape", "Escape", 27)
+        browser.click("#appearance-open")
+        check(browser.js(stays) == "false", "Esc puts the choice back")
+        browser.click("#ap-keep")
+        wait_for("the picker closed", lambda: not browser.js("document.getElementById('appearance').open"))
+        browser.click("#appearance-open")
+        browser.js("document.querySelector('#ap-after button').focus()")
+        press(browser, "ArrowRight", "ArrowRight", 39)
+        check(browser.js(stays) == "true", "an arrow key moves the choice")
+        press(browser, "Enter", "Enter", 13)
+        wait_for("the choice kept", lambda: prefs().get("after_done") == "stay")
+        check(prefs()["reader_size"] == "17", "the picker leaves the reader's size")
+        check(browser.js("window.__sent") == ["reader_size", "palette,theme", "after_done,palette,theme"],
+              "only what was changed goes out: %r" % browser.js("window.__sent"))
+        browser.click("#done")
+        wait_for("Done", lambda: browser.js(line)[0].startswith("Done."))
+        check(not browser.js(line)[1], "no countdown once Keep it open is picked")
+        browser.click("a.back")
+        wait_for("the list", lambda: browser.js(at_list))
+        (home / "prefs.json").write_text("{}", encoding="utf-8")  # back to the default, which closes
+        open_round("orphan")
+        browser.click("#done")
+        wait_for("Done", lambda: browser.js(line)[0].startswith("Done."))
+        check(not browser.js(line)[1], "a round whose run is gone stays open")
+    except E2EError:
+        sys.stderr.write("--- inbox stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(inbox)
         kill(browser.proc)
 
 
@@ -5512,6 +5663,7 @@ def run():
     run_done_warns_tall(work)
     run_links(work)
     run_touch_marks(work)
+    run_leave(work)
     run_settled(work)
     run_number(work)
     run_old_mark(work)
@@ -5692,6 +5844,7 @@ def main():
           "Hungarian too, exit 0, three filters without the key; Done with no answer on one goes there and warns, a "
           "double click is one press, a pick clears it, a second press closes without an answer; an http(s) address in a round's texts is a link showing that address; "
           "a finger scrolls over a picture that takes marks until Draw, which draws one; the drawer's Close; "
+          "after Done a page closes itself unless Cancel or Appearance keeps it, and the list comes back in the inbox; "
           "stakes and Cannot be undone in the margin and the sidebar, a settled item folded with its choice, no digit "
           "key on it, Change opens it, a pick saves, a reload folds it again with the pick, exit 0; folded on a "
           "phone in Focus it shows only its line and its margin, and a done round shows the line with no Change; "

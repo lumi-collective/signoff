@@ -64,7 +64,8 @@
     Rendered says how many notes there are, with a button to Lines. The choice is kept per file while the page is
     open. In Rendered, **Zoom** opens the file at its full length in a reader over the page: three widths (Narrow,
     Wide, Full; on a phone it fills the screen), A− and A+ for six text sizes, closed by Esc, Close or a click
-    outside. Each opening starts Wide at 17 px; nothing is kept or saved. A page renders up to 1 MiB of `.md` text and 3 MiB of trees, all its rounds together; past that a file
+    outside. From three headings up, **Contents** lists them. It opens as you last left it, Wide at 17 px at first:
+    the inbox keeps the width and the size for every page, a run's own page only until you reload it. A page renders up to 1 MiB of `.md` text and 3 MiB of trees, all its rounds together; past that a file
     shows as lines only, and the box says so.
   - A `.diff` or `.patch` shows as a unified diff, a row per line: the old line's number, the new line's, the sign
     and the text. Added and removed lines have backgrounds of their own (the palette's green and red, Rose Pine's
@@ -141,6 +142,10 @@
   round there is nothing to accept: Done does both.
 - **An `http(s)` address** in a round's intro or notice, or in an item's description, cost or irreversible line, is a
   link that opens in a new tab. It always shows the whole address it opens.
+- **After Done the page closes itself** in 3 seconds, unless you press Cancel, have text selected or a dialog open; a round opened from the inbox goes
+  back to the list. To keep the page open, pick **Keep it open** in Appearance: picked in the inbox it holds for
+  every page, on a run's own page only for that page, as no run writes `prefs.json`. A browser may refuse to close a tab:
+  the page then asks you to. A round whose run has ended stays open, as it says what happens next.
 - **Done warns once** when an item the agent waits on has no answer: it goes to that item and says so. Press it
   again to close the round without an answer.
 - **A notice** from the agent, such as "Synthetic data only", shows as a banner under the header.
@@ -179,7 +184,7 @@ buttons, Space ticks a checkbox. On top of that:
 | Ctrl+Enter (Cmd+Enter on a Mac) | accepts the open round; with a single round, Done |
 | `f` | Focus: one item at a time, with Previous and Next |
 | Esc | leaves Focus, or closes the sidebar's drawer |
-| Ctrl+, (Cmd+, on a Mac) | opens Appearance: the palette, light or dark, and the density |
+| Ctrl+, (Cmd+, on a Mac) | opens Appearance: the palette, light or dark, the density, and the page after Done |
 | `?` | lists the shortcuts |
 
 The shortcuts do nothing while you type in a text field or hold Ctrl, Alt or Cmd (Ctrl+Enter and Ctrl+, aside), so
@@ -193,7 +198,7 @@ palettes are built in and tested for contrast (Signoff's own earlier colours, Ro
 Dracula). To change them, press Cmd+, (Ctrl+, elsewhere; some browsers keep Cmd+, for their own settings) or the
 brush button at the top right: the arrow keys show each palette, or System, Light and Dark, on the page behind
 it, Enter keeps it and Esc goes back. It also switches between Comfortable and Compact: the inbox's rows and a
-round's items, tighter.
+round's items, tighter; and it says what a round's page does after Done.
 In [the inbox](inbox.md#the-inbox) the choice is kept in `prefs.json` in the Signoff
 home, and every Signoff page opens in it, a run's own page and Past decisions too. Without the inbox the picker
 changes only the open tab, until you reload it. With your system's Increase contrast setting (or Windows' contrast

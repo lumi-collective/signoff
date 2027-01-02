@@ -12,8 +12,8 @@ import time
 import unicodedata
 from pathlib import Path
 
-from common import (BAD_ENV_PORT, CONTROL_CHARS, DEFAULT_FOLDER, DENSITIES, EXIT_DONE, EXIT_ERROR, EXIT_TIMEOUT, HEX16,
-                    MAX_REF, MAX_REQUEST_TEXT, PALETTES, SAVED_PATTERN, NoLocks, SESSIONS_MAX_AGE, SORTS, THEMES, _alive,
+from common import (BAD_ENV_PORT, CONTROL_CHARS, DEFAULT_FOLDER, EXIT_DONE, EXIT_ERROR, EXIT_TIMEOUT, HEX16,
+                    MAX_REF, MAX_REQUEST_TEXT, PREFS, SAVED_PATTERN, NoLocks, SESSIONS_MAX_AGE, _alive,
                     _entry_ok, _epoch, _json_object, _mtime, _one_line, _read_file, _read_json, _recent, env_port,
                     inbox_alive, inbox_home, json_loads, plugin_version, port_in_use, project_id, project_name,
                     project_root, read_prefs, read_regular, read_request, taken_port, try_lock, unlock, utc_now, write_atomic)
@@ -983,20 +983,16 @@ class InboxServer(_Server):
 
     def add_prefs(self, raw):
         """The theme the user kept in the picker: prefs.json in the home, which every page reads. Every value comes
-        from a closed list, so no text of the request reaches the file or a page. A body without density keeps the
-        stored one, and likewise a body without sort; a body of only density and/or sort keeps the stored theme and
-        palette. Returns (status, body)."""
+        from a closed list (PREFS), so no text of the request reaches the file or a page. A key left out keeps the
+        stored value; the theme and the palette go together. Returns (status, body)."""
         try:
             body = json_loads(raw.decode("utf-8"))
         except (ValueError, RecursionError):
             return 400, b"bad request: not JSON\n"
-        if (not isinstance(body, dict) or not body or not set(body) <= {"theme", "palette", "density", "sort"}
-                or ("theme" in body) != ("palette" in body)
-                or body.get("theme", THEMES[0]) not in THEMES or body.get("palette", PALETTES[0]) not in PALETTES
-                or body.get("density", DENSITIES[0]) not in DENSITIES or body.get("sort", SORTS[0]) not in SORTS):
-            return 400, ('bad request: send "theme" with "palette", and/or "density" and "sort"; theme one of %s, '
-                         'palette one of %s, density one of %s, sort one of %s\n'
-                         % ("|".join(THEMES), "|".join(PALETTES), "|".join(DENSITIES), "|".join(SORTS))).encode("utf-8")
+        if (not isinstance(body, dict) or not body or ("theme" in body) != ("palette" in body)
+                or not all(k in PREFS and v in PREFS[k] for k, v in body.items())):
+            return 400, ('bad request: send at least one key, "theme" and "palette" together; %s\n'
+                         % ", ".join("%s one of %s" % (k, "|".join(known)) for k, known in PREFS.items())).encode("utf-8")
         prefs = dict(read_prefs(self.home), **body, schema=1, at=utc_now())
         try:
             write_atomic(self.home / "prefs.json", json.dumps(prefs, indent=2) + "\n")

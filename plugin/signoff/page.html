@@ -108,6 +108,8 @@ __PART:page.css__
   <div class="seg ap-modes" id="ap-modes" role="radiogroup" aria-labelledby="ap-mode-label"></div>
   <span class="ap-lab" id="ap-density-label">Density</span>
   <div class="seg ap-modes" id="ap-density" role="radiogroup" aria-labelledby="ap-density-label"></div>
+  <span class="ap-lab" id="ap-after-label">After Done</span>
+  <div class="seg ap-modes" id="ap-after" role="radiogroup" aria-labelledby="ap-after-label"></div>
   <span class="ap-lab" id="ap-palette-label">Palette</span>
   <ul class="plist" id="ap-palettes" role="listbox" aria-labelledby="ap-palette-label"></ul>
   <p class="ap-note" id="ap-note" role="status"></p>
@@ -116,6 +118,7 @@ __PART:page.css__
 </dialog>
 <dialog id="reader" aria-labelledby="reader-title">
   <div class="rd-head"><h2 id="reader-title"></h2>
+    <details id="reader-toc"><summary></summary><ul></ul></details>
     <div class="seg" id="reader-widths" role="group"><button type="button" data-width="narrow"></button><button type="button" data-width="wide"></button><button type="button" data-width="full"></button></div>
     <div class="seg"><button type="button" id="reader-smaller">A−</button><button type="button" id="reader-larger">A+</button></div>
     <button type="button" id="reader-close">Close</button></div>
