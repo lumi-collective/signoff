@@ -81,7 +81,8 @@ MAX_UNIT = 16  # characters in a number item's unit
 MAX_MARKS = 50
 MAX_LINE_NOTES = 50  # an answer's notes on its item's attachment lines
 MAX_QUOTE = 300  # code points of the noted line kept with a note, its anchor when the file changes
-LINE_NOTE_KEYS = {"att", "line", "quote", "comment"}
+MAX_INSTEAD = 2000  # characters of the text a note puts in its line's place
+LINE_NOTE_KEYS = {"att", "line", "quote", "comment"}  # and "instead", when the user wrote one
 # A board is the agent's own HTML with scripts. Served with this header it runs in a sandbox with an opaque
 # origin even when its URL is opened directly: it cannot read the page or send a save, and loads nothing from outside.
 # WebRTC is beyond any page policy, so boards must hold nothing secret.
@@ -701,15 +702,18 @@ def _check_lines(notes, item, key, old):
         raise ValueError("answer %r: lines must be a list of up to %d" % (key, MAX_LINE_NOTES))
     atts = item.get("attachments", [])
     for n, note in enumerate(notes, 1):
-        ok = isinstance(note, dict) and set(note) == LINE_NOTE_KEYS
+        ok = isinstance(note, dict) and set(note) - {"instead"} == LINE_NOTE_KEYS
         ok = ok and type(note["att"]) is int and 0 <= note["att"] < len(atts)
         # No file within MAX_ATTACHMENT bytes has more lines; a larger line a page would round past 2^53.
         ok = ok and type(note["line"]) is int and 1 <= note["line"] <= MAX_ATTACHMENT
         ok = ok and isinstance(note["quote"], str) and len(note["quote"]) <= MAX_QUOTE
-        ok = ok and isinstance(note["comment"], str) and 1 <= len(note["comment"]) <= MAX_TEXT
+        ok = ok and isinstance(note["comment"], str) and len(note["comment"]) <= MAX_TEXT
+        ok = ok and (isinstance(note["instead"], str) and 1 <= len(note["instead"]) <= MAX_INSTEAD if "instead" in note
+                     else note["comment"] != "")
         if not ok:
             raise ValueError("answer %r: line note %d must be {att: <attachment index>, line: <line from 1>, quote: "
-                             "<the line, up to %d characters>, comment: <text>}" % (key, n, MAX_QUOTE))
+                             "<the line, up to %d characters>, comment: <text>}, with instead: <1 to %d characters> or "
+                             "a comment that is not empty" % (key, n, MAX_QUOTE, MAX_INSTEAD))
     if old is None:
         return notes
     found = {}
@@ -811,7 +815,8 @@ MD_LABELS = {
            "user": "the user", "notification": "recommendation, accepted from a notification", "unknown": "unknown", "yes_at": "yes, %s", "changed": "no, changed after it was accepted",
            "command": "Command", "stakes": "Stakes",
            "low": "low", "medium": "medium", "high": "high", "irreversible": "Cannot be undone",
-           "settled": "Settled earlier, says the agent", "line": "Line note, %s line %d, “%s”: %s"},
+           "settled": "Settled earlier, says the agent", "line": "Line note, %s line %d, “%s”: %s",
+           "instead": "Instead"},
     "hu": {"choice": "Választás", "source": "Forrás", "comment": "Megjegyzés", "mark": "Jelölés %d, %d. kép, %s "
            "(x, y, sz, m, %%-ban): %s", "attachment": "Melléklet", "saved": "Mentve", "accepted": "Elfogadva",
            "done": "Kész", "yes": "igen", "no": "nem", "skipped": "Kihagyva", "other": "Egyéb", "rec": "javasolt",
@@ -820,7 +825,8 @@ MD_LABELS = {
            "user": "a felhasználó", "notification": "a javaslat, értesítésből elfogadva", "unknown": "ismeretlen", "yes_at": "igen, %s",
            "changed": "nem, elfogadás után módosítva", "command": "Parancs", "stakes": "Tét", "low": "alacsony",
            "medium": "közepes", "high": "magas", "irreversible": "Nem vonható vissza",
-           "settled": "Korábban eldőlt, az ágens szerint", "line": "Sor-megjegyzés, %s %d. sora, „%s”: %s"},
+           "settled": "Korábban eldőlt, az ágens szerint", "line": "Sor-megjegyzés, %s %d. sora, „%s”: %s",
+           "instead": "Helyette"},
 }
 
 
@@ -901,6 +907,8 @@ def answers_markdown(decisions, record):
             # The quote is the agent's file text (a stored one unchecked), so md_line.
             out.append("- " + lb["line"] % (md_line(item["attachments"][note["att"]]["src"]), note["line"],
                                             md_line(note["quote"], ""), text(note["comment"])))
+            if "instead" in note:
+                out.append("  - %s: %s" % (lb["instead"], text(note["instead"])))
         # Each attachment by its name only: its text stays in its file, but for a noted line's quote above.
         for att in item.get("attachments", []):
             name = md_line(att["src"])
@@ -1556,7 +1564,7 @@ class Round:
         items = self.decisions["items"]
         texts = 1 + sum(it["comment"] for it in items) + sum(it["other"] for it in items) \
             + MAX_MARKS * sum(it["marks"] for it in items)
-        notes = MAX_LINE_NOTES * (MAX_TEXT + MAX_QUOTE) * sum(bool(it.get("lines")) for it in items)
+        notes = MAX_LINE_NOTES * (MAX_TEXT + MAX_QUOTE + MAX_INSTEAD) * sum(bool(it.get("lines")) for it in items)
         # Room for every text field full: up to 6 bytes a character once JSON-escaped, plus the rest of the body.
         self.max_body = min(MAX_ROUND_BODY, max(MAX_BODY, (texts * MAX_TEXT + notes) * 6 + 64 * 1024))
 

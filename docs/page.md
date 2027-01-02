@@ -97,7 +97,7 @@
   characters are no longer the same. The note then shows under the box, read only, below "This file changed since.
   Line N said:" and the saved text. It goes back to the agent as it was. Remove drops it, and the line's number
   takes a new note. **Private** covers the notes. The Summary lists each note under its item (file, line and
-  comment). The past-decisions search finds their comments. A done round and the past-decisions page show them
+  comment). The past-decisions search finds their comments and suggested texts. A done round and the past-decisions page show them
   without the numbers to press or the fields.
 - **A Plan review round** is the one the plugin writes when Claude leaves plan mode with plan review turned
   on (the plugin starts the inbox first when it does not run) (see [Plan review](running.md#plan-review)). It has one question, marked **Agent waits on this**: the plan is attached
@@ -120,6 +120,9 @@
   again); the margin, with its stakes, still shows. Opened, it is answered like any other item; folding is a
   view, so a reload starts it folded again, with the choice saved. j, k and Focus visit it as any item; the digit
   keys pick nothing while it is folded. A done round shows the **Settled earlier** line above its answer.
+- **Other text for a line.** Under a line note, **Suggest other text** opens a field with the line in it: write over
+  it, and the agent gets your text for that line. Emptied, or left as it was, it says nothing: to have a line deleted, say so
+  in the comment. A line over 2,000 characters has no such field. Signoff never changes the file.
 - **Private** beside a comment (or an item's line notes) marks what you write on that item as private: the agent is asked not to
   repeat it, and the Markdown copy and the Summary hide it. The agent ticks it in advance where an answer may
   hold personal data; you can tick or untick it on any item. It is a request to the agent, not encryption.

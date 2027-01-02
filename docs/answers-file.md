@@ -35,15 +35,17 @@ Beside each round, `round-NN.answers.json`, from the first change on the page:
 - `marks`: your rectangles, `image` being the picture's position in the item's `images` (from 0) and `box` in
   percent like `boxes`.
 - `lines`: your notes on lines of the item's attachments (an item with `lines: true`), at most 50, each
-  `{att, line, quote, comment}`. `att` is the attachment's position in the item's `attachments` (from 0). `line` is
+  `{att, line, quote, comment}`, and `instead` when you suggested other text for the line. `att` is the attachment's position in the item's `attachments` (from 0). `line` is
   the line's number in the file, from 1 to 262,144. The text is split at each line feed, a carriage return at a
   line's end is dropped, and there is no line after a final line feed. `quote` is that line's first 300 characters
-  as the page showed it. `comment` is your note (1 to 20,000 characters). A save checks a new or changed note
+  as the page showed it. `comment` is your note (up to 20,000 characters, empty only
+  beside an `instead`). `instead` is the text you would put in the line's place (1 to 2,000 characters, line breaks
+  allowed; for a diff, without the sign; needs Signoff 0.7.0 or newer). Signoff never changes the file. A save checks a new or changed note
   against the file as Signoff read it at start. A note saved before is kept as it is, so a `quote` that no longer
   matches the file's line means the file changed since. This needs Signoff 0.5.0 or newer. An older one refuses an
   answers file with `lines`: it cannot resume it, and the past-decisions page shows the round as broken.
-- `private`: `true` when you marked the item Private. Its comment, Other text, mark comments and line note
-  comments stay in this file; the Markdown copy shows `(private)` in their place (`(privát)` in a Hungarian
+- `private`: `true` when you marked the item Private. Its comment, Other text, mark comments, line note
+  comments and `instead` texts stay in this file; the Markdown copy shows `(private)` in their place (`(privát)` in a Hungarian
   round).
 - `accepted`, `accepted_at`: you accepted this round, and when; Done counts as accepting a single round.
   `changed_after_accept` is `true` while the round was changed after an earlier acceptance and not accepted
@@ -61,7 +63,8 @@ also the joiner inside an emoji sequence and a soft hyphen) and a lone surrogate
 is handled (checked in Obsidian 1.15.1): a `%` after a `%` is escaped. The others were not checked. Its
 labels follow the round's `lang` (`en` or `hu`; anything else gets English), and an empty comment leaves no
 line. An item's commands get a line each, for reading, not for pasting: the copy drops their indentation and
-blank lines. Each line note gets a line too: the attachment's name, the line's number, its quote and the comment.
+blank lines. Each line note gets a line too: the attachment's name, the line's number, its quote and the comment,
+with the text to put instead on a line under it.
 Agents read the JSON.
 
 **Done is final:** a round whose answers say `done: true` is shown read only from then on and never written

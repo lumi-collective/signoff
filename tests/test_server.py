@@ -648,12 +648,26 @@ class LineNotes(unittest.TestCase):
     def test_the_body_limit_has_room_for_50_full_notes(self):
         run = self.serve()
         texts = 2  # the free text and layout's comment
-        want = texts * signoff.MAX_TEXT * 6 + 64 * 1024 + signoff.MAX_LINE_NOTES * (signoff.MAX_TEXT + 300) * 6
+        want = texts * signoff.MAX_TEXT * 6 + 64 * 1024 + signoff.MAX_LINE_NOTES * (signoff.MAX_TEXT + 300 + signoff.MAX_INSTEAD) * 6
         self.assertEqual(run.server.rounds[0].max_body, want)
-        full = noted(*[note(comment="\x01" * signoff.MAX_TEXT)] * 50, private=False)
+        full = noted(*[dict(note(comment="\x01" * signoff.MAX_TEXT), instead="\x01" * signoff.MAX_INSTEAD)] * 50, private=False)
         full["answers"]["layout"]["comment"] = "\x01" * signoff.MAX_TEXT
         full["free_text"] = "\x01" * signoff.MAX_TEXT
         self.assertEqual(run.save(full)[0].status, 200)  # each \x01 takes 6 bytes as JSON
+
+    def test_a_note_may_put_other_text_in_its_lines_place(self):
+        run = self.serve()
+        good = [dict(note(comment=""), instead="new *line*\nand one more"), dict(note(), instead="x" * signoff.MAX_INSTEAD)]
+        for bad in ("", 1, None, ["x"], "x" * (signoff.MAX_INSTEAD + 1)):
+            self.assertEqual(run.save(noted(dict(note(), instead=bad)))[0].status, 400, bad)
+        self.assertEqual(run.save(noted(note(comment="")))[0].status, 400)
+        self.assertEqual(run.save(noted(*good))[0].status, 200)
+        saved = json.loads((self.folder.path / "decisions.answers.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["answers"]["layout"]["lines"], good)
+        md = (self.folder.path / "decisions.answers.md").read_text(encoding="utf-8")
+        self.assertIn("\n  - Instead: new \\*line\\*", md)
+        self.assertEqual(run.save(dict(noted(dict(good[0], instead="a SECRET"), private=True), rev=1))[0].status, 200)
+        self.assertNotIn("SECRET", (self.folder.path / "decisions.answers.md").read_text(encoding="utf-8"))
 
     def test_markdown_writes_a_line_per_note_and_private_hides_its_comment(self):
         run = self.serve()

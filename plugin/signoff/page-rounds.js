@@ -151,6 +151,39 @@
       });
     }
     function shut() { return ro || closed[ri] || finished; }  // rows may be drawn after Done
+    // The text the user would put in the line's place: a second field, filled with the line (a diff's without its
+    // sign). Left as the line, or emptied, it says nothing. A line past the limit has none: cut, it would read as
+    // the whole replacement.
+    var diffs = {};
+    function instead(x, name, b) {
+      var box = el('div', 'instead'), open = el('button', 'link', L.lnSuggest), line = atts[x.att][x.line - 1];
+      if (line.length > MAX_INSTEAD && !x.instead) return '';
+      open.type = 'button';
+      open.setAttribute('aria-label', L.lnSuggest + ': ' + name);
+      function field() {
+        var ta = el('textarea'), was;
+        if (/\.(diff|patch)$/i.test(item.attachments[x.att].src)) {  // only a change or context row has a sign
+          var rows = x.att in diffs ? diffs[x.att] : (diffs[x.att] = diffRows(atts[x.att]));
+          if (rows) line = rows[x.line - 1][4];
+        }
+        ta.value = line;
+        was = ta.value;  // as the field holds it: a lone CR in the line is a line break there
+        if (x.instead) ta.value = x.instead;
+        ta.maxLength = MAX_INSTEAD;
+        ta.dataset.round = ri;
+        ta.setAttribute('aria-label', L.lnInstead + ': ' + name);
+        ta.addEventListener('input', function () {
+          if (ta.value && ta.value !== was) x.instead = ta.value; else delete x.instead;
+        });
+        ta.addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); b.focus(); } });
+        box.replaceChildren(el('p', '', L.lnInstead + ':'), ta);
+        return ta;
+      }
+      if (x.instead) field();
+      else box.append(open);
+      open.addEventListener('click', function () { field().focus(); });
+      return box;
+    }
     function noteRow(x, b) {
       var row = el('div', 'lnote'), cell = el('div', 'mark-row'), name = fmt(L.lnNote, {n: x.line, f: item.attachments[x.att].src}), off = shut();
       if (b) row.setAttribute('role', 'row'), cell.setAttribute('role', 'cell');
@@ -161,6 +194,7 @@
       }
       if (off || x.stale) {
         cell.append(el('p', 'mark-text', x.comment));
+        if (x.instead) cell.append(el('p', 'instead', L.lnInstead + ':'), el('pre', 'instead', x.instead));
       } else {
         var ta = el('textarea');  // not kept on x: it would hold a dropped box
         ta.value = x.comment;
@@ -179,9 +213,10 @@
           row.remove();
           (b || card).focus();
           limit();
-          if (x.comment) later(ri, 250);  // an empty field was never saved
+          if (x.comment || x.instead) later(ri, 250);  // an empty field was never saved
         });
         cell.append(rm);
+        if (!x.stale) cell.append(instead(x, name, b));
       }
       row.append(cell);
       return row;
@@ -510,7 +545,11 @@
         source: sources[ri][item.id]};
       if (picked.indexOf(OTHER) >= 0) a.other = byId(key(ri, item) + '-t').value;
       if (item.marks) a.marks = marksOf(ri, item);
-      if (item.lines) a.lines = noteList(ri, item).map(function (x) { return {att: x.att, line: x.line, quote: x.quote, comment: x.comment}; });
+      if (item.lines) a.lines = noteList(ri, item).map(function (x) { 
+        var n = {att: x.att, line: x.line, quote: x.quote, comment: x.comment};
+        if (x.instead) n.instead = x.instead;
+        return n;
+      });
       if (isPrivate(ri, item)) a.private = true;
       answers[item.id] = a;
     });
@@ -711,7 +750,7 @@
         if (typeof a.choice === 'number') words.push(numText(it, a.choice));
         if (a.private === true) return;
         words.push(a.other, a.comment);
-        (a.marks || []).concat(a.lines || []).forEach(function (m) { words.push(m.comment); });
+        (a.marks || []).concat(a.lines || []).forEach(function (m) { words.push(m.comment, m.instead); });
       });
       return words.filter(Boolean);
     }
@@ -1029,7 +1068,8 @@
         }
         noteList(ri, item).forEach(function (x) {
           li.append(el('blockquote', priv ? 'summary-private' : 'summary-note',
-            fmt(L.lnNote, {n: x.line, f: item.attachments[x.att].src}) + ': ' + (priv ? L.privateBadge : x.comment)));
+            fmt(L.lnNote, {n: x.line, f: item.attachments[x.att].src}) + ': ' + (priv ? L.privateBadge
+              : [x.comment, x.instead && L.lnInstead + ': ' + x.instead].filter(Boolean).join('\n'))));
         });
         var marks = el('span', 'flags');  // one cell on the sheet
         flags.forEach(function (f) { marks.append(el('span', 'badge' + (f === L.differs ? ' warn' : ''), f)); });

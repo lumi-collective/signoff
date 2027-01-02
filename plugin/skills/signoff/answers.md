@@ -65,6 +65,7 @@ and do not change the round or pick another port yourself.
   from 1 (split at each line feed, a carriage return at its end dropped), and `quote` the line's first 300
   characters. For a diff, find the file and its line from the hunk around that line. When `quote` no longer
   matches the file's line, the file changed since the note: find the quoted line, or ask. Act on each comment as
-  you would on the item's comment.
+  you would on the item's comment. A note may also hold `instead`: the user's own text for that line (for a diff,
+  without the sign), with `comment` possibly empty. Put it there as written, or say why not.
 - Then act on the answers as SKILL.md says. Signoff writes a `.gitignore` with `*.answers.json`,
   `*.answers.md` and `*.json.lock` into the folder when the folder has none, and never overwrites one.

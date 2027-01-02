@@ -5423,6 +5423,94 @@ def run_done_warns_tall(work):
         kill(browser.proc)
 
 
+def run_instead(work):
+    """A line note may put other text in the line's place: the button fills a field with the line (a diff's without its
+    sign); left as it was it says nothing; written over, it is saved without a comment too, shows in the Summary and
+    after a reload, and on the closed round as text, its HTML too. Esc goes back to the line's number."""
+    root = work / "instead-proj"
+    topic = root / ".signoff" / "2026-01-17-instead"
+    topic.mkdir(parents=True)
+    (topic / "change.diff").write_bytes(DIFF_TEXT.encode("utf-8"))
+    (topic / "todo.txt").write_bytes(b"one\ntwo\nthree\n" + b"x" * 2001 + b"\na\rb\n")
+    (topic / "plain.patch").write_bytes(b"Notes only, no diff\n")
+    target = topic / "round-01.json"
+    target.write_text(json.dumps({"version": 1, "title": "Suggest", "items": [
+        {"id": "doc", "title": "Good?", "recommended": "ok", "lines": True, "comment": False,
+         "options": [{"id": "ok", "label": "Yes"}, {"id": "no", "label": "No"}],
+         "attachments": [{"src": "todo.txt", "open": True}, {"src": "change.diff", "open": True},
+                         {"src": "plain.patch", "open": True}]}]}), encoding="utf-8")
+    answers = topic / "round-01.answers.json"
+    at = "document.activeElement"
+
+    def suggest(line, src):
+        browser.click('button[aria-label="Note on line %d of %s"]' % (line, src))
+        browser.click('button[aria-label="Suggest other text: Note on line %d of %s"]' % (line, src))
+        return browser.js("[%s.tagName, %s.value, %s.getAttribute('aria-label')]" % (at, at, at))
+
+    def write(text):
+        browser.js("%s.select()" % at)
+        browser.call("Input.insertText", text=text)
+
+    server, out, err, browser = serve(target, str(work / "profile-instead"))
+    try:
+        wait_for("the lines", lambda: browser.js("!!document.querySelector('[data-line]')"))
+        check(suggest(1, "todo.txt") == ["TEXTAREA", "one", "Instead: Note on line 1 of todo.txt"], "the line as it is")
+        press(browser, "Escape", "Escape", 27)
+        check(browser.js("%s.dataset.line" % at) == "1", "Esc goes back to the number")
+        got = suggest(2, "todo.txt")
+        check(got[1] == "two", "line 2: %r" % got)
+        write("<b>two</b>\nand a half")
+        browser.click('button[aria-label="Note on line 4 of todo.txt"]')
+        check(not browser.js("!!document.querySelector('button[aria-label=\"Suggest other text: Note on line 4 of todo.txt\"]')"),
+              "a line past the limit has no field: cut, it would stand for the whole")
+        check(suggest(5, "todo.txt")[1] == "a\nb", "a lone CR is a line break in the field")
+        write("other")
+        write("a\nb")  # back to what it was: nothing to say
+        check(suggest(1, "change.diff")[1] == DIFF_TEXT.split("\n")[0], "a diff's header has no sign to drop")
+        check(suggest(1, "plain.patch")[1] == "Notes only, no diff", "nor has a .patch that is no diff")
+        got = suggest(8, "change.diff")
+        check(got[1] == DIFF_ROWS[7][4], "a diff's line without its sign: %r" % got)
+        write("raise")
+        want = [{"att": 0, "line": 2, "quote": "two", "comment": "", "instead": "<b>two</b>\nand a half"},
+                {"att": 1, "line": 8, "quote": DIFF_ROWS[7][3][:1] + DIFF_ROWS[7][4], "comment": "", "instead": "raise"}]
+        wait_for("the notes saved", lambda: answers.exists() and written(answers)["answers"]["doc"].get("lines") == want)
+        rows = "document.getElementById('summary-rows').textContent"
+        check("Instead: <b>two</b>\nand a half" in browser.js(rows), "the Summary shows the text")
+        browser.click("#r0-i0-p")
+        check("and a half" not in browser.js(rows), "but not a private one")
+        browser.click("#r0-i0-p")
+        wait_for("Private off again", lambda: "private" not in written(answers)["answers"]["doc"])
+        browser.call("Page.reload")
+        fields = "Array.prototype.map.call(document.querySelectorAll('.instead textarea'), function (t) { return t.value; })"
+        wait_for("the fields again", lambda: browser.js(fields) == ["<b>two</b>\nand a half", "raise"])
+        browser.js("document.querySelector('.instead textarea').focus()")
+        write("two")  # the line as it is: nothing to say
+        want = want[1:]
+        wait_for("the note let go", lambda: written(answers)["answers"]["doc"].get("lines") == want)
+        browser.click("#done")
+        got = finished(server, out, err, [answers])[0]["answers"]["doc"]["lines"]
+        check(got == want, "the answers: %r" % got)
+    except E2EError:
+        sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(server)
+        kill(browser.proc)
+    server, out, err, browser = serve(root, str(work / "profile-instead-past"), history=True)
+    try:
+        wait_for("the closed round", lambda: browser.js("!!document.querySelector('pre.instead')"))
+        check(browser.js("[document.querySelector('pre.instead').textContent, document.querySelectorAll('.instead textarea,"
+                         " .instead button').length]") == ["raise", 0], "the past decisions show it as text")
+        for text, n in (("raise", 1), ("walrus", 0)):
+            browser.js("(function (i) { i.value = %s; i.dispatchEvent(new Event('input')); })"
+                       "(document.getElementById('h-text'))" % json.dumps(text))
+            check(browser.js("document.querySelectorAll('#h-list li:not([hidden])').length") == n,
+                  "the past-decisions search for %r should find %d" % (text, n))
+    finally:
+        kill(server)
+        kill(browser.proc)
+
+
 def run_links(work):
     """An http(s) address in a round's texts is a link with the address itself as its text, in a new tab with no
     opener and no referrer; the rest stays the agent's text exactly, its HTML and other schemes too."""
@@ -5673,6 +5761,7 @@ def run():
     run_blocking(work)
     run_done_warns(work)
     run_done_warns_tall(work)
+    run_instead(work)
     run_links(work)
     run_touch_marks(work)
     run_leave(work)

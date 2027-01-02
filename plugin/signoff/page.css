@@ -160,6 +160,9 @@ button.icon svg{width:18px;height:18px}
 @media (pointer:coarse){.att-lines.pin{line-height:24px}.pin .n button{min-width:24px;min-height:24px}}  /* a finger; and below, at 760 px */
 .pin.diff [role=row]{grid-template-columns:8ch 8ch 8ch 2ch 1fr}.lnote>*{grid-column:1/-1}
 .lnote{font:14px/1.45 system-ui,sans-serif;white-space:normal}.lnote .readonly-note{flex-basis:100%}.lnote code{background:var(--hover);padding:0 3px}
+.instead{flex:1 1 100%;display:flex;flex-wrap:wrap;margin:0}.instead p{flex:1 1 100%;margin:0 0 4px}
+.instead textarea,pre.instead{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+pre.instead{white-space:pre-wrap;overflow-wrap:anywhere}
 .diff .add{background:var(--add)}.diff .del{background:var(--del)}.diff .file,.diff .hunk{color:var(--soft);background:var(--hover)}
 .board-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 0 8px}
 .board-label{font-size:12.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--accent)}

@@ -234,7 +234,7 @@
 
   function marksOf(ri, item) { return markState[ri][item.id] || (markState[ri][item.id] = []); }
   function noteList(ri, item) {
-    return (lineState[ri][item.id] || []).filter(function (x) { return x.comment; })
+    return (lineState[ri][item.id] || []).filter(function (x) { return x.comment || x.instead; })
       .sort(function (a, b) { return a.att - b.att || a.line - b.line; });
   }
   function addMark(ri, item, k, b) {

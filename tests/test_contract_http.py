@@ -673,7 +673,7 @@ class Exits(unittest.TestCase):
                     "done": False}
         good = {"att": 0, "line": 5, "quote": "+new", "comment": "why?"}
         for bad in (dict(good, line=6), dict(good, quote="+new\r"), dict(good, att=1), dict(good, att=True),
-                    dict(good, comment=""), dict(good, side="new")):
+                    dict(good, comment=""), dict(good, side="new"), dict(good, instead=""), dict(good, instead="x" * 2001)):
             self.assertEqual(run.save(0, body(good, bad))[0].status, 400, bad)
         other = {"answers": {"filters": {"choice": [], "lines": []}}, "free_text": "", "done": False}
         self.assertEqual(run.save(0, other)[0].status, 400)  # an item without lines takes no notes

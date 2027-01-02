@@ -4,6 +4,7 @@
   var MAX_TEXT = 20000;  // the server refuses longer text
   var MAX_MARKS = 50;
   var MAX_LINE_NOTES = 50, MAX_QUOTE = 300;
+  var MAX_INSTEAD = 2000;
   var OTHER = '_other', SKIP = '_skip';  // option ids never start with "_"
   var VIEWPORTS = [1280, 768, 390];
   var LABELS = {
@@ -51,6 +52,7 @@
       attView: 'View of {r}', attDoc: 'Rendered', attLines: 'Lines', lnInLines: 'Line notes: in the Lines view ({n})',
       reader: 'Zoom', rdWidth: 'Width', rdNarrow: 'Narrow', rdWide: 'Wide', rdFull: 'Full', rdSmaller: 'Smaller text',
       rdLarger: 'Larger text',
+      lnSuggest: 'Suggest other text', lnInstead: 'Instead',
       lnToLines: 'Show lines', mdTooBig: 'Past what this page renders, so it shows as lines.',
       missing: 'Picture not shown: {r}', full: 'Open full size', larger: 'Larger', smaller: 'Smaller',
       picture: 'picture {n}',
@@ -184,6 +186,7 @@
       attView: '{r} nézete', attDoc: 'Renderelt', attLines: 'Sorok', lnInLines: 'Sor-megjegyzés: a Sorok nézetben ({n})',
       reader: 'Nagyítás', rdWidth: 'Szélesség', rdNarrow: 'Keskeny', rdWide: 'Széles', rdFull: 'Teljes',
       rdSmaller: 'Kisebb betű', rdLarger: 'Nagyobb betű',
+      lnSuggest: 'Más szöveget javaslok', lnInstead: 'Helyette',
       lnToLines: 'Sorok mutatása', mdTooBig: 'Túl van azon, amit ez a lap renderel, ezért sorokként látszik.',
       missing: 'A kép nem látható: {r}', full: 'Megnyitás teljes méretben', larger: 'Nagyobb', smaller: 'Kisebb',
       picture: '{n}. kép',

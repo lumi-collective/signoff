@@ -1144,6 +1144,7 @@ class Page(unittest.TestCase):
         # A note's quote is its line cut by code point (Array.from), not by UTF-16 unit, at the server's limits;
         # the notes go out from the page's own list (rows are drawn late), Private covers them, and their labels
         # are the last of each LABELS block.
+        self.assertIn("var MAX_INSTEAD = %d;" % signoff.MAX_INSTEAD, signoff.page_source())
         self.assertIn("var MAX_LINE_NOTES = %d, MAX_QUOTE = %d;" % (signoff.MAX_LINE_NOTES, signoff.MAX_QUOTE),
                       self.page)
         self.assertIn("Array.from(s).slice(0, MAX_QUOTE).join('')", self.page)
