@@ -5134,6 +5134,94 @@ def run_plan(work):
         end_inbox(inbox, script, env, home)
 
 
+def run_touch_marks(work):
+    """On a touch screen a finger over a picture that takes marks scrolls the page and marks nothing; Draw lets it draw
+    one mark, then it scrolls again; a mouse draws without Draw, and has no such button. The drawer has a Close button
+    that gives the focus back, and is not what opening it focuses."""
+    topic = work / "2026-01-14-touch"
+    topic.mkdir()
+    shutil.copytree(str(DEMO / "mockups"), str(topic / "mockups"))
+    shot = sorted((topic / "mockups").glob("*.png"))[0].name
+    target = topic / "decisions.json"
+    target.write_text(json.dumps({"version": 1, "title": "Touch", "items": [
+        {"id": i, "title": "Where?", "marks": True, "images": [{"src": "mockups/" + shot}],
+         "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]} for i in ("a", "b")]}), encoding="utf-8")
+    server, out, err, browser = serve(target, str(work / "profile-touch"))
+    box = ("(function () { var r = document.querySelector('.item[data-item=a] svg.marks').getBoundingClientRect();"
+           " return [r.x, r.y, r.width, r.height]; })()")
+    state = ("(function () { var d = document.querySelector('.item[data-item=a] .touch-draw'); return ["
+             "document.querySelectorAll('.item[data-item=a] .mark-row').length, d.getAttribute('aria-pressed'),"
+             " d.checkVisibility()]; })()")
+
+    def finger(x0, y0, x1, y1):
+        browser.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x0, "y": y0}])
+        for n in range(1, 9):
+            browser.call("Input.dispatchTouchEvent", type="touchMove", touchPoints=[
+                {"x": x0 + (x1 - x0) * n / 8, "y": y0 + (y1 - y0) * n / 8}])
+        browser.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+        time.sleep(0.4)
+
+    def over():
+        """Two points over the picture, on the screen: the lower right one, then the upper left one."""
+        browser.js("document.querySelector('.item[data-item=a] .frame').scrollIntoView({block: 'center'})")
+        time.sleep(0.2)
+        x, y, w, h = browser.js(box)
+        return x + w * 0.7, y + h * 0.8, x + w * 0.3, y + h * 0.2
+    try:
+        wait_for("the page", lambda: browser.js("!!document.querySelector('.item[data-item=a] svg.marks')"))
+        check(browser.js(state) == [0, "false", False], "a mouse gets no Draw button: %r" % browser.js(state))
+        browser.call("Emulation.setTouchEmulationEnabled", enabled=True)
+        browser.call("Emulation.setDeviceMetricsOverride", width=390, height=700, deviceScaleFactor=1, mobile=True)
+        wait_for("the Draw button", lambda: browser.js(state)[2])
+        points = over()
+        before = browser.js("document.querySelector('main').scrollTop")
+        finger(*points)
+        moved = browser.js("document.querySelector('main').scrollTop") - before
+        check(browser.js(state)[0] == 0 and moved > 20, "a finger scrolls and marks nothing: %r, %r" % (browser.js(state), moved))
+        x0, y0 = over()[:2]
+        browser.call("Input.dispatchTouchEvent", type="touchStart", touchPoints=[{"x": x0, "y": y0}])
+        check(browser.js("document.querySelectorAll('.mark.new').length") == 0, "a finger down starts no rectangle")
+        browser.call("Input.dispatchTouchEvent", type="touchEnd", touchPoints=[])
+        browser.click(".item[data-item=a] .touch-draw")
+        check(browser.js(state)[1] == "true", "Draw is pressed")
+        points = over()
+        before = browser.js("document.querySelector('main').scrollTop")
+        finger(*points)
+        check(browser.js(state)[:2] == [1, "false"], "a finger draws one mark, then Draw is off: %r" % browser.js(state))
+        points = over()
+        finger(*points)
+        check(browser.js(state)[0] == 1, "the next finger scrolls again")
+        browser.click("header button.icon")
+        got = browser.js("[document.body.classList.contains('side-open'), document.activeElement.className,"
+                         " document.querySelector('.side-close').checkVisibility()]")
+        check(got[0] and got[1] != "side-close" and got[2], "the drawer shows Close, not focused: %r" % got)
+        top = browser.js("(function () { var s = document.getElementById('ib-side'), f = document.createElement('div');"
+                         " f.style.height = '3000px'; s.append(f); s.scrollTop = 900; return [s.scrollTop,"
+                         " document.querySelector('.side-close').getBoundingClientRect().top]; })()")
+        check(top[0] == 900 and 0 <= top[1] < 60, "Close stays in view in a scrolled drawer: %r" % top)
+        browser.click(".side-close")
+        check(browser.js("!document.body.classList.contains('side-open') && "
+                         "document.activeElement === document.querySelector('header button.icon')"),
+              "Close closes the drawer, the focus back on its button")
+        browser.call("Emulation.setTouchEmulationEnabled", enabled=False)
+        browser.call("Emulation.setDeviceMetricsOverride", width=1280, height=900, deviceScaleFactor=1, mobile=False)
+        wait_for("the mouse's page", lambda: not browser.js(state)[2])
+        check(not browser.js("document.querySelector('.side-close').checkVisibility()"), "no Close beside a wide page")
+        x0, y0, x1, y1 = over()
+        for kind, x, y in (("mousePressed", x0, y0), ("mouseMoved", x1, y1), ("mouseReleased", x1, y1)):
+            browser.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1,
+                         buttons=0 if kind == "mouseReleased" else 1)
+        wait_for("the mouse's mark", lambda: browser.js(state)[0] == 2)
+        browser.click("#done")
+        finished(server, out, err, [topic / "decisions.answers.json"])
+    except E2EError:
+        sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(server)
+        kill(browser.proc)
+
+
 def run_done_warns_tall(work):
     """The warning is on the screen whatever stands above the options: on a phone under a long description and commands,
     and in the Table view on a low window. Ctrl+Enter held down is one press."""
@@ -5423,6 +5511,7 @@ def run():
     run_done_warns(work)
     run_done_warns_tall(work)
     run_links(work)
+    run_touch_marks(work)
     run_settled(work)
     run_number(work)
     run_old_mark(work)
@@ -5602,6 +5691,7 @@ def main():
           "items the agent waits on: a badge in the title and the sidebar, a fourth Summary filter showing only them, "
           "Hungarian too, exit 0, three filters without the key; Done with no answer on one goes there and warns, a "
           "double click is one press, a pick clears it, a second press closes without an answer; an http(s) address in a round's texts is a link showing that address; "
+          "a finger scrolls over a picture that takes marks until Draw, which draws one; the drawer's Close; "
           "stakes and Cannot be undone in the margin and the sidebar, a settled item folded with its choice, no digit "
           "key on it, Change opens it, a pick saves, a reload folds it again with the pick, exit 0; folded on a "
           "phone in Focus it shows only its line and its margin, and a done round shows the line with no Change; "

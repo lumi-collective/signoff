@@ -151,7 +151,7 @@
       layer.dataset.item = item.id;
       layer.dataset.image = k;
       frame.append(layer);
-      if (drawing) drawOn(layer, ri, item, k);
+      if (drawing) drawOn(layer, ri, item, k, arm);
     }
     fig.append(frame);
     if (img.caption) fig.append(el('figcaption', '', img.caption));
@@ -164,7 +164,12 @@
       var add = el('button', 'link', fmt(L.addMark, {n: k + 1}));
       add.type = 'button';
       add.addEventListener('click', function () { addMark(ri, item, k, [40, 40, 20, 20]); });
-      tools.append(add, full);
+      // A finger scrolls over the picture until this is pressed, then draws one mark. A mouse or a pen draws at any time.
+      var draw = el('button', 'link touch-draw', fmt(L.drawMark, {n: k + 1}));
+      draw.type = 'button';
+      draw.addEventListener('click', function () { arm(!frame.classList.contains('armed')); });
+      arm(false);
+      tools.append(draw, add, full);
       // On a phone in Focus the picture starts small, so the options show; Larger gives it the width to draw on.
       // Not in the tools: Done disables their buttons, and this one must still work then.
       var size = el('button', 'link pic-size');
@@ -179,12 +184,16 @@
       fig.classList.add('marking');
       fig.append(tools, size);
     }
+    function arm(on) {
+      frame.classList.toggle('armed', on);
+      draw.setAttribute('aria-pressed', String(on));
+    }
     return fig;
   }
 
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
   function round2(v) { return Math.round(v * 100) / 100; }
-  function drawOn(layer, ri, item, k) {
+  function drawOn(layer, ri, item, k, arm) {
     var start = null, temp = null;
     function at(e) {
       var r = layer.getBoundingClientRect();
@@ -195,6 +204,7 @@
     }
     layer.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || finished || closed[ri]) return;
+      if (e.pointerType === 'touch' && !layer.closest('.armed')) return;  // a scroll
       e.preventDefault();
       layer.setPointerCapture(e.pointerId);
       start = at(e);
@@ -214,7 +224,9 @@
       var b = box(start, at(e));
       start = null;
       temp.remove();
-      if (b[2] >= 1 && b[3] >= 1) addMark(ri, item, k, b);  // a click is not a mark
+      if (b[2] < 1 || b[3] < 1) return;  // a click is not a mark
+      arm(false);
+      addMark(ri, item, k, b);
     }
     layer.addEventListener('pointerup', end);
     layer.addEventListener('pointercancel', function () { if (start) { start = null; temp.remove(); } });
@@ -256,7 +268,7 @@
     holder.replaceChildren();
     var list = marksOf(ri, item), ro = rounds[ri].readonly || closed[ri] || finished;
     if (!list.length) {
-      holder.append(el('p', 'hint', ro ? L.noMarks : L.markHint));
+      holder.append(el('p', 'hint', ro ? L.noMarks : window.matchMedia('(any-pointer:coarse)').matches ? L.markHintTouch : L.markHint));
       return;
     }
     list.forEach(function (m, n) {

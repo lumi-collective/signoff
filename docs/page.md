@@ -23,7 +23,8 @@
 - **Rounds are in the sidebar**, each with its state in a word: open, accepted, changed, done. A round answered
   with Done in an earlier run is read only. A round that depends on earlier answers comes as a new run on the same
   folder, so the earlier ones stay in view. Under the rounds, the open round's items are listed; a click goes to
-  one. The sidebar button hides the sidebar; in a narrow window it opens it as a drawer.
+  one. The sidebar button hides the sidebar; in a narrow window it opens it as a drawer, with a
+  **Close** button at its top.
 - **Pictures, boxes, costs.** Each item shows its question, its description and its pictures, with the relevant
   part boxed in orange and the rest dimmed, then the options and the comment. Click a picture to open it full
   size. When the options look different, the agent shows one picture per option, captioned with the option's
@@ -38,7 +39,8 @@
   item shows its question, the recommendation, its commands, then its pictures as thumbnails, then the options. So
   the options start on the first screen. The question and the recommendation stay on the first screen. With
   commands or a long context, the options start below. Tap a thumbnail to open it full size. A picture you can mark
-  starts small beside its caption, and **Larger** (and back **Smaller**) gives it the full width to draw on. The
+  starts small beside its caption, and **Larger** (and back **Smaller**) gives it the full width to draw on. On a
+  touch screen a finger scrolls over such a picture; press **Draw on picture** first, and it draws one mark. The
   header keeps the round's title beside the project's mark. The bar at the foot takes two rows: why Done waits,
   then the save state and **Accept this round**. It takes three rows when the save state needs a line of its own,
   as after a reload.

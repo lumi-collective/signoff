@@ -51,7 +51,8 @@
       lnToLines: 'Show lines', mdTooBig: 'Past what this page renders, so it shows as lines.',
       missing: 'Picture not shown: {r}', full: 'Open full size', larger: 'Larger', smaller: 'Smaller',
       picture: 'picture {n}',
-      addMark: 'Add a mark to picture {n}',
+      addMark: 'Add a mark to picture {n}', drawMark: 'Draw on picture {n}',
+      markHintTouch: 'Press Draw, then draw a rectangle on the picture with a finger. A mouse draws at once.',
       marks: 'Your marks', markHint: 'Draw a rectangle on a picture to point at something, or use the Add a mark button.',
       mark: 'Mark {n}', markOn: 'on picture {p}', markHandle: 'Mark {n} on picture {p}. Arrow keys move it, Shift and arrow keys resize it.',
       markComment: 'Comment on mark {n}', remove: 'Remove', noMarks: 'No marks.',
@@ -180,7 +181,8 @@
       lnToLines: 'Sorok mutatása', mdTooBig: 'Túl van azon, amit ez a lap renderel, ezért sorokként látszik.',
       missing: 'A kép nem látható: {r}', full: 'Megnyitás teljes méretben', larger: 'Nagyobb', smaller: 'Kisebb',
       picture: '{n}. kép',
-      addMark: 'Jelölés hozzáadása a(z) {n}. képhez',
+      addMark: 'Jelölés hozzáadása a(z) {n}. képhez', drawMark: 'Rajzolás a(z) {n}. képre',
+      markHintTouch: 'Nyomd meg a Rajzolás gombot, aztán rajzolj ujjal téglalapot a képre. Egérrel rögtön rajzolhatsz.',
       marks: 'A jelöléseid', markHint: 'Rajzolj téglalapot a képre, hogy megmutass valamit, vagy használd a Jelölés hozzáadása gombot.',
       mark: '{n}. jelölés', markOn: 'a(z) {p}. képen', markHandle: '{n}. jelölés a(z) {p}. képen. A nyilak mozgatják, a Shift és a nyilak átméretezik.',
       markComment: 'Megjegyzés a(z) {n}. jelöléshez', remove: 'Törlés', noMarks: 'Nincs jelölés.',
@@ -485,6 +487,10 @@
     var nav = el('nav', 'side');
     nav.id = 'ib-side';
     nav.setAttribute('aria-label', o.label);
+    var closeButton = el('button', 'side-close', L.close);  // shown in the drawer: a touch screen reader has no Esc
+    closeButton.type = 'button';
+    closeButton.addEventListener('click', function () { closeSide(true); });
+    nav.append(closeButton);
     body.insertBefore(nav, header);
     var scrim = el('div', 'ib-scrim');
     body.append(scrim);
@@ -536,9 +542,9 @@
         // The entry shown now, else the first one a search left in view.
         var on = nav.querySelector('[aria-pressed=true],[aria-selected=true],[aria-current=true]');
         if (!on || on.offsetParent === null) {
-          on = Array.prototype.filter.call(nav.querySelectorAll('button, input'), function (b) { return b.offsetParent !== null; })[0];
+          on = Array.prototype.filter.call(nav.querySelectorAll('button, input'), function (b) { return b !== closeButton && b.offsetParent !== null; })[0];
         }
-        if (on) on.focus();
+        (on || closeButton).focus();
       }
       sideState();
     });
