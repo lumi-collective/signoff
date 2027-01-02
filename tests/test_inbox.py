@@ -2781,6 +2781,72 @@ class InboxOrphan(InboxTest):
             self.assertLess(time.monotonic(), deadline, "state.json never counted the round down")
             time.sleep(0.05)
 
+    def outcome(self, line, name="round-01.outcome.json"):
+        self.write(self.topic / name, {"log": "chat", "line": line, "date": "2026-01-01"})
+
+    def sent(self, page):
+        return [(s["title"], s["state"], s["outcome"]) for s in self.view(page)[0]["sent"]]
+
+    def test_a_withdrawn_round_shows_in_answered_with_its_line(self):
+        for how in ("its run stopped", "no run left"):
+            with self.subTest(how):
+                e = self.register(pid=os.getpid() if how == "its run stopped" else dead_pid())
+                self.start()
+                start, page = self.open()
+                self.assertEqual(len(self.rounds_waiting(page)), 2)
+                self.outcome("Withdrawn: answered\nin %s/notes" % self.root)
+                if how == "its run stopped":  # the skill's order: the outcome file first, then the run
+                    self.assertEqual((len(self.rounds_waiting(page)), self.sent(page)), (2, []))
+                    self.write(self.home / "runs" / (e["run"] + ".json"), dict(e, ended=signoff.utc_now(), exit=130))
+                self.assertEqual([w["title"] for w in self.rounds_waiting(page)], ["Round 2"])
+                data, body = self.view(page)
+                self.assertEqual(self.sent(page), [("Round 1", "withdrawn", "Withdrawn: answered in project/notes")])
+                self.assertNotIn("withdrawn", data["sent"][0])
+                self.assertNotIn(str(self.root).encode("utf-8"), body)
+                # No request goes to the agent that withdrew it, and it counts nowhere.
+                self.assertEqual(list((self.home / "requests").glob("*/*.json")), [])
+                # Run again, it waits again and is withdrawn no more.
+                self.write(self.home / "runs" / "again.json", entry(self.topic, ["round-01.json"], project=self.pid))
+                self.assertEqual((sorted(w["title"] for w in self.rounds_waiting(page)), self.sent(page)),
+                                 (["Round 1", "Round 2"], []))
+                self.stop()
+                for p in [self.topic / "round-01.outcome.json"] + list((self.home / "runs").glob("*.json")):
+                    p.unlink()
+
+    def test_a_plan_review_replaced_by_the_next_is_not_withdrawn(self):
+        e = self.register(pid=os.getpid(), mode="plan")
+        self.start()
+        start, page = self.open()
+        self.assertEqual(len(self.rounds_waiting(page)), 2)
+        self.outcome("replaced by round-03")
+        self.write(self.home / "runs" / (e["run"] + ".json"), dict(e, ended=signoff.utc_now(), exit=130))
+        self.assertEqual((self.rounds_waiting(page), self.sent(page)), ([], []))
+
+    def test_an_answered_round_gets_its_outcome_line_once_the_agent_wrote_it(self):
+        e = entry(self.topic, ["round-01.json"], project=self.pid, pid=dead_pid())
+        self.write(self.home / "runs" / (e["run"] + ".json"), e)
+        self.start()
+        start, page = self.open()
+        self.view(page)
+        self.assertEqual(self.save(page, dict(ANSWER, done=True))[0].status, 200)
+        self.assertEqual(self.sent(page), [("Round 1", "sent", "")])
+        self.outcome("Two columns" + "x" * signoff.MAX_OUTCOME_LINE)
+        line = self.sent(page)[0][2]
+        self.assertEqual((line[:12], len(line)), ("Two columnsx", signoff.MAX_OUTCOME_LINE))
+        # One from before the answer is a withdrawal's, of a round asked again since.
+        path = self.topic / "round-01.outcome.json"
+        os.utime(str(path), (time.time() - 60,) * 2)
+        self.assertEqual(self.sent(page), [("Round 1", "sent", "")])
+        # One that cannot be read, or a link, gives no line; the row stays.
+        for bad in (b"{}", b"\xff", b"[" * 100000):
+            path.write_bytes(bad)
+            self.assertEqual(self.sent(page), [("Round 1", "sent", "")])
+        if sys.platform != "win32":
+            path.unlink()
+            self.outcome("out of the project", "elsewhere.json")
+            path.symlink_to(self.topic / "elsewhere.json")
+            self.assertEqual(self.sent(page), [("Round 1", "sent", "")])
+
     def test_a_round_file_that_goes_ends_its_orphan_group(self):
         self.register(pid=dead_pid())
         server = self.start()
@@ -2792,6 +2858,7 @@ class InboxOrphan(InboxTest):
         for _ in range(3):
             self.rounds_waiting(page)
         self.assertEqual(len(server.groups), 2)
+        self.assertEqual(self.sent(page), [])  # gone, not withdrawn
 
     def test_the_newest_gone_run_owns_a_round(self):
         older = entry(self.topic, ["round-01.json", "round-02.json"], project=self.pid, pid=dead_pid(),

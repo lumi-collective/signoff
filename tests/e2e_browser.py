@@ -4394,6 +4394,31 @@ def run_parked(work):
               ["Waiting on you 3", None, [["Run ended", "A round no run lists"], ["Question", "Wording of the export"],
                                           ["Question", "Name of the app"]]], ["To do 0, by project", None, []]]
               and state() == 3, "Back on a round no run lists makes it a Run ended row that counts: %r" % back)
+        # The agent withdraws a round (its outcome file, then the run stops): it goes to Answered as Withdrawn, with
+        # the line on the row and in its view; the run's other round waits on as Run ended.
+        line = "Withdrawn: <b>answered</b> in chat, " + "with more to say about it " * 6 + "than a row can hold"
+        (topic / "round-01.outcome.json").write_text(json.dumps({"log": "chat", "line": line, "date": "2026-01-12"}),
+                                                     encoding="utf-8")
+        browser.js("document.activeElement.blur()")
+        kill(waiter)
+        wait_for("the count without the withdrawn round", lambda: state() == 2)
+        browser.call("Page.navigate", url=browser.js("location.href"))
+        wait_for("the list after the withdrawal", lambda: browser.js("document.title === '(2) Inbox' && "
+                                                                     "!!document.querySelector('#panels section.ib')"))
+        toggle("Answered")
+        gone = [s for s in browser.js(SECTIONS) if s[0].startswith("Answered")]
+        check(gone == [["Answered 1", "true", [["Withdrawn", "Wording of the export"]]]],
+              "the withdrawn round shows in Answered: %r" % gone)
+        browser.js("Array.prototype.filter.call(document.querySelectorAll('#panels .ib-row .ib-main'), function (b) {"
+                   " return b.textContent.indexOf('Withdrawn') >= 0; })[0].setAttribute('data-e2e', 'gone')")
+        browser.click("[data-e2e=gone]")
+        shown = browser.js("[document.querySelector('[data-e2e=gone] .ib-text').textContent,"
+                           " document.querySelector('#ib-detail .ib-body').textContent,"
+                           " document.querySelectorAll('#ib-detail .state').length]")
+        check(shown == [line, "Outcome: " + line, 0], "its line as text, on the row and in its view: %r" % shown)
+        name = browser.js("(function () { var n = document.querySelector('[data-e2e=gone] .ib-name');"
+                          " return [n.textContent, n.scrollWidth <= n.clientWidth + 1]; })()")
+        check(name == ["park-project", True], "a long line leaves the project's name whole: %r" % name)
     except E2EError:
         sys.stderr.write("--- inbox stderr ---\n" + "".join(inbox_err) + "--- run stderr ---\n" + "".join(err))
         raise

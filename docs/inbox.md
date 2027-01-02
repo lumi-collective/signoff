@@ -42,15 +42,17 @@ or died before you answered it (and that has no outcome file) stays there for up
 others. Its answers file is written as usual. Its row (**Run ended**) and its page say that the Signoff run that
 asked has ended and the answer goes to the project's sessions. Once its rounds are done, the inbox sends the agent a
 message about them (see below). An agent can withdraw a round that is no longer needed. It writes the round's
-outcome file, with a line that starts with `Withdrawn:`, and stops its run. The round then leaves the inbox at its
-next look. A round another Signoff run has open on its own page shows read only. A plan
+outcome file, with a line that starts with `Withdrawn:`, and stops its run. The round then leaves **Waiting on you** at
+the inbox's next look and shows as *Withdrawn* under **Answered**. A round another Signoff run has open on its own page shows read only. A plan
 review's round ([Plan review](running.md#plan-review)) waits here like any other. It has no recommendation. Once
 its review ends, it leaves at the next look: it never waits as **Run ended**.
 A Claude Code session that waits on you for a permission or an answer to its
 question (from about six seconds after it asks) is a row too, with its project and how long it has waited; the
 inbox does not answer it for you. Its row says to go to its terminal, or, for a background session (`claude
 --bg`), gives `claude attach <id>` to copy. **Answered** lists the rounds answered in the last day: *sent*, or *working* once
-that project's Claude Code session reported a new turn after your answer. It is closed until you click its
+that project's Claude Code session reported a new turn after your answer. Once the agent wrote a round's outcome
+file, the row shows its line. A round withdrawn in the last day is listed too. The inbox keeps this list in memory
+only, so a restart empties it. It is closed until you click its
 heading; a search opens it while a match is in it, and picking a project in the sidebar opens it with that
 project's rounds. **Parked**, under it and closed the same way, lists the rounds you parked. Each round row ends in
 **Park**, and its open row has it too, for Focus. Park takes the round out of Waiting on you, the tab title, the

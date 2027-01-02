@@ -20,7 +20,7 @@ from common import (BAD_ENV_PORT, CONTROL_CHARS, DEFAULT_FOLDER, DENSITIES, EXIT
 from history import _History
 from rounds import (DecisionsError, HISTORY_ROUTE, MAX_CONTEXT, MAX_ROUND_BODY, RUNS_MAX_AGE, Round, _Rounds, _Server,
                     _closes, _fence, _indent, _inline, _inside, _leading_tabs, _marker, _open_browser, _who,
-                    answers_path_for, markdown_blocks, page_source, ssh_without_browser)
+                    answers_path_for, load_outcome, markdown_blocks, page_source, ssh_without_browser)
 
 if sys.platform == "win32":
     import oslayer  # the home's owner, walk and DACL there (AD-38); None elsewhere, and a test may stand one in
@@ -263,6 +263,7 @@ ANSWER_TEXT = ("These rounds are answered, but the Signoff run that asked them e
                "again.")
 MAX_ROW_ITEMS = 60  # item titles a round's row carries for the list's search
 MAX_ROW_TEXT = 200  # characters of each
+MAX_OUTCOME_LINE = 500  # characters of an answered round's outcome line on the list
 
 
 def _put_back(e, mtime):
@@ -281,13 +282,13 @@ def _typed_line(text):
     return not any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in text)
 
 
-def _unpathed(g, text):
+def _unpathed(folder, name, text):
     """A run's text as the list shows it: the project's folder by its name, the user's home as ~. A run
     outside any project has its decisions folder's name (the list's name for it), which for a folder that is the home
     itself is the login name; the home is then only ~."""
-    root, home = str(project_root(g.folder) or g.folder), os.path.expanduser("~")
+    root, home = str(project_root(folder) or folder), os.path.expanduser("~")
     if root != home:
-        text = text.replace(root, g.name)
+        text = text.replace(root, name)
     if len(home) > 1:
         text = text.replace(home, "~")
     return text
@@ -742,9 +743,10 @@ class InboxServer(_Server):
                         # item: what the round's row opens, its first item not decided, else its last, whose Focus
                         # shows the round's tail (Accept, Done) under it.
                         rounds.append({"run": n, "round": ri, "title": _one_line(_unpathed(
-                            g, r.decisions.get("tab") or r.decisions["title"]), MAX_PANEL_TEXT),
+                            g.folder, g.name, r.decisions.get("tab") or r.decisions["title"]), MAX_PANEL_TEXT),
                             "item": items[0][0] if items else len(r.decisions["items"]) - 1, "items": [
-                            {"item": k, "title": _one_line(_unpathed(g, t), MAX_PANEL_TEXT)} for k, t in shown]})
+                            {"item": k, "title": _one_line(_unpathed(g.folder, g.name, t), MAX_PANEL_TEXT)}
+                            for k, t in shown]})
         return {"rounds": rounds, "more": more, "inbox": self.number}
 
     def _look(self):
@@ -1147,9 +1149,35 @@ class InboxServer(_Server):
         return 200, b'{"ok": true}'
 
     def _sent(self, g, r):
-        if r.saved_at:
+        """Keep a round that left the list for Answered: done, or withdrawn (closed by its outcome file alone; not a
+        plan review's, which Signoff itself closes when the next plan replaces it)."""
+        withdrawn = not r.finished
+        if withdrawn and g.entry.get("mode") == "plan":
+            return
+        if withdrawn and not os.path.exists(self._outcome_path(r.answers_path)):  # False for a folder it cannot read
+            return
+        saved = utc_now() if withdrawn else r.saved_at
+        if saved:
             self.sent[str(r.answers_path)] = dict(_who(g.entry.get("project"), g.name), title=r.decisions["title"],
-                                                   saved=r.saved_at)
+                                                  saved=saved, withdrawn=withdrawn)
+
+    @staticmethod
+    def _outcome_path(answers):
+        answers = Path(answers)
+        return answers.with_name(answers.name[:-len(".answers.json")] + ".outcome.json")
+
+    def _outcome_line(self, answers, s):
+        """The line of a sent round's outcome file as the list shows it, "" when there is none to read. The agent
+        writes it after the answers, so it is read at each view; an older one is of a withdrawal before them."""
+        path = self._outcome_path(answers)
+        try:
+            # Never through a link: it could lead out of the project. `saved` has whole seconds.
+            if path.is_symlink() or not s["withdrawn"] and int(path.stat().st_mtime) < _epoch(s["saved"]):
+                return ""
+            line = load_outcome(path)["line"]
+        except (OSError, ValueError, RecursionError):
+            return ""
+        return _one_line(_unpathed(path.parent, s["name"], line), MAX_OUTCOME_LINE)
 
     def _parked_still(self, e):
         """Whether a Park or a Back keeps a parked.json entry: it goes only when its round is closed or gone for
@@ -1271,8 +1299,7 @@ class InboxServer(_Server):
                                                                                      err.strerror or err),
                           file=sys.stderr, flush=True)
             for r in g.rounds:
-                if r.finished:
-                    self._sent(g, r)
+                self._sent(g, r)
             g.gone = True
             g.release()
             self.groups[n] = None
@@ -1316,8 +1343,8 @@ class InboxServer(_Server):
 
     def view(self):
         """What the inbox page gets: the rows waiting on the user (open rounds, oldest first, then todo items marked
-        waiting), the rounds answered lately with what their session did since, each project's open todo items, and
-        the parked rounds (out of the count). Names, never paths."""
+        waiting), the rounds answered or withdrawn lately with what their session did since, each project's open todo
+        items, and the parked rounds (out of the count). Names, never paths."""
         with self.scan_lock:
             projects = self._scan()
             found = self._sessions()
@@ -1331,11 +1358,12 @@ class InboxServer(_Server):
                         self._sent(g, r)
                     elif str(r.path) not in seen:  # a round two live runs wait on: in the older one's row, once
                         seen.add(str(r.path))
+                        self.sent.pop(str(r.answers_path), None)  # withdrawn, then run again
                         row = dict(_who(g.entry.get("project"), g.name), kind="round", group=n, round=ri,
                                    title=r.decisions["title"], tab=r.decisions.get("tab"),
                                    since=g.entry["started"], opened=r.opened, held=not g.writable,
                                    orphan=g.orphan,
-                                   **({"context": _one_line(_unpathed(g, r.decisions["context"]),
+                                   **({"context": _one_line(_unpathed(g.folder, g.name, r.decisions["context"]),
                                                             MAX_CONTEXT)} if "context" in r.decisions else {}),
                                    items=[it["title"][:MAX_ROW_TEXT] for it in r.decisions["items"][:MAX_ROW_ITEMS]])
                         if str(r.path) in self.parked:  # counted nowhere, until Back
@@ -1375,7 +1403,10 @@ class InboxServer(_Server):
                     del self.sent[key]  # in memory only: an answered round listed long enough
                     continue
                 working = any(state == "working" and t >= s["saved"] for t, state in sessions.get(s["project"], ()))
-                sent.append(dict(s, state="working" if working else "sent"))
+                row = dict(s, state="withdrawn" if s["withdrawn"] else "working" if working else "sent",
+                           outcome=self._outcome_line(key, s))
+                del row["withdrawn"]  # the state says it
+                sent.append(row)
         return {"mode": "inbox", "waiting": waiting, "sent": sent, "projects": listed, "idle": idle,
                 "parked": sorted(parked, key=lambda w: w["since"] or "")}
 

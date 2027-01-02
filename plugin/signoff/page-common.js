@@ -85,7 +85,7 @@
       copyText: 'Copy text', copyCode: 'Copy this code',
       relDelete: 'Relative path: check the folder before running', question: 'Question', heldKind: 'Open elsewhere',
       waitingKind: 'Waiting on you', waitingOn: 'Waiting on you:', nothingWaiting: 'Nothing is waiting on you.',
-      sentHead: 'Answered', answered: 'Answered', state_sent: 'sent', state_working: 'working',
+      sentHead: 'Answered', answered: 'Answered', state_sent: 'sent', state_working: 'working', withdrawn: 'Withdrawn',
       session: 'Claude Code session', forTime: 'for {t}', minutes: '{n} min', underMinute: 'under a minute', hours: '{n} h',
       days: '{n} days', goTerminal: 'Go to its terminal',
       sessionNote: 'This session waits on you: for a permission or an answer to its question. Answer it there; the inbox does not answer for you.',

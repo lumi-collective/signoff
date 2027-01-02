@@ -726,10 +726,17 @@
       s = section(L.sentHead, sent.length, '', 'tog', 'waiting');
       sent.forEach(function (w) {
         // "working" only when the project's session said so after the answer (its hooks); otherwise "sent".
-        var busy = w.state === 'working', pill = el('span', 'state ' + (busy ? 'working' : 'sent'),
-                                                    busy ? L.state_working : L.state_sent);
-        row(s, w, {kind: L.answered, cls: 'k-ok', glyph: '✓', title: w.title, sub: pill, when: since(w.saved),
-          fill: function (box) { box.append(pill.cloneNode(true)); }});
+        var busy = w.state === 'working';
+        // A round withdrawn was closed by the agent's outcome file, with no answer of the user's.
+        var closed = w.state === 'withdrawn', sub = document.createDocumentFragment();
+        var kind = closed ? {kind: L.withdrawn, cls: 'k-t', glyph: '–'} : {kind: L.answered, cls: 'k-ok', glyph: '✓'};
+        function pill() { return el('span', 'state ' + w.state, busy ? L.state_working : L.state_sent); }
+        if (!closed) sub.append(pill());
+        if (w.outcome) sub.append(el('span', 'ib-text', w.outcome));
+        row(s, w, as(kind, {title: w.title, sub: sub, when: since(w.saved), fill: function (box) {
+          if (!closed) box.append(pill());
+          if (w.outcome) box.append(el('p', '', L.outcome + ': ' + w.outcome));
+        }, find: function () { return [w.outcome]; }}));
       });
       closedGroup(s, 'answered');
     }
