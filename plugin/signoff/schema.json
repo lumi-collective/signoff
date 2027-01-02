@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/lumi-collective/signoff/blob/main/plugin/signoff/schema.json",
   "title": "Signoff decisions file",
-  "description": "A list of decisions for a person to make on a local page. All text is plain text; line breaks are kept, nothing is rendered as HTML or Markdown.",
+  "description": "A list of decisions for a person to make on a local page. All text is plain text; line breaks are kept, nothing is rendered as HTML or Markdown; an http(s) address in intro, notice, description, cost or irreversible is a link.",
   "type": "object",
   "required": ["version", "title", "items"],
   "additionalProperties": false,

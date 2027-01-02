@@ -5178,6 +5178,41 @@ def run_done_warns_tall(work):
         kill(browser.proc)
 
 
+def run_links(work):
+    """An http(s) address in a round's texts is a link with the address itself as its text, in a new tab with no
+    opener and no referrer; the rest stays the agent's text exactly, its HTML and other schemes too."""
+    text = ("Ticket 78 (https://git.example/x/issues/78), „https://a.example/b_(c)”.\n"
+            "<a href=\"https://h.example/\">no</a> javascript:alert(1) http:// https://a.example/x\u200bgnp")
+    want = ["https://git.example/x/issues/78", "https://a.example/b_(c)", "https://h.example/", "https://a.example/x"]
+    short = "Closes https://git.example/x/issues/78."  # one line, by the schema
+    target = work / "2026-01-14-links.json"
+    target.write_text(json.dumps({"version": 1, "title": "Links", "intro": text, "notice": text, "items": [
+        {"id": "a", "title": "See https://t.example/", "description": text, "cost": text, "irreversible": short,
+         "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]}]}), encoding="utf-8")
+    look = ("['#intro', '#intro-phone', '#notice', '.desc', '.margin .cost', '.margin .cost ~ .cost'].map(function (s) {"
+            " var e = document.querySelector(s), l = e.querySelector('strong'); return [e.textContent.slice(l ? "
+            "l.textContent.length : 0), Array.prototype.map.call(e.querySelectorAll('a'), function (a) { return ["
+            "a.textContent, a.getAttribute('href'), a.target, a.rel]; })]; })")
+    server, out, err, browser = serve(target, str(work / "profile-links"))
+    try:
+        wait_for("the page", lambda: browser.js("!!document.getElementById('r0-i0-o0')"))
+        for where, (said, links) in zip(("intro", "phone intro", "notice", "description", "cost", "irreversible"),
+                                        browser.js(look)):
+            last = where == "irreversible"
+            check(said == (short if last else text), "the %s's text stays exact: %r" % (where, said))
+            check(links == [[u, u, "_blank", "noopener noreferrer"] for u in (want[:1] if last else want)], "the %s's links: %r" % (where, links))
+        check(browser.js("document.querySelectorAll('h3 a, .opt a').length") == 0, "no link in a title or an option")
+        browser.click("#r0-i0-o0")
+        browser.click("#done")
+        finished(server, out, err, [target.with_name(target.stem + ".answers.json")])
+    except E2EError:
+        sys.stderr.write("--- Signoff stderr ---\n" + "".join(err))
+        raise
+    finally:
+        kill(server)
+        kill(browser.proc)
+
+
 def run_done_warns(work):
     """Done with no answer on an item the agent waits on: the first press goes to that item and says so there, in
     view and kept through the save of a comment typed just before, a double click is one press, a pick clears the
@@ -5387,6 +5422,7 @@ def run():
     run_blocking(work)
     run_done_warns(work)
     run_done_warns_tall(work)
+    run_links(work)
     run_settled(work)
     run_number(work)
     run_old_mark(work)
@@ -5565,7 +5601,7 @@ def main():
           "round and --history Copy is exact too; "
           "items the agent waits on: a badge in the title and the sidebar, a fourth Summary filter showing only them, "
           "Hungarian too, exit 0, three filters without the key; Done with no answer on one goes there and warns, a "
-          "double click is one press, a pick clears it, a second press closes without an answer; "
+          "double click is one press, a pick clears it, a second press closes without an answer; an http(s) address in a round's texts is a link showing that address; "
           "stakes and Cannot be undone in the margin and the sidebar, a settled item folded with its choice, no digit "
           "key on it, Change opens it, a pick saves, a reload folds it again with the pick, exit 0; folded on a "
           "phone in Focus it shows only its line and its margin, and a done round shows the line with no Change; "

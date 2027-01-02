@@ -30,6 +30,7 @@ legend{padding:0;margin:0 0 6px;width:100%}
 h3{margin:0;font-size:17px;line-height:1.35}
 .num{color:var(--quiet);font-weight:400;margin-right:6px}
 .desc{color:var(--soft);margin:0 0 10px;white-space:pre-line}
+.url{color:inherit}
 .cost{font-size:13.5px;color:var(--quiet);margin:0 0 12px;white-space:pre-line}
 .cost strong{color:var(--soft);font-weight:650;margin-right:6px}
 .rec{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.03em;border:1px solid var(--line);border-radius:999px;
@@ -699,7 +700,8 @@ h3 .badge{margin:0;vertical-align:2px;white-space:nowrap}
   body.run.focusing .item{margin-top:6px;padding:12px}
   body.run.focusing .rp:not(.at-start)>.context{display:none}  /* with the first item only: the rest stay one screen */
   /* Focus reads the question, the recommendation, then the commands and the pictures as thumbnails, so the
-     options start on the first screen. .margin holds nothing to tab to, so Tab still follows what is seen. */
+     options start on the first screen. .margin can hold a link (in a cost), which Tab then reaches after the
+     commands and pictures drawn under it. */
   body.run.focusing .item fieldset{display:flex;flex-direction:column}
   body.run.focusing .item .q{display:contents}
   body.run.focusing .item .desc{order:1}

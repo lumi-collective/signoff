@@ -635,6 +635,26 @@
     });
     return into;
   }
+  // A round's plain text with its http(s) addresses as links, each showing the whole address it opens. An address
+  // ends at white space, a control, format or quote character; the punctuation that closes a sentence is not its own.
+  function linked(text, into) {
+    var at = 0, find = /https?:\/\/[^\s\p{C}<>"`“”„‘’«»…]+/giu, m;
+    while ((m = find.exec(text))) {
+      var end = m[0].length, c, url;
+      var extra = m[0].split(/[)\]]/).length - m[0].split(/[(\[]/).length;  // brackets closed but not opened in it
+      while ((c = m[0][end - 1]) && (".,;:!?'*_".indexOf(c) >= 0 || (/[)\]]/.test(c) && extra-- > 0))) end -= 1;
+      url = m[0].slice(0, end);
+      if (!/^https?:\/\/[^/?#]/i.test(url)) continue;
+      var a = el('a', 'url', url);
+      a.href = url;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      into.append(text.slice(at, m.index), a);
+      at = m.index + url.length;
+    }
+    into.append(text.slice(at));
+    return into;
+  }
   // doc: the heading level of the item a document is in; a todo item's headings are not page headings.
   function blocks(list, into, doc) {
     var plain = doc ? 'doc' : false;

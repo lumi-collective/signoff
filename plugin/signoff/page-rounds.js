@@ -29,7 +29,7 @@
       q.lastChild.append(sw, ' ', chg);
       card.classList.add('folded');
     }
-    if (item.description) q.append(el('p', 'desc', item.description));
+    if (item.description) q.append(linked(item.description, el('p', 'desc')));
     if (item.commands && item.commands.length) {  // to run before deciding: the inbox's code block, Copy and all
       var cmds = el('div', 'cmds');
       item.commands.forEach(function (c) {
@@ -58,12 +58,12 @@
       }
       if (item.cost) {
         var cost = el('p', 'cost');
-        cost.append(el('strong', '', L.cost), document.createTextNode(item.cost));
+        linked(item.cost, cost).prepend(el('strong', '', L.cost));
         side.append(cost);
       }
       if (item.irreversible) {
         var undo = el('p', 'cost');
-        undo.append(el('strong', '', L.irreversible), document.createTextNode(item.irreversible));
+        linked(item.irreversible, undo).prepend(el('strong', '', L.irreversible));
         side.append(undo);
       }
       field.append(side);
@@ -676,10 +676,11 @@
     byId('project-line').hidden = !project && opened.hidden;
     byId('title').textContent = d.title;
     document.title = project ? project + ' · ' + d.title : d.title;
-    byId('intro').textContent = d.intro || '';
-    byId('intro-phone').textContent = d.intro || '';  // shown at the top of main; the header has no room for it
+    // intro-phone: shown at the top of main; the header has no room for it
+    [byId('intro'), byId('intro-phone')].forEach(function (p) { p.replaceChildren(); linked(d.intro || '', p); });
     var notice = byId('notice');
-    notice.textContent = d.notice || '';
+    notice.replaceChildren();
+    linked(d.notice || '', notice);
     notice.hidden = !d.notice;
   }
 

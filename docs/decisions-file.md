@@ -47,7 +47,7 @@ JSON, one file per round. [`plugin/signoff/schema.json`](../plugin/signoff/schem
 | `free_text` | top | no | `title` and `placeholder` of the box at the end; the box is always shown |
 | `id` | item, option | yes | letters, digits, `-`, `_`, `.`; unique; the answers are keyed by it |
 | `group` | item | no | a heading appears whenever it changes |
-| `title`, `description`, `cost` | item | `title` | plain text; line breaks kept |
+| `title`, `description`, `cost` | item | `title` | plain text; line breaks kept; an `http(s)` address in `description` or `cost` is a link |
 | `images` | item | no | pictures: `src` (inside the round's folder; PNG, JPEG, WebP or GIF), `caption`, `alt`, `boxes`. For one picture per option, list them in option order with `caption` = the option's label. An entry with `html` instead of `src` is a board |
 | `boxes` | picture | no | `[x, y, w, h]` in percent of the picture, from the top left |
 | `html` | board | no | one self-contained HTML file inside the folder, up to 2 MiB: inline CSS and JS, `data:` images; it reads `?theme=light` or `?theme=dark` from its URL |

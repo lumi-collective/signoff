@@ -175,7 +175,7 @@ class Additions(ServerTest):
         self.assertNotIn("<script>alert(1)", body)
         self.assertIn("\\u003cb\\u003eSynthetic", body)
         page = signoff.page_source()
-        self.assertIn("notice.textContent = d.notice", page)
+        self.assertIn("linked(d.notice || '', notice);", page)  # text nodes and links only: e2e_browser.py::run_links
 
     def test_markdown_structure_cannot_be_changed(self):
         lines = ["# heading", "## sub", "- item", "+ item", "* item", "> quote", "2) x", "3. y", "---", "===",

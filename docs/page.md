@@ -137,6 +137,8 @@
 - **Done waits.** Until every open round is accepted, Done says which one is missing and takes you there; the
   server refuses an early Done too (409). Then Done closes every round at once and tells the agent. With a single
   round there is nothing to accept: Done does both.
+- **An `http(s)` address** in a round's intro or notice, or in an item's description, cost or irreversible line, is a
+  link that opens in a new tab. It always shows the whole address it opens.
 - **Done warns once** when an item the agent waits on has no answer: it goes to that item and says so. Press it
   again to close the round without an answer.
 - **A notice** from the agent, such as "Synthetic data only", shows as a banner under the header.
