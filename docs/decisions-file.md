@@ -48,6 +48,7 @@ JSON, one file per round. [`plugin/signoff/schema.json`](../plugin/signoff/schem
 | `id` | item, option | yes | letters, digits, `-`, `_`, `.`; unique; the answers are keyed by it |
 | `group` | item | no | a heading appears whenever it changes |
 | `title`, `description`, `cost` | item | `title` | plain text; line breaks kept; an `http(s)` address in `description` or `cost` is a link |
+| `description_md` | item | no | the description as Markdown, in place of `description` (never both): lists, links (`http` and `https` only), code blocks with Copy, quotes, tables and headings, as in a `.md` attachment; HTML shows as typed; past the page's Markdown budget it shows as plain text |
 | `images` | item | no | pictures: `src` (inside the round's folder; PNG, JPEG, WebP or GIF), `caption`, `alt`, `boxes`. For one picture per option, list them in option order with `caption` = the option's label. An entry with `html` instead of `src` is a board |
 | `boxes` | picture | no | `[x, y, w, h]` in percent of the picture, from the top left |
 | `html` | board | no | one self-contained HTML file inside the folder, up to 2 MiB: inline CSS and JS, `data:` images; it reads `?theme=light` or `?theme=dark` from its URL |
@@ -68,8 +69,8 @@ JSON, one file per round. [`plugin/signoff/schema.json`](../plugin/signoff/schem
 | `irreversible` | item | no | the decision cannot be undone, and why: one line of 1 to 200 characters, with no line break, tab or other control or invisible character, as for `context`. The margin shows **Cannot be undone** and the line, and the sidebar marks the item. Leave it out when it can be undone. In the Markdown copy, not in the answers file |
 | `settled` | item | no | where and when the user decided this before, such as `round-01, 11-14`: one line as for `irreversible`, and only with `recommended`, which is that decision. The item starts folded: **Settled earlier**, the line and its choice, and **Change**, which shows the options. It counts as decided while its choice is `recommended`, so the inbox's panel does not wait on it. In the Markdown copy, not in the answers file |
 
-Unknown keys are refused, so a typo shows up at once instead of being ignored. Text is plain: no Markdown, links
-or HTML. These need Signoff 0.5.0 or newer: `commands`, `blocking`, `stakes`, `irreversible`, `settled`,
+Unknown keys are refused, so a typo shows up at once instead of being ignored. Text but `description_md` is
+plain: no Markdown or HTML. These need Signoff 0.5.0 or newer: `commands`, `blocking`, `stakes`, `irreversible`, `settled`,
 `select: "number"` with `range`, `context`, `lines`, an attachment's `open`, and a `.diff` or `.patch` attachment.
 An older Signoff refuses the round. So does an inbox an older Signoff started, which keeps running after an update.
 A run waiting on such an inbox notices within a few seconds. It says on stderr to restart the inbox

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from common import DEFAULT_FOLDER, EXIT_ERROR, EXIT_TIMEOUT, json_loads, read_regular
 from rounds import (DecisionsError, IMAGE_TYPES, MAX_DECISIONS, MAX_MD_INPUT, MAX_MD_TREES, MAX_ROUND_BODY, ROUND_FILE,
-                    _Server, _md_trees, _media_view, _page_size, _serve, answers_path_for, check_answers,
+                    _Server, _md_trees, _media_view, _page_size, _with_trees, _serve, answers_path_for, check_answers,
                     load_decisions, load_outcome, read_board, read_image)
 
 
@@ -150,9 +150,10 @@ class _History:
         left = [MAX_MD_INPUT, MAX_MD_TREES]
         for e in entries:
             items = e["decisions"]["items"] if e["decisions"] is not None else []
-            for (i, k), (tree, size) in sorted(_md_trees(items, left, text_budget - text_used).items()):
-                text_used += size
-                items[i]["attachments"][k]["blocks"] = tree
+            trees = _md_trees(items, left, text_budget - text_used)
+            text_used += sum(size for _, size in trees.values())
+            if trees:
+                e["decisions"]["items"] = _with_trees(items, trees)
         self.entries = entries
 
     def _entry(self, topic, date, path, read=True):

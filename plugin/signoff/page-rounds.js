@@ -29,7 +29,8 @@
       q.lastChild.append(sw, ' ', chg);
       card.classList.add('folded');
     }
-    if (item.description) q.append(linked(item.description, el('p', 'desc')));
+    if (item.description_blocks) q.append(blocks(item.description_blocks, el('div', 'desc md'), 3));
+    else if (item.description || item.description_md) q.append(linked(item.description || item.description_md, el('p', 'desc')));
     if (item.commands && item.commands.length) {  // to run before deciding: the inbox's code block, Copy and all
       var cmds = el('div', 'cmds');
       item.commands.forEach(function (c) {

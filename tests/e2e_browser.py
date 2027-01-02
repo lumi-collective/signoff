@@ -1492,6 +1492,7 @@ def run_markdown(work):
     (topic / "notes" / "doc.md").write_bytes(DOC_MD.encode("utf-8"))  # bytes: text mode writes CRLF on Windows
     data = {"version": 1, "title": "Review the plan", "items": [
         {"id": "doc", "title": "Approve the plan?", "select": "one", "recommended": "ok", "comment": False,
+         "description_md": "## Why\n\n- the [log](https://log.example/x) says so\n- <i>not</i> HTML\n\n```sh\nls\n```\n",
          "lines": True, "options": [{"id": "ok", "label": "Approve"}, {"id": "no", "label": "Not yet"}],
          "attachments": [{"src": "notes/doc.md", "caption": "The plan"}, {"src": "notes/doc.md", "caption": "Again"}]}]}
     target = topic / "round-01.json"
@@ -1516,6 +1517,11 @@ def run_markdown(work):
         check(shown["open"] and shown["seg"] == [["Rendered", "false"], ["Lines", "true"]] and shown["rows"] == n_lines
               and browser.js("document.querySelector(%s).value" % json.dumps(again + " .lnote textarea")) == "kept before",
               "a file with a note saved before should open in Lines, its note under its line: %r" % shown)
+        got = browser.js("(function () { var d = document.querySelector('.item[data-item=doc] .desc.md'); return ["
+                         "d.querySelectorAll('ul > li').length, d.querySelector('a').href, d.querySelectorAll('i').length,"
+                         " d.querySelector('[role=heading]').getAttribute('aria-level'), d.querySelectorAll('.md-code button').length,"
+                         " d.textContent.indexOf('<i>not</i> HTML') > 0]; })()")
+        check(got == [2, "https://log.example/x", 0, "5", 1, True], "description_md is rendered, its HTML as text: %r" % got)
         browser.click(first + " > summary")
         doc = browser.js(MD_BOX % json.dumps(first))
         check(doc["seg"][0] == ["Rendered", "true"] and doc["rows"] == 0 and doc["to"] == "Line notes: in the Lines view (0) Show lines",
@@ -5427,6 +5433,9 @@ def run_links(work):
     target = work / "2026-01-14-links.json"
     target.write_text(json.dumps({"version": 1, "title": "Links", "intro": text, "notice": text, "items": [
         {"id": "a", "title": "See https://t.example/", "description": text, "cost": text, "irreversible": short,
+         "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]},
+        # Its tree is past the page's budget: the text shows as it is.
+        {"id": "deep", "title": "Deep", "description_md": "- - - - - https://a.example/x\n" * 8000,
          "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}]}]}), encoding="utf-8")
     look = ("['#intro', '#intro-phone', '#notice', '.desc', '.margin .cost', '.margin .cost ~ .cost'].map(function (s) {"
             " var e = document.querySelector(s), l = e.querySelector('strong'); return [e.textContent.slice(l ? "
@@ -5440,6 +5449,9 @@ def run_links(work):
             last = where == "irreversible"
             check(said == (short if last else text), "the %s's text stays exact: %r" % (where, said))
             check(links == [[u, u, "_blank", "noopener noreferrer"] for u in (want[:1] if last else want)], "the %s's links: %r" % (where, links))
+        check(browser.js("(function () { var d = document.querySelector('.item[data-item=deep] .desc'); return ["
+                         "d.tagName, d.textContent.length, d.querySelectorAll('a').length]; })()")
+              == ["P", 8000 * 30, 8000], "a description_md past the budget shows as plain text")
         check(browser.js("document.querySelectorAll('h3 a, .opt a').length") == 0, "no link in a title or an option")
         browser.click("#r0-i0-o0")
         browser.click("#done")

@@ -264,6 +264,8 @@ h3{font-size:16px;font-weight:650;letter-spacing:-.01em}
 .num{display:inline-block;font:600 12px/1 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--accent);background:var(--sel);
   border-radius:5px;padding:4px 6px;margin-right:8px;vertical-align:2px}
 .desc{font-size:14px}
+.desc.md{white-space:normal}
+.desc.md>:first-child{margin-top:0}
 .cost{display:flex;gap:8px;align-items:baseline;font-size:13px}
 .cost strong{flex:0 0 auto;white-space:nowrap;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--quiet)}
 .rec{display:inline-flex;align-items:center;gap:6px;border:0;background:var(--sel);color:var(--accent);font-size:12px;font-weight:650;

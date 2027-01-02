@@ -1,7 +1,7 @@
 # Limits
 
 - The page's own labels are in English and Hungarian.
-- Text is plain: no Markdown, links or code blocks in descriptions.
+- Text is plain, but for an item's `description_md`; an `http(s)` address in some texts is a link.
 - Attachments: up to 256 KiB each, 20 an item and 200 a round. A round's attachments together take up to 2 MiB of the page
   and the past-decisions page holds up to 16 MiB of them, both counted as sent, where `<`, `>` and `&` take
   6 bytes each; past that an attachment is not shown.

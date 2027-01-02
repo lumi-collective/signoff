@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/lumi-collective/signoff/blob/main/plugin/signoff/schema.json",
   "title": "Signoff decisions file",
-  "description": "A list of decisions for a person to make on a local page. All text is plain text; line breaks are kept, nothing is rendered as HTML or Markdown; an http(s) address in intro, notice, description, cost or irreversible is a link.",
+  "description": "A list of decisions for a person to make on a local page. All text but an item's description_md is plain text; line breaks are kept, nothing is rendered as HTML; an http(s) address in intro, notice, description, cost or irreversible is a link.",
   "type": "object",
   "required": ["version", "title", "items"],
   "additionalProperties": false,
@@ -43,6 +43,7 @@
         "group": { "type": "string", "description": "A heading is shown whenever this changes from the item before." },
         "title": { "type": "string" },
         "description": { "type": "string" },
+        "description_md": { "type": "string", "description": "The description as Markdown, in place of description, never both (needs Signoff 0.7.0 or newer)." },
         "cost": { "type": "string", "description": "What it costs: effort, lines, tokens, money, risk." },
         "images": { "type": "array", "items": { "$ref": "#/$defs/image" } },
         "select": { "enum": ["one", "many", "number"], "default": "one", "description": "one: radio buttons. many: checkboxes. number: a slider and a number field, between range's min and max (needs Signoff 0.5.0 or newer)." },
@@ -71,6 +72,7 @@
         "lines": { "type": "boolean", "default": false, "description": "Let the user note lines of this item's attachments, each note with a comment. They are recorded in the answer's \"lines\", each as the attachment's index, the line's number in the file from 1, its first 300 characters (the quote) and the comment. Only on an item with at least one attachment. Needs Signoff 0.5.0 or newer." }
       },
       "dependentRequired": { "settled": ["recommended"] },
+      "not": { "required": ["description", "description_md"] },
       "dependentSchemas": { "lines": { "if": { "properties": { "lines": { "const": true } } }, "then": { "required": ["attachments"], "properties": { "attachments": { "minItems": 1 } } } } }
     },
     "range": {

@@ -14,6 +14,8 @@ Each key's exact limits are in [schema.json](../../signoff/schema.json). This fi
   theme as `?theme=light` or `?theme=dark`; read it with
   `new URLSearchParams(location.search).get("theme")`. The user can view it 1280, 768 or 390 pixels wide, so
   make it responsive. Boards take no `boxes`; highlight inside the HTML.
+- `description_md` in place of `description` (never both) when the text needs a list, a link with a name or a code
+  block: Markdown, rendered. Keep it short; HTML shows as typed. It needs Signoff 0.7.0 or newer.
 - `marks: true` lets the user draw rectangles on the item's pictures, each with a comment. Turn it on when
   "point at what you mean" is a likely answer, for example on a screenshot with several problems.
 - `criteria` and `facts` when there is no picture to judge by but the options differ on several criteria

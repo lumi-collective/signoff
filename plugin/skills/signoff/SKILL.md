@@ -72,9 +72,9 @@ How to batch:
   session asks, and on what. Never put a prompt, a transcript, a secret or a path in it.
 - `stakes` (`"low"`, `"medium"` or `"high"`) when the items differ in weight. `blocking: true` on the few items
   your next step waits on.
-- If you use any other key, read [fields.md](fields.md) first: `boxes`, boards, `marks`, `criteria`, `facts`,
+- If you use any other key, read [fields.md](fields.md) first: `description_md`, `boxes`, boards, `marks`, `criteria`, `facts`,
   `attachments`, `lines`, `commands`, `irreversible`, `settled` and `range`.
-- All text is plain: line breaks are kept; HTML and Markdown show as typed.
+- Other text is plain: line breaks are kept; HTML and Markdown show as typed.
 - A ticket or issue number never stands alone: give its title or a few words beside it.
 - The full format is in `${CLAUDE_PLUGIN_ROOT}/signoff/schema.json`.
 

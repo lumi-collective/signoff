@@ -317,6 +317,24 @@ class AttachmentOnPage(unittest.TestCase):
             shown = self.two_trees(MAX_MD_INPUT=limit)[0]
             self.assertEqual([("blocks" in a, a["text"]) for a in shown], [(h, TEXT) for h in has], limit)
 
+    def test_a_description_md_goes_as_a_tree_first_in_the_budget(self):
+        text = "Pick **one**:\n\n- [a](https://a.example/)\n- <b>x</b>\n"
+        data = with_attachment()
+        data["items"][1].pop("description", None)
+        data["items"][1]["description_md"] = text
+        self.folder.write(data)
+        size = len(text.encode("utf-8"))
+        for limit, has in ((size + len(TEXT.encode("utf-8")), (True, True)), (size, (True, False)), (size - 1, (False, False))):
+            with patch_all("MAX_MD_INPUT", limit):
+                view, body = view_of(self.serve())
+            item = view["rounds"][0]["decisions"]["items"][1]
+            self.assertEqual(("description_blocks" in item, "blocks" in item["attachments"][0]), has, limit)
+            self.assertEqual(item["description_md"], text)  # the page shows it as it is when there is no tree
+            self.assertNotIn("<b>x", body)
+            if has[0]:
+                self.assertEqual(item["description_blocks"], signoff.markdown_blocks(text, marks=False))
+                self.assertNotIn("description_blocks", view["rounds"][0]["decisions"]["items"][0])
+
     def test_the_parse_budget_spans_the_rounds(self):
         rounds = Rounds(2)
         self.addCleanup(rounds.cleanup)
@@ -577,6 +595,31 @@ class AttachmentInHistory(unittest.TestCase):
                 sizes.append(len(signoff._script_json(server.view()).encode("utf-8")))
                 server.server_close()
         self.assertEqual(sizes[0] - sizes[1], tree + len(',\n' + " " * 8 + '"blocks": '))
+
+    def test_a_description_md_is_drawn_too_at_its_exact_size(self):
+        text = "Pick **one**:\n\n- [a](https://a.example/)\n- b\n"
+        data = with_attachment("notes/cut.md")
+        data["items"][1].pop("description", None)
+        data["items"][1]["description_md"] = text
+        topic = self.root.path / ".signoff" / "2026-03-20-plan"
+        write(topic / "notes" / "cut.md", TEXT)
+        write(topic / "round-01.json", data)
+        sizes = []
+        for limit in (signoff.MAX_MD_INPUT, 0):
+            with patch_all("MAX_MD_INPUT", limit):
+                server = signoff.make_history_server(self.root.path)
+                self.addCleanup(server.server_close)
+                items = [e for e in server.view()["entries"] if e["topic"] == topic.name][0]["decisions"]["items"]
+                sizes.append(len(signoff._script_json(items).encode("utf-8")))
+            self.assertEqual(items[1].get("description_blocks"),
+                             signoff.markdown_blocks(text, marks=False) if limit else None)
+        trees = signoff._md_trees(data["items"][1:], [signoff.MAX_MD_INPUT, signoff.MAX_MD_TREES])
+        self.assertEqual(list(trees), [(0, signoff.DESC)])  # the file's text is not in the data yet
+        shown = signoff._script_json({"r": [{"d": {"i": [dict(data["items"][1], description_blocks=trees[0, signoff.DESC][0])]}}]})
+        bare = signoff._script_json({"r": [{"d": {"i": [data["items"][1]]}}]})
+        self.assertEqual(len(shown.encode("utf-8")) - len(bare.encode("utf-8")),
+                         trees[0, signoff.DESC][1] + len(',\n' + " " * 6 + '"description_blocks": '))
+        self.assertGreater(sizes[0], sizes[1])
 
     def history(self, rounds):
         """Rounds of one .md each, newest first as the page lists them; returns their shown attachments."""

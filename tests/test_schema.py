@@ -54,6 +54,13 @@ class DecisionsFile(unittest.TestCase):
         self.assertIn("sensitive", self.broken(lambda d: d["items"][0].update(sensitive="yes")))
         self.assertIn("sensitive", self.broken(lambda d: d["items"][0].update(sensitive=1)))
 
+    def test_description_md_stands_in_for_description(self):
+        def both(d):
+            d["items"][0].update(description="a", description_md="b")
+        self.assertIn("not both", self.broken(both))
+        self.assertIn("'description_md' must be a string", self.broken(
+            lambda d: (d["items"][0].pop("description", None), d["items"][0].update(description_md=["- a"]))))
+
     def with_criteria(self, data):
         item = data["items"][1]
         item["criteria"] = [{"id": "effort", "label": "Effort"}, {"id": "risk", "label": "Risk"}]
@@ -1196,6 +1203,7 @@ class SchemaFile(unittest.TestCase):
                              (1, signoff.MAX_ITEM_LINE))
             self.assertEqual(item["properties"][key]["pattern"], self.schema["properties"]["context"]["pattern"])
         self.assertEqual(item["dependentRequired"], {"settled": ["recommended"]})
+        self.assertEqual(item["not"], {"required": ["description", "description_md"]})
 
     def test_number(self):
         rng = self.defs["range"]

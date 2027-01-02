@@ -466,7 +466,8 @@ cask does (`SIGNOFF_LAUNCHER=link sh build.sh`), in the `test` workflow that `sc
   past-decisions page at each build. All the rounds of one page build parse at most `MAX_MD_INPUT` bytes of text
   and make at most `MAX_MD_TREES` bytes of trees (a test pins both pages' count), so a build's time and memory
   follow the two budgets, not the number of rounds. A file past them gets no tree, and its box says so.
-  `load_decisions`, the decisions file and `schema.json`'s keys do not change.
+  An item's `description_md` (never beside a `description`) goes the same way, as `description_blocks`, its tree made
+  first; past the budgets the page shows its text as plain text.
   Every such path is checked as text before it is resolved: no
   control character, and no drive-relative or network path in Windows syntax (`C:foo`, `\\host`, `//host`), on
   every OS. An absolute local path still works for pictures and boards inside the folder, as in 0.1.0; attachments

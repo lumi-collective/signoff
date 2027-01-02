@@ -51,6 +51,7 @@ MAX_ATTACHMENTS = 2 * 1024 * 1024  # one round's together
 # The lower bound counts no empty table cell and no inline node inside another, so those shapes run to MAX_MD_INPUT:
 # 1 MiB of empty table cells took 0.35 s on 3.13 and 0.51 s on 3.9 (the security review's probe).
 # One hostile 256 KiB file took 12 to 37 MiB more while parsed (5 shapes; deep lists 12 to 14), was 33 to 97 MiB.
+# A description_md has no size limit of its own: one of 1 MiB took up to 124 MiB more (the review's probe, 2027-01-02).
 MAX_MD_INPUT = 1024 * 1024  # .md bytes one page build parses, charged before each parse
 MAX_MD_TREES = 3 * 1024 * 1024  # bytes of trees one page build makes, as sent: room for 480 KiB of plan-like text
 MAX_ITEM_ATTACHMENTS = 20
@@ -101,7 +102,7 @@ OTHER, SKIP = "_other", "_skip"
 
 TOP_KEYS = ("version", "title", "tab", "intro", "notice", "lang", "items", "free_text", "context")
 TOP_REQUIRED = ("version", "title", "items")
-ITEM_KEYS = ("id", "group", "title", "description", "cost", "images", "select", "options", "recommended", "comment",
+ITEM_KEYS = ("id", "group", "title", "description", "description_md", "cost", "images", "select", "options", "recommended", "comment",
              "other", "skippable", "marks", "sensitive", "criteria", "attachments", "commands",
              "blocking", "range", "stakes", "irreversible", "settled", "lines")
 ITEM_REQUIRED = ("id", "title")  # and options for one and many, range and recommended for number
@@ -389,8 +390,10 @@ def _item(item, n, folder, images, used, lenient=False):
     _keys(item, ITEM_KEYS, ITEM_REQUIRED, where)
     if not isinstance(item["id"], str) or not ID_PATTERN.fullmatch(item["id"]):
         raise DecisionsError("%s: 'id' must match %s" % (where, ID_PATTERN.pattern))
-    for key in ("group", "title", "description", "cost"):
+    for key in ("group", "title", "description", "description_md", "cost"):
         _text(item, key, where)
+    if "description" in item and "description_md" in item:
+        raise DecisionsError("%s: give 'description' or 'description_md', not both" % where)
     item.setdefault("select", "one")
     item.setdefault("comment", True)
     item.setdefault("other", False)
@@ -1215,36 +1218,39 @@ def markdown_blocks(text, marks=True, room=None):
         return None
 
 
+DESC = -1  # a description's place among its item's attachments in _md_trees
+
+
 def _md_trees(items, left, room=MAX_MD_TREES):
-    """The tree of each .md attachment of one round that the budgets leave room for, as {(item, attachment): (tree,
-    bytes as sent)}. left: [bytes of text, bytes of trees] the page build may still parse and make, shared by its
-    rounds: the text is charged before its parse, the tree as it is made, both whether it is kept or not, so a
+    """The tree of each description_md and .md attachment of one round that the budgets leave room for, as {(item,
+    attachment, or DESC): (tree, bytes as sent)}, the descriptions first. left: [bytes of text, bytes of trees] the
+    page build may still parse and make, shared by its rounds: the text is charged before its parse, the tree as it is made, both whether it is kept or not, so a
     build's time and memory follow them. room: what else the round's trees may add (the past-decisions page's text
-    budget). Bytes of trees are as the page's indented data holds them, a tree's lines 8 deeper (under view >
+    budget). Bytes of trees are as the page's indented data holds them, a tree's lines 8 deeper, a description's 6 (under view >
     rounds or entries > decisions > items > attachments)."""
     trees = {}
-    for i, item in enumerate(items):
-        for k, att in enumerate(item.get("attachments", [])):
-            if "text" not in att or not att["src"].lower().endswith(".md"):
-                continue
-            size, cap = len(att["text"].encode("utf-8")), min(left[1], room)
-            if size > left[0] or cap <= 0:
-                continue
-            left[0] -= size
-            made = [cap]
-            tree = markdown_blocks(att["text"], marks=False, room=made)
-            left[1] -= min(cap - made[0], left[1])  # what it made, kept or not
-            if tree is None:  # past the room while it was built
-                continue
-            # Its size indented, without that encoding, which json does in Python (2.3 s for a round measured on
-            # 3.9): the compact one in C, then what the indentation adds, given up past the room left.
-            sent = len(_script_json(tree, compact=True).encode("utf-8"))
-            extra = _indent_bytes(tree, 8, cap - sent)
-            if extra is not None:
-                left[1] -= sent + extra - (cap - made[0])  # the rest of its size
-                room -= sent + extra
-                trees[i, k] = (tree, sent + extra)
-            tree = None  # a tree let go is freed before the next parse: Python's collector would walk it there
+    texts = [(i, DESC, item["description_md"], 6) for i, item in enumerate(items) if "description_md" in item]
+    texts += [(i, k, att["text"], 8) for i, item in enumerate(items) for k, att in enumerate(item.get("attachments", []))
+              if "text" in att and att["src"].lower().endswith(".md")]
+    for i, k, text, level in texts:
+        size, cap = len(text.encode("utf-8")), min(left[1], room)
+        if size > left[0] or cap <= 0:
+            continue
+        left[0] -= size
+        made = [cap]
+        tree = markdown_blocks(text, marks=False, room=made)
+        left[1] -= min(cap - made[0], left[1])  # what it made, kept or not
+        if tree is None:  # past the room while it was built
+            continue
+        # Its size indented, without that encoding, which json does in Python (2.3 s for a round measured on
+        # 3.9): the compact one in C, then what the indentation adds, given up past the room left.
+        sent = len(_script_json(tree, compact=True).encode("utf-8"))
+        extra = _indent_bytes(tree, level, cap - sent)
+        if extra is not None:
+            left[1] -= sent + extra - (cap - made[0])  # the rest of its size
+            room -= sent + extra
+            trees[i, k] = (tree, sent + extra)
+        tree = None  # a tree let go is freed before the next parse: Python's collector would walk it there
     return trees
 
 
@@ -1262,13 +1268,15 @@ def _indent_bytes(obj, level, limit):
 
 
 def _with_trees(items, trees):
-    """The items with each tree in its attachment's copy, as 'blocks'."""
-    out = []
-    for i, item in enumerate(items):
-        if any(key[0] == i for key in trees):
-            item = dict(item, attachments=[dict(att, blocks=trees[i, k][0]) if (i, k) in trees else att
-                                           for k, att in enumerate(item["attachments"])])
-        out.append(item)
+    """The items with each tree in its attachment's copy, as 'blocks', or for a description_md as
+    'description_blocks' of the item's."""
+    out = [dict(item) for item in items]
+    for (i, k), (tree, _) in trees.items():
+        if k == DESC:
+            out[i]["description_blocks"] = tree
+        else:
+            out[i]["attachments"] = [dict(att, blocks=tree) if n == k else att
+                                     for n, att in enumerate(out[i]["attachments"])]
     return out
 
 
